@@ -35,7 +35,7 @@ Bullets bounce off the walls, a new maze is generated every round, and power-ups
 You need **Python 3.10 or newer** on the computer that runs the server. The other players only need a browser (Chrome, Edge, Firefox…).
 
 ```bash
-git clone https://github.com/<your-user>/labirent-tank.git
+git clone https://github.com/AxLxP/labirent-tank.git
 cd labirent-tank
 python -m pip install -r requirements.txt
 ```
