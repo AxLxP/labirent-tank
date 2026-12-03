@@ -8,7 +8,7 @@ import sys
 import time
 
 from labirent_tank.settings import C, TICK_RATE, MISSILE_R, PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, \
-    PW_SHIELD, PW_SPEED, PW_INVIS
+    PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM, PW_COUNT
 from labirent_tank import maze as LU
 from labirent_tank.game import (Game, Tank, Bullet, Item, Input, K_GATLING, K_SHARD, K_MISSILE, PHASE_PLAYING,
                            PHASE_ROUNDOVER)
@@ -394,6 +394,43 @@ def test_invis_breaks_on_fire():
         g.inputs[0] = Input(f=hold)
         g.step(DT)
         assert (tk.passive != PW_INVIS) == breaks, name
+
+
+def test_aim_line_power():
+    g = power_setup(8)
+    g.tanks[1].alive = False
+    tk = g.tanks[0]
+    g.items.append(Item(tk.x, tk.y, PW_AIM, C.item_life))
+    g.step(DT)
+    assert tk.passive == PW_AIM and abs(tk.ptime - C.aim_time) < 0.05, "aim line not picked up as a passive"
+    assert tk.weapon == PW_NONE
+    # firing does not end it: only the time limit does
+    g.fire_q[0] = True
+    g.step(DT)
+    assert tk.passive == PW_AIM and any(b.owner == 0 for b in g.bullets)
+    g.bullets = []  # do not let the bullet bounce back and end the round
+    step_n(g, C.aim_time - 0.3)
+    assert tk.passive == PW_AIM
+    step_n(g, 0.4)
+    assert tk.passive == PW_NONE, "aim line did not expire"
+
+
+def test_aim_line_welcome_and_settings():
+    import json
+    from labirent_tank.settings import settings_list
+    g = Game()
+    cfg = json.loads(g.welcome_json(0))["cfg"]
+    assert cfg["aim"] == round(C.aim_time, 1)
+    assert cfg["bSpeed"] == C.bullet_speed and cfg["bLife"] == C.bullet_life and cfg["maxB"] == C.max_bounces
+    assert abs(cfg["barrel"] - C.barrel) < 1e-3 and cfg["tick"] == TICK_RATE
+    assert len(C.power_on) == len(C.power_weights) == PW_COUNT
+    keys = {s.key for s in settings_list()}
+    assert {"aim_line_time", "power_aim_line", "power_aim_line_weight"} <= keys
+    # the duel state never contains a path: the line is computed and drawn only in the owner's browser
+    g.tanks[0] = Tank(CS / 2, CS / 2, 0, True)
+    g.tanks[0].passive, g.tanks[0].ptime = PW_AIM, C.aim_time
+    st = json.loads(g.state_json())
+    assert st["tanks"][0][6] == PW_AIM and not st["aims"]
 
 
 # ---------------------------------------------------------------- bot

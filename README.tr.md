@@ -67,17 +67,18 @@ yoksa diğer bilgisayarlar bağlanamaz.
 Haritada rastgele yerlerde güç simgeleri çıkar; üzerinden geçen tank gücü alır.
 Aynı anda 1 silah gücü + 1 pasif güç taşınabilir. Silah güçleri Boşluk ile kullanılır; bitince normal mermiye dönülür.
 
-- **Lazer:** Boşluk'a basınca 0,5 sn nişan alırsın, sonra ışın çıkar. Işın duvarları delip geçer ve önündeki rakibe doğru hafifçe kıvrılır.
-- **Makineli:** Boşluk'u basılı tut: 20 küçük mermi veya 3 saniye.
-- **Parça bombası:** Yavaş bomba atar. Tekrar Boşluk'a basınca ya da 3 sn dolunca her yöne parça saçarak patlar.
-- **Güdümlü füze:**
+- <img src="docs/icons/laser.png" width="20" height="20" alt=""> **Lazer:** Boşluk'a basınca 0,5 sn nişan alırsın, sonra ışın çıkar. Işın duvarları delip geçer ve önündeki rakibe doğru hafifçe kıvrılır.
+- <img src="docs/icons/gatling.png" width="20" height="20" alt=""> **Makineli:** Boşluk'u basılı tut: 20 küçük mermi veya 3 saniye.
+- <img src="docs/icons/frag-bomb.png" width="20" height="20" alt=""> **Parça bombası:** Yavaş bomba atar. Tekrar Boşluk'a basınca ya da 3 sn dolunca her yöne parça saçarak patlar.
+- <img src="docs/icons/homing-missile.png" width="20" height="20" alt=""> **Güdümlü füze:**
   - Rakibe kilitli çıkar ve labirentte yol bularak onu takip eder.
   - Hedef 3 sn görüşünden çıkarsa kilit kopar; füze koridorlarda arar ve **gördüğü ilk tanka** kilitlenir. Bu, füzeyi atan oyuncu da olabilir.
   - Burnundaki ışık kilitlendiği tankın rengindedir; arama sırasında sarı yanar.
-- **Mayın:** 2 adet. 1,5 sn sonra kurulur, 2 sn sonra rakibin ekranından kaybolur. Üstünden geçen patlar (sen de!).
-- **Kalkan:** 8 sn boyunca veya ilk isabete kadar korur.
-- **Hız:** 6 sn boyunca %60 daha hızlı gidersin.
-- **Görünmezlik:** 5 sn boyunca rakip seni göremez; sen kendini silik görürsün. Ateş edersen biter; mayın bırakmak görünmezliği bozmaz.
+- <img src="docs/icons/mine.png" width="20" height="20" alt=""> **Mayın:** 2 adet. 1,5 sn sonra kurulur, 2 sn sonra rakibin ekranından kaybolur. Üstünden geçen patlar (sen de!).
+- <img src="docs/icons/shield.png" width="20" height="20" alt=""> **Kalkan:** 8 sn boyunca veya ilk isabete kadar korur.
+- <img src="docs/icons/speed.png" width="20" height="20" alt=""> **Hız:** 6 sn boyunca %60 daha hızlı gidersin.
+- <img src="docs/icons/invisibility.png" width="20" height="20" alt=""> **Görünmezlik:** 5 sn boyunca rakip seni göremez; sen kendini silik görürsün. Ateş edersen biter; mayın bırakmak görünmezliği bozmaz.
+- <img src="docs/icons/aim-line.png" width="20" height="20" alt=""> **Nişan çizgisi:** 8 sn boyunca bir sonraki merminin namludan itibaren tüm sekme rotasını kesikli bir çizgi olarak görürsün. Çizgiyi sadece sen görürsün; süre azaldıkça soluklaşır.
 
 ## Tek kişilik (bota karşı)
 

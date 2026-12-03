@@ -15,9 +15,9 @@ import numpy as np
 from . import physics as F
 from . import maze as LU
 from . import i18n
-from .settings import (C, ITEM_R, GATLING_R, BOMB_R, SHARD_R, MISSILE_R, MINE_R,
+from .settings import (C, TICK_RATE, ITEM_R, GATLING_R, BOMB_R, SHARD_R, MISSILE_R, MINE_R,
                       PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SHIELD,
-                      PW_SPEED, PW_INVIS, PW_COUNT)
+                      PW_SPEED, PW_INVIS, PW_AIM, PW_COUNT)
 
 PHASE_WAITING = "waiting"
 PHASE_STARTING = "starting"
@@ -864,6 +864,8 @@ class Game:
             t.passive, t.ptime = kind, C.speed_time
         elif kind == PW_INVIS:
             t.passive, t.ptime = kind, C.invis_time
+        elif kind == PW_AIM:  # purely visual: the owner's browser draws the bounce path of its next bullet
+            t.passive, t.ptime = kind, C.aim_time
         t.wtime, t.wstarted, t.charge = 0.0, False, 0.0
 
     # ---------------------------------------------------------------- network / players
@@ -931,7 +933,11 @@ class Game:
             m["party"] = True
             m["slots"] = PARTY_SLOTS
         m["cfg"] = {"gatAmmo": C.gatling_ammo, "gatTime": r1(C.gatling_time), "mines": C.mine_count,
-                    "shield": r1(C.shield_time), "speed": r1(C.speed_time), "invis": r1(C.invis_time)}
+                    "shield": r1(C.shield_time), "speed": r1(C.speed_time), "invis": r1(C.invis_time),
+                    "aim": r1(C.aim_time),
+                    # normal bullet physics, so the aim line can simulate the path exactly like the server
+                    "bSpeed": round(C.bullet_speed, 3), "bLife": round(C.bullet_life, 3), "maxB": C.max_bounces,
+                    "barrel": round(C.barrel, 4), "tick": TICK_RATE}
         if self.party is not None:  # how tanks look (telling your own tank apart)
             m["cfg"].update({"ring": round(C.party_own_ring_size, 2) if C.party_own_ring else 0,
                              "outline": round(C.party_own_outline, 2), "ownLabel": C.party_own_label,

@@ -17,8 +17,8 @@ DEG = math.pi / 180  # degrees -> radians
 TICK_RATE = 60       # simulation steps per second
 
 # Power-up kinds (same order as in the browser client)
-PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SHIELD, PW_SPEED, PW_INVIS = range(9)
-PW_COUNT = 9
+PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM = range(10)
+PW_COUNT = 10
 
 
 class _Settings:
@@ -54,8 +54,8 @@ class _Settings:
         self.item_max_delay = 8.0
         self.item_max = 10
         self.item_life = 15.0
-        self.power_on = [0, 1, 1, 1, 1, 1, 1, 1, 1]
-        self.power_weights = [0, 2, 3, 3, 1, 2, 3, 3, 2]
+        self.power_on = [0, 1, 1, 1, 1, 1, 1, 1, 1, 1]
+        self.power_weights = [0, 2, 3, 3, 1, 2, 3, 3, 2, 2]
 
         # ---- laser ----
         self.laser_charge = 0.5
@@ -99,6 +99,7 @@ class _Settings:
         self.speed_time = 6.0
         self.speed_mul = 1.6
         self.invis_time = 5.0
+        self.aim_time = 8.0          # aim line: shows your own bullet's bounce path (only on your screen)
 
         # ---- single player / multiplayer ----
         self.bot_start_level = 2
@@ -190,10 +191,12 @@ def settings_list():
     sec = lambda en, tr: (en, tr)  # noqa: E731
     PW_NAMES = {PW_LASER: ("Laser", "Lazer"), PW_GATLING: ("Gatling", "Makineli"), PW_FRAG: ("Frag bomb", "Parça bombası"),
                 PW_HOMING: ("Homing missile", "Güdümlü füze"), PW_MINE: ("Mine", "Mayın"), PW_SHIELD: ("Shield", "Kalkan"),
-                PW_SPEED: ("Speed", "Hız"), PW_INVIS: ("Invisibility", "Görünmezlik")}
+                PW_SPEED: ("Speed", "Hız"), PW_INVIS: ("Invisibility", "Görünmezlik"),
+                PW_AIM: ("Aim line", "Nişan çizgisi")}
     PW_KEYS = {PW_LASER: ("laser", "lazer"), PW_GATLING: ("gatling", "makineli"), PW_FRAG: ("bomb", "bomba"),
                PW_HOMING: ("missile", "fuze"), PW_MINE: ("mine", "mayin"), PW_SHIELD: ("shield", "kalkan"),
-               PW_SPEED: ("speed", "hiz"), PW_INVIS: ("invisibility", "gorunmezlik")}
+               PW_SPEED: ("speed", "hiz"), PW_INVIS: ("invisibility", "gorunmezlik"),
+               PW_AIM: ("aim_line", "nisan_cizgisi")}
     L = [
         Setting("language", "dil", ("Language of the game, the browser UI and this file: en = English, tr = Türkçe",
                                     "Oyunun, tarayıcı arayüzünün ve bu dosyanın dili: en = English, tr = Türkçe"),
@@ -385,6 +388,11 @@ def settings_list():
         S("invisibility_time", "gorunmezlik_suresi",
           "Invisibility duration (s). Opponents cannot see you at all; firing ends it immediately",
           "Görünmezliğin süresi (sn). Rakip seni hiç göremez; ateş edersen görünmezlik hemen biter", "invis_time", 0.5, 120),
+        S("aim_line_time", "nisan_cizgisi_suresi",
+          "Aim line duration (s). Shows the full bounce path of your next bullet, only on your own screen; "
+          "the line fades out as the time runs down",
+          "Nişan çizgisinin süresi (sn). Bir sonraki merminin tüm sekme rotasını sadece senin ekranında gösterir; "
+          "süre azaldıkça çizgi soluklaşır", "aim_time", 0.5, 120),
     ]
     return L
 

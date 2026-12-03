@@ -16,9 +16,9 @@ Bullets bounce off the walls, a new maze is generated every round, and power-ups
   - **Multiplayer**: 2–8 players, free-for-all or two teams, with bots to fill empty slots.
 - **A new maze every round**: five maze algorithms (recursive backtracker, Prim, Kruskal, growing tree, recursive division), plus loops so there is always more than one way around.
 - **Bouncing bullets**: aim around corners, and watch out for your own shots.
-- **8 power-ups**:
+- **9 power-ups**:
   - Weapons: a laser that passes through walls, gatling gun, frag bomb, homing missile, and mines.
-  - Passives: shield, speed, and invisibility.
+  - Passives: shield, speed, invisibility, and aim line.
 - **A bot that plays well**:
   - It plans bounce shots with the game's own physics, dodges bullets and lasers, remembers mines, and uses every power-up tactically.
   - It has to search for you when you are invisible.
@@ -88,16 +88,17 @@ If the port is busy, the next free one is used. The console always shows the rig
 Power-ups appear at random places every few seconds. Drive over one to pick it up.
 You can carry one weapon and one passive power-up at the same time. Use a weapon with Space; when it is used up you are back to normal bullets.
 
-| Power-up | What it does |
-|---|---|
-| **Laser** | Aim for half a second, then fire a beam that passes through walls and bends slightly towards an opponent in front of you. |
-| **Gatling** | Hold Space: 20 small bullets or 3 seconds. |
-| **Frag bomb** | A slow bomb. Press Space again (or wait 3 s) and it bursts into shards in every direction. |
-| **Homing missile** | Starts locked on an opponent and finds its way through the maze. If it loses sight of its target for 3 s, it searches the corridors and locks on to the first tank it sees, **which can be you**. The light on its nose shows its target's color (yellow while searching). |
-| **Mine** | Drop 2 mines. They arm after 1.5 s and become invisible to opponents after 2 s. They also explode under you. |
-| **Shield** | Protects you for 8 s or from one hit. |
-| **Speed** | 60% faster for 6 s. |
-| **Invisibility** | Opponents cannot see you for 5 s (you see yourself faded). Firing anything ends it; dropping mines does not. |
+| | Power-up | What it does |
+|:-:|---|---|
+| <img src="docs/icons/laser.png" width="24" height="24" alt=""> | **Laser** | Aim for half a second, then fire a beam that passes through walls and bends slightly towards an opponent in front of you. |
+| <img src="docs/icons/gatling.png" width="24" height="24" alt=""> | **Gatling** | Hold Space: 20 small bullets or 3 seconds. |
+| <img src="docs/icons/frag-bomb.png" width="24" height="24" alt=""> | **Frag bomb** | A slow bomb. Press Space again (or wait 3 s) and it bursts into shards in every direction. |
+| <img src="docs/icons/homing-missile.png" width="24" height="24" alt=""> | **Homing missile** | Starts locked on an opponent and finds its way through the maze. If it loses sight of its target for 3 s, it searches the corridors and locks on to the first tank it sees, **which can be you**. The light on its nose shows its target's color (yellow while searching). |
+| <img src="docs/icons/mine.png" width="24" height="24" alt=""> | **Mine** | Drop 2 mines. They arm after 1.5 s and become invisible to opponents after 2 s. They also explode under you. |
+| <img src="docs/icons/shield.png" width="24" height="24" alt=""> | **Shield** | Protects you for 8 s or from one hit. |
+| <img src="docs/icons/speed.png" width="24" height="24" alt=""> | **Speed** | 60% faster for 6 s. |
+| <img src="docs/icons/invisibility.png" width="24" height="24" alt=""> | **Invisibility** | Opponents cannot see you for 5 s (you see yourself faded). Firing anything ends it; dropping mines does not. |
+| <img src="docs/icons/aim-line.png" width="24" height="24" alt=""> | **Aim line** | For 8 s you see the full bounce path of your next bullet as a dashed line from your barrel. Only you see it, and it fades out as the time runs down. |
 
 ### Single player
 

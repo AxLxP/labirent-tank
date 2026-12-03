@@ -50,7 +50,8 @@ labirent_tank/
   i18n.py        server-side EN/TR texts (console, warnings, lobby messages, bot level names)
   static/index.html   the whole browser client (HTML + CSS + JS in one file, canvas rendering)
 tests.py         tests (plain functions named test_*, own tiny runner, no pytest needed)
-docs/            README screenshots
+docs/            README screenshots; docs/icons/*.png = power-up icons for the README (48x48, rendered from
+                 drawIcon() in index.html, e.g. with headless Edge/Chrome; re-render if an icon changes)
 README.md / README.tr.md   user documentation (English / Turkish)
 ```
 
@@ -78,6 +79,7 @@ README.md / README.tr.md   user documentation (English / Turkish)
 - **"Armed" rule:** a projectile cannot hit its owner until it has moved more than `tank_hit_r + r + 2` away from the owner, or has bounced.
 - **Hit handling:** `hit_tank()` breaks a shield first; otherwise it calls `tank_hit()`. `can_damage(owner, i)` handles friendly fire.
 - **Invisibility:** any shot (`spawn_proj`) or the start of laser aiming ends it (`break_invis` emits a "reveal" fx). Dropping mines does not end it.
+- **Aim line:** a passive with only a time limit (`aim_time`); firing does not end it. The server only sets `passive`/`ptime`; it never computes or sends the path. The owner's browser simulates the next normal bullet's bounce path itself (see Client below).
 - **Homing missile:**
   - It starts locked on the nearest enemy.
   - **Target visible:** it turns towards the target at `missile_turn`.
@@ -132,7 +134,7 @@ Client → server:
 Server → client:
 
 - **`welcome`:**
-  - Always: `id` (your slot), `lang`, `port`, `ips`, `cfg` (power-up numbers for the legend).
+  - Always: `id` (your slot), `lang`, `port`, `ips`, `cfg` (power-up numbers for the legend, plus the normal bullet physics for the aim line: `aim bSpeed bLife maxB barrel tick`).
   - Party mode adds `party`, `slots`, and appearance settings in `cfg`: `ring`, `outline`, `ownLabel`, `mateA`, `enemyA`, `ffaA`.
   - Single player adds `single`, `level`, `levels`.
 - **`maze`:** `id cols rows cell wt tr br lc algo walls[[x,y,w,h]...]`. It is sent on join and on every new round.
@@ -149,13 +151,14 @@ Server → client:
 - **`pong`**, and **`full`** when there is no free slot.
 
 **Fixed numeric codes, shared with the client (do not reorder):**
-- **Power-ups:** 0 none, 1 laser, 2 gatling, 3 frag bomb, 4 homing missile, 5 mine, 6 shield, 7 speed, 8 invisibility.
+- **Power-ups:** 0 none, 1 laser, 2 gatling, 3 frag bomb, 4 homing missile, 5 mine, 6 shield, 7 speed, 8 invisibility, 9 aim line.
 - **Projectile kinds:** 0 normal, 1 gatling, 2 shard, 3 bomb, 4 missile.
 
 **Client (`index.html`):**
 - **Rendering:** state snapshots are buffered by server time `st` and drawn slightly in the past with interpolation (bullets matched by `id`). The buffer delay is 25–250 ms and adapts to jitter.
 - **Caching:** the floor and the walls are drawn once into cached canvases.
-- **Drawing order:** floor → mines/items → tanks → walls → bullets/beams → name labels (party mode; in the duel modes labels are part of the tank).
+- **Drawing order:** floor → mines/items → tanks → walls → aim line → bullets/beams → name labels (party mode; in the duel modes labels are part of the tank).
+- **Aim line:** drawn only when your own tank (`myId`) has passive 9. `aimPath()` ports `circle_hits_wall`/`step_bounce`/`barrel_clear` to JS (wall grid built from the `maze` message, 3 sub-steps per tick) and ends at the bounce limit or the bullet life. It ignores tanks, so it never reveals an invisible tank. Opacity = `ptime / cfg.aim`. If you change bullet physics in `physics.py`, change the JS port too.
 - **Diagnostics:** F2 shows the connection/performance panel.
 
 ## Rules that must not be broken
@@ -186,12 +189,13 @@ Server → client:
 5. If the client needs it, send it in `welcome.cfg`.
 
 **Add a power-up**
-1. Add a `PW_*` code at the end, plus `power_on` and `power_weights` entries.
+1. Add a `PW_*` code at the end, plus `power_on` and `power_weights` entries. Note that `is_weapon()` is a range check (`PW_LASER..PW_MINE`), so a new code at the end counts as a passive unless you change it.
 2. In `settings.py`: add names/keys in `PW_NAMES`/`PW_KEYS`.
 3. In `game.py`: update `apply_power`, `handle_fire` (if it is a weapon) and `is_weapon`.
 4. In `index.html`: add the icon in `drawIcon`, the `PW` color, and `I18N.*.pw` / `pwDesc` texts in both languages.
 5. Teach the bot to use it in `bot.use_weapon`.
 6. Add tests.
+7. Add the power-up to both READMEs, with its icon rendered into `docs/icons/`.
 
 **Add a UI text:** add the key to both `I18N.en` and `I18N.tr` in `index.html`, then use `T('key')`. Static page texts are set in `applyLang()`.
 
@@ -214,6 +218,7 @@ Server → client:
   - The laser does not bounce; it passes through walls and bends slightly towards opponents.
   - The missile is only a little faster than a tank. It loses its lock after ~3 s out of sight, then searches by turning at corners and locks on to the first tank it sees, its owner included.
 - **Invisibility:** opponents see nothing; you see yourself faded; firing ends it.
+- **Aim line:** a passive power-up that shows the full bounce path of your next bullet from the barrel tip (up to the bounce limit), only on your own screen. Only a time limit (`aim_line_time`, default 8 s), no use count; the line fades out as the time runs down.
 - **Languages:** English by default, Turkish via `language = tr` in `settings.txt` or `?lang=tr` in the URL. File, module and setting names are English; old `ayarlar.txt` files are migrated automatically.
 
 ## Known limits / ideas not done yet

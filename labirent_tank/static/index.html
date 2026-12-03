@@ -136,7 +136,9 @@ const laserCharge = () => (maze && maze.lc) || 0.5;
 const PW = [null,
   { color: '#8e44ad' }, { color: '#e67e22' }, { color: '#c0392b' }, { color: '#d35400' },
   { color: '#5d6d7e' }, { color: '#2e86de' }, { color: '#27ae60' }, { color: '#7f8fa6' },
+  { color: '#16a085' },
 ];
+const PW_AIM = 9;
 const K_NORMAL = 0, K_GATLING = 1, K_SHARD = 2, K_BOMB = 3, K_MISSILE = 4;
 
 const cv = document.getElementById('c');
@@ -149,7 +151,8 @@ const scoreEls = [document.getElementById('s0'), document.getElementById('s1')];
 
 let ws = null, connected = false, full = false;
 let myId = -1, ips = [], port = location.port || '80';
-let cfg = { gatAmmo: 20, gatTime: 3, mines: 2, shield: 8, speed: 6, invis: 5 };
+let cfg = { gatAmmo: 20, gatTime: 3, mines: 2, shield: 8, speed: 6, invis: 5, aim: 8,
+            bSpeed: 150, bLife: 9, maxB: 10, barrel: 14.5, tick: 60 };
 // Multiplayer (party) mode
 let party = false, roster = null, rosterBySlot = {}, nameSent = false;
 const SIDE_W = 230;
@@ -190,11 +193,12 @@ const I18N = {
     helpDuel: 'Move: arrow keys / WASD &nbsp;·&nbsp; Fire / power-up: Space &nbsp;·&nbsp; F2: connection info',
     helpSingle: 'Arrows/WASD: move &nbsp;·&nbsp; Space: fire &nbsp;·&nbsp; Esc: difficulty',
     helpSide: 'Arrows/WASD: move · Space: fire<br>F2: connection info',
-    pw: ['', 'Laser', 'Gatling', 'Frag Bomb', 'Homing Missile', 'Mine', 'Shield', 'Speed', 'Invisibility'],
+    pw: ['', 'Laser', 'Gatling', 'Frag Bomb', 'Homing Missile', 'Mine', 'Shield', 'Speed', 'Invisibility', 'Aim Line'],
     pwDesc: [null, 'Passes through walls, bends towards opponents', c => 'Hold: ' + c.gatAmmo + ' bullets / ' + c.gatTime + ' s',
       'Press again: bursts into shards', 'Locks on when it sees a tank, searches when it loses it',
       c => c.mines + ' mines, then hidden from opponents', c => c.shield + ' s or 1 hit', c => c.speed + ' s faster',
-      c => c.invis + ' s invisible to opponents; firing ends it'],
+      c => c.invis + ' s invisible to opponents; firing ends it',
+      c => c.aim + ' s: see your bullet\'s bounce path (only you)'],
     teams: ['Red Team', 'Blue Team'],
     levels: ['Easy', 'Medium', 'Hard', 'Very Hard'],
     levelDesc: ['Slow reactions, misses often', 'Single-bounce shots, dodges bullets',
@@ -235,10 +239,11 @@ const I18N = {
     helpDuel: 'Hareket: Ok tuşları / WASD &nbsp;·&nbsp; Ateş / Güç: Boşluk &nbsp;·&nbsp; F2: bağlantı bilgisi',
     helpSingle: 'Ok/WASD: hareket &nbsp;·&nbsp; Boşluk: ateş &nbsp;·&nbsp; Esc: zorluk',
     helpSide: 'Ok/WASD: hareket · Boşluk: ateş<br>F2: bağlantı bilgisi',
-    pw: ['', 'Lazer', 'Makineli', 'Parça Bombası', 'Güdümlü Füze', 'Mayın', 'Kalkan', 'Hız', 'Görünmezlik'],
+    pw: ['', 'Lazer', 'Makineli', 'Parça Bombası', 'Güdümlü Füze', 'Mayın', 'Kalkan', 'Hız', 'Görünmezlik', 'Nişan Çizgisi'],
     pwDesc: [null, 'Duvarlardan geçer, rakibe kıvrılır', c => 'Basılı tut: ' + c.gatAmmo + ' mermi / ' + c.gatTime + ' sn',
       'Tekrar bas: parçalara ayrılır', 'Görünce kilitlenir, kaybedince arar', c => c.mines + ' adet, sonra rakipten gizlenir',
-      c => c.shield + ' sn veya 1 isabet', c => c.speed + ' sn daha hızlı', c => c.invis + ' sn rakip seni göremez; ateş edince biter'],
+      c => c.shield + ' sn veya 1 isabet', c => c.speed + ' sn daha hızlı', c => c.invis + ' sn rakip seni göremez; ateş edince biter',
+      c => c.aim + ' sn merminin sekme rotasını görürsün (sadece sen)'],
     teams: ['Kırmızı Takım', 'Mavi Takım'],
     levels: ['Kolay', 'Orta', 'Zor', 'Çok Zor'],
     levelDesc: ['Yavaş tepki, sık ıskalar', 'Tek sekmeli atış, mermilerden kaçar',
@@ -333,6 +338,12 @@ function drawIcon(c, kind, x, y, r) {
     case 8: // invisibility: eye
       c.moveTo(-6 * s, 0); c.quadraticCurveTo(0, -6 * s, 6 * s, 0); c.quadraticCurveTo(0, 6 * s, -6 * s, 0); c.stroke();
       c.beginPath(); c.arc(0, 0, 1.9 * s, 0, Math.PI * 2); c.fill(); break;
+    case 9: // aim line: bouncing path with dots at the bounces
+      c.lineWidth = 1.3 * s;
+      c.moveTo(-6 * s, 4.5 * s); c.lineTo(-2 * s, -4.5 * s); c.lineTo(2 * s, 4.5 * s); c.lineTo(6 * s, -4.5 * s); c.stroke();
+      c.beginPath();
+      for (const [px, py] of [[-6, 4.5], [-2, -4.5], [2, 4.5]]) { c.moveTo(px * s + 1.5 * s, py * s); c.arc(px * s, py * s, 1.5 * s, 0, Math.PI * 2); }
+      c.fill(); break;
   }
   c.restore();
 }
@@ -389,7 +400,7 @@ function onMessage(m) {
       full = true;
       break;
     case 'maze':
-      maze = m; particles = []; floaters = []; resize(); // resize also redraws the cached layers
+      maze = m; particles = []; floaters = []; buildWallGrid(); resize(); // resize also redraws the cached layers
       break;
     case 'roster':
       roster = m; rosterBySlot = {};
@@ -830,6 +841,100 @@ function polyline(pts) {
   for (let k = 2; k < pts.length; k += 2) ctx.lineTo(pts[k], pts[k + 1]);
 }
 
+// ---------------- Aim line (passive power-up) ----------------
+// The bounce path of your next normal bullet, drawn only on your own screen: the path is computed here in
+// the browser (the server sends nobody a path), with a port of physics.circle_hits_wall / step_bounce /
+// barrel_clear and the same 3 sub-steps per tick, so it follows the real bullet.
+let wallGrid = null; // per maze cell, the walls touching it as [x0, y0, x1, y1] (like physics.build_wall_grid)
+function bucketLo(v, n, cell) { const a = Math.floor(v / cell); return a < 0 ? 0 : (a > n - 1 ? n - 1 : a); }
+function bucketHi(v, n, cell) { const b = Math.floor(v / cell); return b > n - 1 ? n - 1 : (b < 0 ? 0 : b); }
+function buildWallGrid() {
+  wallGrid = null;
+  if (!maze) return;
+  const cols = maze.cols, rows = maze.rows, cell = maze.cell;
+  const cells = Array.from({ length: cols * rows }, () => []);
+  for (const w of maze.walls) {
+    const x1 = w[0] + w[2], y1 = w[1] + w[3];
+    const c0 = bucketLo(w[0], cols, cell), c1 = bucketHi(x1, cols, cell);
+    const r0 = bucketLo(w[1], rows, cell), r1 = bucketHi(y1, rows, cell);
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) cells[r * cols + c].push([w[0], w[1], x1, y1]);
+  }
+  wallGrid = { cells, cols, rows, cell };
+}
+function circleHitsWall(G, x, y, r) {
+  const c0 = bucketLo(x - r, G.cols, G.cell), c1 = bucketHi(x + r, G.cols, G.cell);
+  const r0 = bucketLo(y - r, G.rows, G.cell), r1 = bucketHi(y + r, G.rows, G.cell);
+  const rr = r * r;
+  for (let row = r0; row <= r1; row++) {
+    for (let col = c0; col <= c1; col++) {
+      for (const w of G.cells[row * G.cols + col]) {
+        const dx = x - (x < w[0] ? w[0] : (x > w[2] ? w[2] : x));
+        const dy = y - (y < w[1] ? w[1] : (y > w[3] ? w[3] : y));
+        if (dx * dx + dy * dy < rr) return true;
+      }
+    }
+  }
+  return false;
+}
+// Points of the path from the barrel tip: one vertex per bounce, ending where the bullet disappears
+// (bounce limit or bullet life). Tanks are ignored, so the line never gives away an invisible tank.
+// null: the barrel is inside a wall (the shot would not fire).
+let aimCache = { key: '', pts: null };
+function aimPath(x, y, a) {
+  const G = wallGrid;
+  if (!G) return null;
+  const key = maze.id + ',' + x + ',' + y + ',' + a;
+  if (aimCache.key === key) return aimCache.pts;
+  const r = bulletR(), barrel = cfg.barrel, speed = cfg.bSpeed, maxB = cfg.maxB, tick = cfg.tick;
+  const dx = Math.cos(a), dy = Math.sin(a);
+  let pts = null;
+  let clear = true;
+  for (let s = 1; s <= 6; s++) { // physics.barrel_clear
+    const f = s / 6;
+    if (circleHitsWall(G, x + dx * barrel * f, y + dy * barrel * f, s === 6 ? r : 1)) { clear = false; break; }
+  }
+  if (clear) {
+    let px = x + dx * barrel, py = y + dy * barrel, vx = dx * speed, vy = dy * speed, bounces = 0;
+    const sdt = 1 / tick / 3, steps = Math.floor(cfg.bLife * tick) * 3;
+    pts = [px, py];
+    for (let k = 0; k < steps; k++) { // physics.step_bounce
+      let b = false;
+      px += vx * sdt;
+      if (circleHitsWall(G, px, py, r)) { px -= vx * sdt; vx = -vx; b = true; }
+      py += vy * sdt;
+      if (circleHitsWall(G, px, py, r)) { py -= vy * sdt; vy = -vy; b = true; }
+      if (b) {
+        pts.push(px, py);
+        if (++bounces > maxB) break;
+      }
+    }
+    if (bounces <= maxB) pts.push(px, py);
+  }
+  aimCache = { key, pts };
+  return pts;
+}
+function drawAimLine(st) {
+  if (myId < 0) return;
+  const t = st.tanks[myId];
+  if (!t || !t[3] || t[6] !== PW_AIM) return; // only your own tank: other players never see this line
+  const fade = Math.max(0, Math.min(1, t[7] / (cfg.aim || 8))); // fades out as the time runs down
+  if (fade <= 0) return;
+  const pts = aimPath(t[0], t[1], t[2]);
+  if (!pts || pts.length < 4) return;
+  ctx.save();
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.globalAlpha = 0.55 * fade;
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.6;
+  polyline(pts); ctx.stroke();
+  ctx.globalAlpha = 0.9 * fade;
+  ctx.strokeStyle = colorOf(myId); ctx.lineWidth = 1.3; ctx.setLineDash([5, 4]);
+  polyline(pts); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = colorOf(myId);
+  for (let k = 2; k < pts.length - 2; k += 2) { ctx.beginPath(); ctx.arc(pts[k], pts[k + 1], 1.7, 0, Math.PI * 2); ctx.fill(); }
+  ctx.restore();
+}
+
 // Bullets in their owner's color: tank-colored fill, thin dark edge.
 function dotBullet(x, y, r, owner) {
   ctx.fillStyle = colorOf(owner);
@@ -943,6 +1048,8 @@ function draw(time, now) {
   world();
 
   if (st) {
+    // aim line (own screen only)
+    drawAimLine(st);
     // bullets
     for (const b of st.bullets) drawBullet(b, time);
 
