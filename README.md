@@ -205,6 +205,12 @@ The tests cover:
 - the multiplayer rules;
 - the bot: bounce shots, dodging, hunting a player on every difficulty, bot-vs-bot and 8-bot matches, including performance limits.
 
+## Contributing
+
+Contributions are welcome. [AGENTS.md](AGENTS.md) describes the architecture, the network protocol, the rules the code
+follows and how to add settings, power-ups and texts. It is written for AI coding assistants but is a good
+starting point for people too. Please run `python tests.py` before opening a pull request.
+
 ## Security note
 
 The server has no passwords or accounts. It is meant for a home or office network.
