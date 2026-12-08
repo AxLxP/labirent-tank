@@ -13,6 +13,10 @@ TEXTS = {
     "title_duel": ("LABIRENT TANK - Server running", "LABİRENT TANK - Sunucu çalışıyor"),
     "title_single": ("LABIRENT TANK - Single player (vs bot)", "LABİRENT TANK - Tek Kişilik (bota karşı)"),
     "title_party": ("LABIRENT TANK - Multiplayer (2-8 players)", "LABİRENT TANK - Çok Oyunculu (2-8 oyuncu)"),
+    "title_local": ("LABIRENT TANK - Local 2 players (same keyboard, up to 6 bots)",
+                    "LABİRENT TANK - Yerel 2 Oyuncu (aynı klavye, en fazla 6 bot)"),
+    "local_only": ("Local mode: both players use this computer's keyboard; the game only runs on this computer.",
+                   "Yerel mod: iki oyuncu da bu bilgisayarın klavyesini kullanır; oyun sadece bu bilgisayarda çalışır."),
     "open_here": ("To play on this computer, open in your browser:", "Bu bilgisayarda oynamak için tarayıcıda açın:"),
     "single_local": ("Single player mode: the game only runs on this computer.",
                      "Tek kişilik mod: oyun sadece bu bilgisayarda çalışır."),
@@ -58,10 +62,17 @@ TEXTS = {
               "tank koridora sığmıyor (2 x %s + 4 > %s - %s); tank_radius, cell_size ve wall_thickness "
               "varsayılana döndü"),
     "w_migrated": ("settings were taken over from the old %s file", "ayarlar eski %s dosyasından aktarıldı"),
+    "w_key": ("line %d: %s must be a key name such as f, g, space, enter, rshift, rctrl, num0 or 1 "
+              "(not w, a, s, d), using the default",
+              "satır %d: %s bir tuş adı olmalı, ör. f, g, space, enter, rshift, rctrl, num0 veya 1 "
+              "(w, a, s, d olamaz), varsayılan kullanılıyor"),
+    "w_same_keys": ("the two local players have the same fire key (%s); both fire keys were reset to their defaults",
+                    "iki yerel oyuncunun ateş tuşu aynı (%s); iki ateş tuşu da varsayılana döndü"),
 
     # ---- lobby
     "need2": ("At least 2 players (or bots) are needed", "En az 2 oyuncu (veya bot) gerekli"),
     "need_teams": ("Both teams need at least one player", "İki takımda da en az bir oyuncu olmalı"),
+    "player_n": ("Player %d", "Oyuncu %d"),
 }
 
 BOT_LEVEL_NAMES = {

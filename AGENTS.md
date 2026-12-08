@@ -11,13 +11,14 @@ A LAN multiplayer 2D tank game in a random maze, played in the browser.
 - The server is authoritative: it runs the whole simulation at 60 Hz. Browsers only send key presses and draw the state they receive.
 - Bullets bounce off walls. The first hit wins the round, a new random maze is generated every round, and power-ups spawn on the map.
 
-Three modes, each started by its own launcher (all three use the same code):
+Four modes, each started by its own launcher (all four use the same code):
 
 | Launcher | Mode | Default port | Listens on |
 |---|---|---|---|
 | `LabirentTank.py` | 2 players (duel) | 8080 | 0.0.0.0 |
 | `LabirentTankSinglePlayer.py` | 1 player vs bot | 8180 | 127.0.0.1 only |
 | `LabirentTankMultiplayer.py` | 2–8 players ("party"): free-for-all or 2 teams, bots | 8280 | 0.0.0.0 |
+| `LabirentTankLocal.py` | 2 players on one keyboard + up to 6 bots ("local"); party rules | 8380 | 127.0.0.1 only |
 
 The owner is Turkish and plays with friends on Windows PCs. The repo is in English and the game is
 bilingual (English default, Turkish selectable). Talk to the owner in Turkish unless asked otherwise.
@@ -42,6 +43,7 @@ labirent_tank/
   server.py      asyncio HTTP + minimal RFC 6455 WebSocket (stdlib only); game loop thread at 60 Hz; console output
   game.py        Game: tanks, bullets, power-ups, missile AI, laser, mines, items, rounds, JSON messages
   party.py       PartyGame(Game): lobby, host, teams, colors, scoring, round/match end, roster message
+  local.py       LocalGame(PartyGame): one browser connection holds two slots (local 2-player mode)
   bot.py         Bot: perception, target picking, shot planning, special-weapon use, navigation, dodging
   physics.py     numba kernels: wall collision, bounce step, tank move, line of sight, BFS, laser path,
                  bot shot simulation (sim_shot/plan_shot) and dodge simulation (clearance); warmup()
@@ -115,18 +117,31 @@ README.md / README.tr.md   user documentation (English / Turkish)
   - **Team mode:** `TEAM_COLORS` (`#e0483e` red, `#3d84e0` blue) for every member when `party_team_color = 1`; otherwise HSL shades of the team color.
 - **Late joiners** take part from the next round.
 
+### Local mode (`local.py`)
+- `LocalGame(PartyGame)`: everything from party mode, but one browser connection holds **two slots**
+  (`local_slots`, player 1 is the host). `players[slot]` is the same client object for both slots.
+- `Game.broadcast` sends each message once per connection (not once per slot).
+- `input_slot(slot, m)` maps `p: 1` in `in`/`fire`/`name`/`team` messages to player 2's slot; host-only messages
+  stay with player 1's slot. The base `Game.input_slot` returns the slot unchanged.
+- Only one tab can play: a second connection gets `{"t":"full","local":true}` (`full_json()`).
+- When the tab closes, both slots are removed and the game goes back to the lobby; bots stay for the next join.
+- Fire keys: `local_p1_fire_key` / `local_p2_fire_key` in settings.txt (key names from `settings.KEY_CODES`,
+  sent as `KeyboardEvent.code` in `welcome.cfg.fireKeys`). Each browser can override them in the lobby (localStorage).
+- Client: `local`, `localIds`, `viewers()` and `isMine(i)`. Own-tank ring/label, aim line and `friend()` work for
+  both local players, so on the shared screen nothing is hidden between them.
+
 ## Protocol (JSON over WebSocket at `/ws`)
 
 Client → server:
 
 | `t` | fields | notes |
 |---|---|---|
-| `in` | `u d l r f` (bools) | held keys, sent on change |
-| `fire` | — | fire press (queued, so short taps are never lost) |
+| `in` | `u d l r f` (bools), `p` | held keys, sent on change; local mode: `p` = 0/1 picks the player |
+| `fire` | `p` | fire press (queued, so short taps are never lost); `p` as in `in` |
 | `ping` | `c` | answered with `pong` |
 | `level` | `v` | single player: pick difficulty and start a new match |
-| `name` | `name` | party: set name (`clean_name`: max 14 chars, no control chars or ``<>&"'` ``) |
-| `team` | `v` | party: pick own team (lobby, when players choose teams) |
+| `name` | `name`, `p` | party: set name (`clean_name`: max 14 chars, no control chars or ``<>&"'` ``); local: `p` |
+| `team` | `v`, `p` | party: pick own team (lobby, when players choose teams); local: `p` |
 | `settings` | `mode pick ff time target` | party, host only, lobby only |
 | `addbot` / `rmbot` / `setteam` | `v` (level or team), `s` (slot) | party, host only |
 | `start` / `lobby` | — | party, host only |
@@ -137,6 +152,7 @@ Server → client:
   - Always: `id` (your slot), `lang`, `port`, `ips`, `cfg` (power-up numbers for the legend, plus the normal bullet physics for the aim line: `aim bSpeed bLife maxB barrel tick`).
   - Party mode adds `party`, `slots`, and appearance settings in `cfg`: `ring`, `outline`, `ownLabel`, `mateA`, `enemyA`, `ffaA`.
   - Single player adds `single`, `level`, `levels`.
+  - Local mode adds `local`, `ids` (the two slots) and `cfg.fireKeys` (two `KeyboardEvent.code` strings).
 - **`maze`:** `id cols rows cell wt tr br lc algo walls[[x,y,w,h]...]`. It is sent on join and on every new round.
 - **`state`:** every tick. Fields:
   - **Game:** `phase maze st(server ms) timer winner selfHit score[] players[] part[]`.
@@ -148,7 +164,7 @@ Server → client:
   - **`party`:** `{rt,rw,wt,draw,mo,ts}`.
   - **`fx`:** `[[id,kind,x,y,a,b]]`. fx kinds: `boom puff shield pick reveal kill`.
 - **`roster`** (party): `host mode pick ff time target inMatch canStart teamScore levels players[{s,n,c,tm,bot,k,d}]`.
-- **`pong`**, and **`full`** when there is no free slot.
+- **`pong`**, and **`full`** when there is no free slot (local mode adds `local: true`).
 
 **Fixed numeric codes, shared with the client (do not reorder):**
 - **Power-ups:** 0 none, 1 laser, 2 gatling, 3 frag bomb, 4 homing missile, 5 mine, 6 shield, 7 speed, 8 invisibility, 9 aim line.
@@ -217,6 +233,12 @@ Server → client:
   - Bullets are drawn in their tank's color.
   - The laser does not bounce; it passes through walls and bends slightly towards opponents.
   - The missile is only a little faster than a tank. It loses its lock after ~3 s out of sight, then searches by turning at corners and locks on to the first tank it sees, its owner included.
+- **Local 2-player mode** (requested by the owner):
+  - Same logic and map size as multiplayer, but two players on one computer instead of the LAN; 0–6 optional bots.
+  - Player 1: WASD + F, player 2: arrow keys + Space. The fire keys are configurable: default in settings.txt,
+    and each browser can change them in the lobby.
+  - Shared screen: nothing is hidden between the two local players (invisibility and hidden mines only work against bots).
+  - Its own launcher (`LabirentTankLocal.py`), listening on 127.0.0.1 only.
 - **Invisibility:** opponents see nothing; you see yourself faded; firing ends it.
 - **Aim line:** a passive power-up that shows the full bounce path of your next bullet from the barrel tip (up to the bounce limit), only on your own screen. Only a time limit (`aim_line_time`, default 8 s), no use count; the line fades out as the time runs down.
 - **Languages:** English by default, Turkish via `language = tr` in `settings.txt` or `?lang=tr` in the URL. File, module and setting names are English; old `ayarlar.txt` files are migrated automatically.

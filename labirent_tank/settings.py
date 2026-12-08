@@ -119,6 +119,9 @@ class _Settings:
         self.party_mate_alpha = 1.0      # team mode: opacity of teammates
         self.party_enemy_alpha = 1.0     # team mode: opacity of the other team
         self.party_ffa_alpha = 1.0       # free-for-all: opacity of the other tanks
+        # local 2 players (same keyboard): fire keys; player 1 moves with WASD, player 2 with the arrow keys
+        self.local_p1_fire = "f"
+        self.local_p2_fire = "space"
 
     def derive(self):
         """Values derived from the settings."""
@@ -137,18 +140,35 @@ SHARD_R = 1.8
 MISSILE_R = 3.5
 MINE_R = 5.0
 
+# Key names allowed for the local mode's fire keys (settings.txt) -> browser KeyboardEvent.code.
+# W, A, S, D and the arrow keys are left out: they move the tanks.
+KEY_CODES = {c: "Key" + c.upper() for c in "bcefghijklmnopqrtuvxyz"}
+KEY_CODES.update({str(d): "Digit%d" % d for d in range(10)})
+KEY_CODES.update({"num%d" % d: "Numpad%d" % d for d in range(10)})
+KEY_CODES.update({
+    "space": "Space", "enter": "Enter", "numenter": "NumpadEnter",
+    "lshift": "ShiftLeft", "rshift": "ShiftRight", "lctrl": "ControlLeft", "rctrl": "ControlRight",
+    "numadd": "NumpadAdd", "numsub": "NumpadSubtract", "nummul": "NumpadMultiply", "numdiv": "NumpadDivide",
+    "numdot": "NumpadDecimal", "comma": "Comma", "period": "Period", "slash": "Slash", "semicolon": "Semicolon",
+    "quote": "Quote", "minus": "Minus", "equal": "Equal", "backslash": "Backslash", "backquote": "Backquote",
+    "bracketleft": "BracketLeft", "bracketright": "BracketRight", "insert": "Insert", "delete": "Delete",
+    "home": "Home", "end": "End", "pageup": "PageUp", "pagedown": "PageDown",
+})
+
 SETTINGS_NAME = "settings.txt"
 LEGACY_NAME = "ayarlar.txt"  # settings file of older (Turkish) versions
 
 
 class Setting:
-    __slots__ = ("section", "key", "old_key", "desc", "attr", "index", "is_int", "scale", "min", "max", "choices")
+    __slots__ = ("section", "key", "old_key", "desc", "attr", "index", "is_int", "scale", "min", "max", "choices",
+                 "is_key")
 
     def __init__(self, key, old_key, desc, attr, mn=0, mx=0, is_int=False, scale=1.0, section=None, index=None,
-                 choices=None):
+                 choices=None, is_key=False):
         self.section, self.key, self.old_key, self.desc, self.attr = section, key, old_key, desc, attr
         self.index, self.is_int, self.scale, self.min, self.max = index, is_int, scale, mn, mx
-        self.choices = choices
+        self.choices = tuple(KEY_CODES) if is_key else choices  # a key setting: one of the KEY_CODES names
+        self.is_key = is_key
 
     def get(self):
         v = getattr(C, self.attr)
@@ -341,8 +361,9 @@ def settings_list():
 
         S("party_mode", "parti_mod", "Preselected mode: 0 = free-for-all, 1 = teams",
           "Açılışta seçili mod: 0 = herkes tek, 1 = takımlı", "party_team_mode", 0, 1,
-          section=sec("MULTIPLAYER (LabirentTankMultiplayer) - the host can change these in the lobby",
-                      "ÇOK OYUNCULU (LabirentTankMultiplayer) - lobide oda sahibi değiştirebilir"), **I),
+          section=sec("MULTIPLAYER (LabirentTankMultiplayer and LabirentTankLocal) - the host can change these in the lobby",
+                      "ÇOK OYUNCULU (LabirentTankMultiplayer ve LabirentTankLocal) - lobide oda sahibi değiştirebilir"),
+          **I),
         S("party_team_pick", "parti_takim_secimi", "Team mode: 0 = players choose their team, 1 = auto-balanced",
           "Takımlı modda: 0 = oyuncular takımını kendisi seçer, 1 = otomatik dengeli dağıtılır", "party_team_pick", 0, 1, **I),
         S("party_friendly_fire", "parti_dost_atesi",
@@ -378,6 +399,22 @@ def settings_list():
           "Takımlı modda rakip takım tanklarının opaklığı", "party_enemy_alpha", 0.2, 1),
         S("party_ffa_opacity", "parti_herkes_tek_opaklik", "Free-for-all: opacity of the other players' tanks",
           "Herkes tek modunda diğer oyuncuların tanklarının opaklığı", "party_ffa_alpha", 0.2, 1),
+
+        S("local_p1_fire_key", "yerel_o1_ates_tusu",
+          "Fire key of player 1 (moves with W A S D). A key name: a letter (not w a s d), a digit, num0-num9, "
+          "space, enter, numenter, lshift, rshift, lctrl, rctrl, comma, period, slash, ... "
+          "Each browser can also change it in the lobby",
+          "1. oyuncunun ateş tuşu (W A S D ile hareket eder). Bir tuş adı: harf (w a s d olamaz), rakam, num0-num9, "
+          "space, enter, numenter, lshift, rshift, lctrl, rctrl, comma, period, slash, ... "
+          "Lobide de değiştirilebilir (o tarayıcıda hatırlanır)", "local_p1_fire", is_key=True,
+          section=sec("LOCAL 2 PLAYERS (LabirentTankLocal) - two players on one keyboard, up to 6 bots; "
+                      "the other settings come from MULTIPLAYER above",
+                      "YEREL 2 OYUNCU (LabirentTankLocal) - aynı klavyede iki oyuncu, en fazla 6 bot; "
+                      "diğer ayarlar yukarıdaki ÇOK OYUNCULU bölümünden gelir")),
+        S("local_p2_fire_key", "yerel_o2_ates_tusu",
+          "Fire key of player 2 (moves with the arrow keys). Same key names as above",
+          "2. oyuncunun ateş tuşu (ok tuşlarıyla hareket eder). Tuş adları yukarıdaki gibi", "local_p2_fire",
+          is_key=True),
 
         S("shield_time", "kalkan_suresi", "Shield duration (s); it also breaks on the first hit",
           "Kalkanın süresi (sn); ilk isabette de kırılır", "shield_time", 0.5, 120,
@@ -495,7 +532,10 @@ def load_settings(path=None):
             if s.choices:
                 v = v.lower()
                 if v not in s.choices:
-                    warns.append(("w_choice", (line_no, s.key, " / ".join(s.choices))))
+                    if s.is_key:
+                        warns.append(("w_key", (line_no, s.key)))
+                    else:
+                        warns.append(("w_choice", (line_no, s.key, " / ".join(s.choices))))
                     continue
                 s.set_internal(v)
                 continue
@@ -522,6 +562,11 @@ def load_settings(path=None):
             for s in lst:
                 if s.attr in ("tank_r", "cell_size", "wall_t"):
                     s.set_from_file(float(DEFAULT_VALUES[s.key]))
+        if C.local_p1_fire == C.local_p2_fire:
+            warns.append(("w_same_keys", (C.local_p1_fire,)))
+            for s in lst:
+                if s.attr in ("local_p1_fire", "local_p2_fire"):
+                    s.set_internal(DEFAULT_VALUES[s.key])
 
         i18n.set_lang(C.language)
         if migrated:

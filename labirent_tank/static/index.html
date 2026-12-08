@@ -91,6 +91,16 @@
   .lobby .pl .x { padding: 0 7px; font-size: 12px; }
   .lobby .note { font-size: 13px; opacity: .65; }
   .lobby .warn { color: #ffb36b; font-size: 14px; }
+  .lobby .kbd { display: inline-block; min-width: 18px; text-align: center; padding: 1px 7px; border-radius: 5px;
+    background: #343a46; border: 1px solid #55606f; font-size: 13px; font-weight: 600; }
+  .lobby button.bind { background: #3b2f12; border-color: #d9a21b; }
+  .lobby .lp { background: #1c2027; border-radius: 10px; padding: 4px 10px; margin: 8px 0; }
+  .lobby .lp .row > span:first-child { min-width: 0; opacity: 1; }
+  .lobby .lp .sw { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+  .lobby .lp input { min-width: 170px; }
+  #side .lpw { display: flex; flex-direction: column; gap: 4px; }
+  #side .lpw .who { display: flex; align-items: center; gap: 6px; font-size: 12px; opacity: .8; padding-left: 4px; }
+  #side .lpw .who .sw { width: 10px; height: 10px; border-radius: 50%; }
   .rank { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 16px; }
   .rank td { padding: 4px 10px; } .rank tr:first-child td { font-weight: 700; font-size: 19px; }
   #diag { position: absolute; left: 12px; bottom: 12px; background: rgba(10,12,16,.85); color: #dfe6ee;
@@ -174,8 +184,14 @@ function darkOf(i) {
 function nameOf(i) { const p = rosterBySlot[i]; return p ? p.n : ((lang === 'tr' ? 'Oyuncu ' : 'Player ') + (i + 1)); }
 function teamMode() { return party && roster && roster.mode === 1; }
 function teamOf(i) { const p = rosterBySlot[i]; return p ? p.tm : -1; }
+// Local mode (LabirentTankLocal): this page controls two players on one keyboard.
+let local = false, localIds = [];
+const viewers = () => local ? localIds : [myId];  // the players watching this screen
+const isMine = (i) => i >= 0 && viewers().includes(i);
 // friend: yourself or (in team mode) a teammate — you can see their invisible tanks and hidden mines.
-function friend(i) { return i === myId || (teamMode() && teamOf(i) === teamOf(myId)); }
+// In local mode both players share the screen, so the friends of either player count (the owner decided
+// that invisibility and hidden mines only work against the bots there).
+function friend(i) { return viewers().some(v => i === v || (teamMode() && teamOf(i) === teamOf(v))); }
 const TEAM_COLORS = ['#e0483e', '#3d84e0'];
 
 // Single player mode (vs bot)
@@ -233,6 +249,14 @@ const I18N = {
     tipFps: 'Slow drawing: is hardware acceleration enabled in the browser? Quality is lowered automatically.',
     tipNet: 'Unstable network: try a cable, 5 GHz Wi-Fi, or turning off Wi-Fi power saving.',
     tipRate: 'Messages are missing: the network or the server computer is slow.',
+    helpLocal: (a, b) => 'Player 1: WASD + ' + a + '<br>Player 2: arrows + ' + b + '<br>F2: connection info',
+    localNote: 'Two players on this keyboard. Add up to 6 bots, or play just the two of you.',
+    playerN: n => 'Player ' + n, moveKeys: ['W A S D', 'Arrow keys'], moveLbl: 'Move', fireLbl: 'Fire',
+    changeKey: 'Change', resetKey: 'Default', pressKey: 'Press a key… (Esc: cancel)',
+    keyTaken: 'That key is already used for moving or by the other player.', sameKeys: 'Both players have the same fire key!',
+    fullLocalT: 'Already open', fullLocalS: 'The game is already open in another browser tab or window.',
+    fullLocalS2: 'Close it — this page connects automatically.',
+    kSpace: 'Space', kEnter: 'Enter', kShiftL: 'Left Shift', kShiftR: 'Right Shift', kCtrlL: 'Left Ctrl', kCtrlR: 'Right Ctrl',
   },
   tr: {
     red: 'Kırmızı', blue: 'Mavi', you: 'Sen', bot: 'Bot', youLabel: 'Sen:',
@@ -278,6 +302,14 @@ const I18N = {
     tipFps: 'Çizim yavaş: tarayıcıda donanım hızlandırma açık mı? Kalite otomatik düşürülüyor.',
     tipNet: 'Ağ dalgalı: kablo, 5 GHz Wi-Fi veya Wi-Fi güç tasarrufunu kapatmayı deneyin.',
     tipRate: 'Mesajlar eksik geliyor: ağ veya sunucu bilgisayar yavaş.',
+    helpLocal: (a, b) => '1. oyuncu: WASD + ' + a + '<br>2. oyuncu: ok tuşları + ' + b + '<br>F2: bağlantı bilgisi',
+    localNote: 'Aynı klavyede iki oyuncu. En fazla 6 bot ekleyebilir ya da sadece ikiniz oynayabilirsiniz.',
+    playerN: n => n + '. oyuncu', moveKeys: ['W A S D', 'Ok tuşları'], moveLbl: 'Hareket', fireLbl: 'Ateş',
+    changeKey: 'Değiştir', resetKey: 'Varsayılan', pressKey: 'Bir tuşa bas… (Esc: vazgeç)',
+    keyTaken: 'Bu tuş hareket için ya da diğer oyuncu tarafından kullanılıyor.', sameKeys: 'İki oyuncunun ateş tuşu aynı!',
+    fullLocalT: 'Zaten açık', fullLocalS: 'Oyun başka bir tarayıcı sekmesinde veya penceresinde zaten açık.',
+    fullLocalS2: 'Onu kapatın — bu sayfa otomatik bağlanır.',
+    kSpace: 'Boşluk', kEnter: 'Enter', kShiftL: 'Sol Shift', kShiftR: 'Sağ Shift', kCtrlL: 'Sol Ctrl', kCtrlR: 'Sağ Ctrl',
   },
 };
 const URL_LANG = new URLSearchParams(location.search).get('lang');
@@ -298,7 +330,7 @@ function applyLang() {
   document.getElementById('n0').textContent = NAMES[0];
   if (!single) document.getElementById('n1').textContent = NAMES[1];
   helpEl.innerHTML = single ? T('helpSingle') : T('helpDuel');
-  document.getElementById('sideHelp').innerHTML = T('helpSide');
+  document.getElementById('sideHelp').innerHTML = local ? T('helpLocal', esc(keyLabel(fireKey(0))), esc(keyLabel(fireKey(1)))) : T('helpSide');
   updateLevelLabel();
   lastHtml = null; lastSide = ''; lastPw = '';
 }
@@ -357,7 +389,7 @@ const ICON_URL = PW.map((p, k) => {
 // ---------------- Connection ----------------
 function connect() {
   ws = new WebSocket('ws://' + location.host + '/ws');
-  ws.onopen = () => { connected = true; full = false; lastSent = ''; sendInput(); };
+  ws.onopen = () => { connected = true; full = false; lastSent = ''; localSent[0] = localSent[1] = ''; sendInput(); };
   ws.onmessage = (e) => {
     let m;
     try { m = JSON.parse(e.data); } catch (_) { return; }
@@ -382,9 +414,20 @@ function onMessage(m) {
         document.body.classList.add('party');
         pwEl.parentNode.removeChild(pwEl);
         document.getElementById('sidePw').appendChild(pwEl);
-        let saved = '';
-        try { saved = localStorage.getItem('lt_name') || ''; } catch (_) {}
-        if (saved) sendName(saved); else nameSent = false;
+        local = !!m.local;
+        localIds = local ? (m.ids || []) : [];
+        if (local) { // no name form: both players start with their saved (or default) names
+          nameSent = true;
+          for (let p = 0; p < 2; p++) {
+            let n = '';
+            try { n = localStorage.getItem('lt_name' + p) || ''; } catch (_) {}
+            if (n) sendName(n, p);
+          }
+        } else {
+          let saved = '';
+          try { saved = localStorage.getItem('lt_name') || ''; } catch (_) {}
+          if (saved) sendName(saved); else nameSent = false;
+        }
         resize();
       }
       if (single) {
@@ -398,6 +441,7 @@ function onMessage(m) {
       break;
     case 'full':
       full = true;
+      if (m.local) local = true; // local mode: the game is open in another tab
       break;
     case 'maze':
       maze = m; particles = []; floaters = []; buildWallGrid(); resize(); // resize also redraws the cached layers
@@ -457,23 +501,32 @@ function updateYou() {
 }
 
 let lastPw = '';
+function powerPills(t) {
+  let html = '';
+  const w = t[4], ammo = t[5], p = t[6], pt = t[7], charge = t[8];
+  if (w) {
+    let info = '';
+    if (w === 1) info = charge > 0 ? T('aiming') : T('ready');
+    else if (w === 2) info = T('bullets', ammo);
+    else if (w === 3) info = ammo > 0 ? T('ready') : T('detonate');
+    else if (w === 4) info = T('ready');
+    else if (w === 5) info = T('left', ammo);
+    html += '<div class="pill"><img src="' + ICON_URL[w] + '"><b>' + pwName(w) + '</b><span>' + info + '</span></div>';
+  }
+  if (p) {
+    html += '<div class="pill"><img src="' + ICON_URL[p] + '"><b>' + pwName(p) + '</b><span>' + T('secs', Math.ceil(pt)) + '</span></div>';
+  }
+  return html;
+}
 function updatePowerHud() {
   let html = '';
-  if (state && myId >= 0) {
-    const t = state.tanks[myId];
-    const w = t[4], ammo = t[5], p = t[6], pt = t[7], charge = t[8];
-    if (w) {
-      let info = '';
-      if (w === 1) info = charge > 0 ? T('aiming') : T('ready');
-      else if (w === 2) info = T('bullets', ammo);
-      else if (w === 3) info = ammo > 0 ? T('ready') : T('detonate');
-      else if (w === 4) info = T('ready');
-      else if (w === 5) info = T('left', ammo);
-      html += '<div class="pill"><img src="' + ICON_URL[w] + '"><b>' + pwName(w) + '</b><span>' + info + '</span></div>';
+  if (state && local) { // both players' power-ups, each under its name
+    for (const id of localIds) {
+      const t = state.tanks[id], pills = t && t[3] ? powerPills(t) : '';
+      if (pills) html += '<div class="lpw"><div class="who"><span class="sw" style="background:' + colorOf(id) + '"></span>' + esc(nameOf(id)) + '</div>' + pills + '</div>';
     }
-    if (p) {
-      html += '<div class="pill"><img src="' + ICON_URL[p] + '"><b>' + pwName(p) + '</b><span>' + T('secs', Math.ceil(pt)) + '</span></div>';
-    }
+  } else if (state && myId >= 0) {
+    html = powerPills(state.tanks[myId]);
   }
   if (html !== lastPw) {
     pwEl.innerHTML = html; lastPw = html;
@@ -500,8 +553,76 @@ function sendInput() {
   send(s);
 }
 const typing = (e) => e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName);
+
+// Local mode: player 1 moves with WASD, player 2 with the arrows; the fire keys come from settings.txt
+// (welcome cfg.fireKeys) and can be changed per browser in the lobby (saved in localStorage).
+const LOCAL_MOVE = [{ KeyW: 'u', KeyS: 'd', KeyA: 'l', KeyD: 'r' },
+                    { ArrowUp: 'u', ArrowDown: 'd', ArrowLeft: 'l', ArrowRight: 'r' }];
+const DEFAULT_FIRE = ['KeyF', 'Space'];
+const fireOverride = [null, null];
+try { for (let p = 0; p < 2; p++) fireOverride[p] = localStorage.getItem('lt_fire' + p) || null; } catch (_) {}
+function fireKey(p) { return fireOverride[p] || (cfg.fireKeys && cfg.fireKeys[p]) || DEFAULT_FIRE[p]; }
+function keyLabel(code) {
+  const named = { Space: 'kSpace', Enter: 'kEnter', ShiftLeft: 'kShiftL', ShiftRight: 'kShiftR', ControlLeft: 'kCtrlL', ControlRight: 'kCtrlR' };
+  if (named[code]) return T(named[code]);
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit\d$/.test(code)) return code.slice(5);
+  if (code.startsWith('Numpad')) return 'Num ' + ({ Add: '+', Subtract: '-', Multiply: '*', Divide: '/', Decimal: '.' }[code.slice(6)] || code.slice(6));
+  return code;
+}
+const localDown = [new Set(), new Set()], localFire = [false, false], localSent = ['', ''];
+function sendLocalInput(p) {
+  const inp = { t: 'in', p, u: false, d: false, l: false, r: false, f: localFire[p] };
+  for (const code of localDown[p]) inp[LOCAL_MOVE[p][code]] = true;
+  const s = JSON.stringify(inp);
+  if (s === localSent[p]) return;
+  localSent[p] = s;
+  send(s);
+}
+function localKey(e, isDown) {
+  for (let p = 0; p < 2; p++) {
+    if (LOCAL_MOVE[p][e.code]) {
+      e.preventDefault();
+      if (isDown) localDown[p].add(e.code); else localDown[p].delete(e.code);
+      sendLocalInput(p);
+      return;
+    }
+  }
+  for (let p = 0; p < 2; p++) {
+    if (e.code === fireKey(p)) {
+      e.preventDefault();
+      if (isDown && !e.repeat) send(JSON.stringify({ t: 'fire', p }));
+      if (localFire[p] !== isDown) { localFire[p] = isDown; sendLocalInput(p); }
+      return;
+    }
+  }
+}
+function clearLocalKeys() {
+  for (let p = 0; p < 2; p++) { localDown[p].clear(); localFire[p] = false; sendLocalInput(p); }
+}
+
+// Lobby: waiting for the new fire key of player bindingFor (-1: not binding)
+let bindingFor = -1, bindWarn = '';
+const RESERVED_KEY = (code) => !!(LOCAL_MOVE[0][code] || LOCAL_MOVE[1][code]) || /^(F\d+|Tab|Alt\w*|Meta\w*|OS\w*|ContextMenu|CapsLock|NumLock|Escape)$/.test(code);
+addEventListener('keydown', (e) => {
+  if (bindingFor < 0) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const p = bindingFor;
+  if (e.code === 'Escape') { bindingFor = -1; bindWarn = ''; lastHtml = null; return; }
+  if (!e.code || RESERVED_KEY(e.code) || e.code === fireKey(1 - p)) { bindWarn = T('keyTaken'); lastHtml = null; return; }
+  setFireKey(p, e.code);
+}, true);
+function setFireKey(p, code) {
+  fireOverride[p] = code;
+  try { if (code) localStorage.setItem('lt_fire' + p, code); else localStorage.removeItem('lt_fire' + p); } catch (_) {}
+  bindingFor = -1; bindWarn = ''; lastHtml = null;
+  clearLocalKeys();
+  applyLang(); // the help text shows the keys
+}
+
 addEventListener('keydown', (e) => {
   if (typing(e)) return;
+  if (local) { localKey(e, true); return; }
   if (KEYMAP[e.code]) { e.preventDefault(); down.add(e.code); sendInput(); }
   else if (FIRE.has(e.code)) {
     e.preventDefault();
@@ -509,11 +630,15 @@ addEventListener('keydown', (e) => {
   }
 });
 addEventListener('keyup', (e) => {
+  if (local) { localKey(e, false); return; } // also while typing, so a key held before focusing a box is released
   if (typing(e)) return;
   if (KEYMAP[e.code]) { e.preventDefault(); down.delete(e.code); sendInput(); }
   else if (FIRE.has(e.code)) { e.preventDefault(); fireDown.delete(e.code); sendInput(); }
 });
-addEventListener('blur', () => { down.clear(); fireDown.clear(); sendInput(); });
+addEventListener('blur', () => {
+  if (local) { clearLocalKeys(); return; }
+  down.clear(); fireDown.clear(); sendInput();
+});
 
 // ---------------- Drawing ----------------
 // Resolution: limit the canvas on very high DPI screens; lower the quality automatically if FPS drops.
@@ -655,12 +780,12 @@ function roundRectPath(x, y, w, h, r, c = ctx) {
 // Opacity of the other tanks in party mode: your own tank is always fully visible; teammates and
 // opponents (team mode) or the other players (free-for-all) use the opacity from the settings.
 function viewAlpha(i) {
-  if (!party || i === myId) return 1;
+  if (!party || isMine(i)) return 1;
   const v = teamMode() ? (friend(i) ? cfg.mateA : cfg.enemyA) : cfg.ffaA;
   return typeof v === 'number' ? Math.max(0.05, Math.min(1, v)) : 1;
 }
 function ownOutline(i) {
-  return party && i === myId && typeof cfg.outline === 'number' ? cfg.outline : 0;
+  return party && isMine(i) && typeof cfg.outline === 'number' ? cfg.outline : 0;
 }
 // Tank body (origin at the tank center, coordinates scaled to a 15-pixel radius).
 function drawTankBody(c, i, charge, ts, outline) {
@@ -726,7 +851,7 @@ function drawTank(t, i, time) {
   }
   const outline = ownOutline(i);
   // your own tank: a colored circle under it, shown only on your screen (to tell it apart among same-colored tanks)
-  if (party && i === myId && typeof cfg.ring === 'number' && cfg.ring > 0) {
+  if (party && isMine(i) && typeof cfg.ring === 'number' && cfg.ring > 0) {
     ctx.save();
     ctx.fillStyle = colorOf(i); ctx.globalAlpha = 0.22;
     ctx.beginPath(); ctx.arc(x, y, tr * cfg.ring, 0, Math.PI * 2); ctx.fill();
@@ -793,7 +918,7 @@ function drawLabels(st) {
   for (let i = 0; i < st.tanks.length; i++) {
     const t = st.tanks[i];
     if (!t[3]) continue;
-    const own = i === myId && cfg.ownLabel !== 0;
+    const own = isMine(i) && cfg.ownLabel !== 0;
     let alpha = own ? 1 : 0.9 * viewAlpha(i);
     if (t[6] === 8) { if (!friend(i)) continue; alpha = 0.4; }
     const label = nameOf(i), x = t[0], ly = t[1] - tr * 1.45;
@@ -879,12 +1004,12 @@ function circleHitsWall(G, x, y, r) {
 // Points of the path from the barrel tip: one vertex per bounce, ending where the bullet disappears
 // (bounce limit or bullet life). Tanks are ignored, so the line never gives away an invisible tank.
 // null: the barrel is inside a wall (the shot would not fire).
-let aimCache = { key: '', pts: null };
-function aimPath(x, y, a) {
+const aimCache = {}; // per tank (local mode can show two aim lines)
+function aimPath(x, y, a, id = 0) {
   const G = wallGrid;
   if (!G) return null;
   const key = maze.id + ',' + x + ',' + y + ',' + a;
-  if (aimCache.key === key) return aimCache.pts;
+  if (aimCache[id] && aimCache[id].key === key) return aimCache[id].pts;
   const r = bulletR(), barrel = cfg.barrel, speed = cfg.bSpeed, maxB = cfg.maxB, tick = cfg.tick;
   const dx = Math.cos(a), dy = Math.sin(a);
   let pts = null;
@@ -910,16 +1035,19 @@ function aimPath(x, y, a) {
     }
     if (bounces <= maxB) pts.push(px, py);
   }
-  aimCache = { key, pts };
+  aimCache[id] = { key, pts };
   return pts;
 }
 function drawAimLine(st) {
-  if (myId < 0) return;
-  const t = st.tanks[myId];
+  for (const id of viewers()) drawAimLineOf(st, id); // local mode: both players share the screen
+}
+function drawAimLineOf(st, id) {
+  if (id < 0) return;
+  const t = st.tanks[id];
   if (!t || !t[3] || t[6] !== PW_AIM) return; // only your own tank: other players never see this line
   const fade = Math.max(0, Math.min(1, t[7] / (cfg.aim || 8))); // fades out as the time runs down
   if (fade <= 0) return;
-  const pts = aimPath(t[0], t[1], t[2]);
+  const pts = aimPath(t[0], t[1], t[2], id);
   if (!pts || pts.length < 4) return;
   ctx.save();
   ctx.lineJoin = 'round'; ctx.lineCap = 'round';
@@ -927,10 +1055,10 @@ function drawAimLine(st) {
   ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.6;
   polyline(pts); ctx.stroke();
   ctx.globalAlpha = 0.9 * fade;
-  ctx.strokeStyle = colorOf(myId); ctx.lineWidth = 1.3; ctx.setLineDash([5, 4]);
+  ctx.strokeStyle = colorOf(id); ctx.lineWidth = 1.3; ctx.setLineDash([5, 4]);
   polyline(pts); ctx.stroke();
   ctx.setLineDash([]);
-  ctx.fillStyle = colorOf(myId);
+  ctx.fillStyle = colorOf(id);
   for (let k = 2; k < pts.length - 2; k += 2) { ctx.beginPath(); ctx.arc(pts[k], pts[k + 1], 1.7, 0, Math.PI * 2); ctx.fill(); }
   ctx.restore();
 }
@@ -1025,10 +1153,11 @@ function draw(time, now) {
   }
 
   // ring around your own tank at the start of a round
-  if (st && st.phase === 'starting' && myId >= 0 && st.tanks[myId][3]) {
-    const t = st.tanks[myId];
+  for (const id of (st && st.phase === 'starting') ? viewers() : []) {
+    if (id < 0 || !st.tanks[id] || !st.tanks[id][3]) continue;
+    const t = st.tanks[id];
     const pulse = 0.5 + 0.5 * Math.sin(time * 10);
-    ctx.strokeStyle = colorOf(myId);
+    ctx.strokeStyle = colorOf(id);
     ctx.globalAlpha = 0.35 + 0.45 * pulse;
     ctx.lineWidth = 2.5;
     ctx.beginPath(); ctx.arc(t[0], t[1], tankR() * 1.55 + 3 * pulse, 0, Math.PI * 2); ctx.stroke();
@@ -1114,6 +1243,7 @@ function legendHtml() {
 let lastHtml = null;
 function overlayHtml() {
   if (!connected) {
+    if (full && local) return '<div class="big">' + T('fullLocalT') + '</div>' + T('fullLocalS') + '<br><small>' + T('fullLocalS2') + '</small>';
     if (full) return '<div class="big">' + T('fullT') + '</div>' + T('fullS') + '<br><small>' + T('fullS2') + '</small>';
     return '<div class="big">' + T('connecting') + '</div><small>' + T('connecting2') + '</small>';
   }
@@ -1200,18 +1330,19 @@ function updateOverlay() {
   if (html === lastHtml) return;
   lastHtml = html;
   // keep what is being typed in the name box (and the focus) while the lobby refreshes
-  const act = document.activeElement, keep = act && act.id === 'nameIn' ? { v: act.value, s: act.selectionStart } : null;
+  const act = document.activeElement, keep = act && act.id && act.id.startsWith('nameIn') ? { id: act.id, v: act.value, s: act.selectionStart } : null;
   msgEl.innerHTML = html;
-  if (keep) { const n = document.getElementById('nameIn'); if (n) { n.value = keep.v; n.focus(); n.setSelectionRange(keep.s, keep.s); } }
+  if (keep) { const n = document.getElementById(keep.id); if (n) { n.value = keep.v; n.focus(); n.setSelectionRange(keep.s, keep.s); } }
   msgEl.style.display = html ? 'block' : 'none';
 }
 
 // ---------------- Multiplayer (party) UI ----------------
-function sendName(n) {
+function sendName(n, p) { // p: local player (0/1) in local mode
   n = String(n || '').trim().slice(0, 14);
   if (!n) return;
-  try { localStorage.setItem('lt_name', n); } catch (_) {}
-  send(JSON.stringify({ t: 'name', name: n }));
+  const lp = local && (p === 0 || p === 1);
+  try { localStorage.setItem(lp ? 'lt_name' + p : 'lt_name', n); } catch (_) {}
+  send(JSON.stringify(lp ? { t: 'name', name: n, p } : { t: 'name', name: n }));
   nameSent = true; lastHtml = null;
 }
 function isHost() { return roster && roster.host === myId; }
@@ -1231,8 +1362,29 @@ function nameFormHtml() {
     '<button class="go" data-act="name">' + T('join') + '</button></div></div>';
 }
 
+// Local mode: name, movement keys and fire key of both players (the fire key can be rebound here).
+function localPlayersHtml() {
+  let h = '';
+  for (let p = 0; p < 2; p++) {
+    const id = localIds[p];
+    h += '<div class="lp"><div class="row"><span class="sw" style="background:' + colorOf(id) + '"></span>' +
+      '<input id="nameIn' + p + '" data-p="' + p + '" maxlength="14" value="' + esc(nameOf(id)) + '">' +
+      '<span class="note">' + T('moveLbl') + ': <span class="kbd">' + T('moveKeys')[p] + '</span></span>' +
+      '<span class="note">' + T('fireLbl') + ':</span>';
+    if (bindingFor === p) h += '<button class="bind" data-act="bindcancel">' + T('pressKey') + '</button>';
+    else {
+      h += '<span class="kbd">' + esc(keyLabel(fireKey(p))) + '</span><button data-act="bind" data-v="' + p + '">' + T('changeKey') + '</button>';
+      if (fireOverride[p]) h += '<button data-act="unbind" data-v="' + p + '">' + T('resetKey') + '</button>';
+    }
+    h += '</div></div>';
+  }
+  if (bindWarn) h += '<div class="warn">' + esc(bindWarn) + '</div>';
+  else if (fireKey(0) === fireKey(1)) h += '<div class="warn">' + T('sameKeys') + '</div>';
+  return h;
+}
+
 function plRow(p, opts) {
-  const me = p.s === myId, host = roster.host === p.s;
+  const me = p.s === myId && !local, host = roster.host === p.s && !local;
   let h = '<div class="pl"><span class="sw" style="background:' + p.c + '"></span><span>' + esc(p.n) + '</span>';
   if (me) h += ' <span class="note">' + T('youTag') + '</span>';
   if (host) h += ' <span class="note">' + T('hostTag') + '</span>';
@@ -1245,9 +1397,10 @@ function plRow(p, opts) {
 function lobbyHtml() {
   const r = roster, host = isHost();
   const players = r.players;
-  let h = '<div class="lobby"><h2>' + T('lobby') + '</h2><div class="note">' + T('lobbyNote', players.length);
-  if (ips.length) h += T('othersGo') + '<b>' + ips.map(ip => 'http://' + ip + ':' + port).join(T('or')) + '</b>';
+  let h = '<div class="lobby"><h2>' + T('lobby') + '</h2><div class="note">' + (local ? T('localNote') : T('lobbyNote', players.length));
+  if (ips.length && !local) h += T('othersGo') + '<b>' + ips.map(ip => 'http://' + ip + ':' + port).join(T('or')) + '</b>';
   h += '</div>';
+  if (local) h += localPlayersHtml();
   const btn = (act, label, on, extra) => '<button data-act="' + act + '"' + (extra || '') + ' class="' + (on ? 'on' : '') + '"' + (host ? '' : ' disabled') + '>' + label + '</button>';
   h += '<div class="row"><span>' + T('mode') + '</span>' + btn('mode0', T('ffa'), r.mode === 0) + btn('mode1', T('teamMode'), r.mode === 1) + '</div>';
   if (r.mode === 1) {
@@ -1269,7 +1422,7 @@ function lobbyHtml() {
     for (let t = 0; t < 2; t++) {
       const mine = teamOf(myId) === t;
       h += '<div class="col"><h4><span style="color:' + TEAM_COLORS[t] + '">' + teamName(t) + '</span>' +
-        (r.pick === 0 && !mine ? '<button data-act="team" data-v="' + t + '">' + T('joinTeam') + '</button>' : '') + '</h4>';
+        (r.pick === 0 && !mine && !local ? '<button data-act="team" data-v="' + t + '">' + T('joinTeam') + '</button>' : '') + '</h4>';
       h += players.filter(p => p.tm === t).map(p => plRow(p, { teamSwap: r.pick === 0 })).join('') + '</div>';
     }
     h += '</div>';
@@ -1277,7 +1430,7 @@ function lobbyHtml() {
   } else {
     h += '<div class="cols"><div class="col" style="grid-column: span 2">' + players.map(p => plRow(p, {})).join('') + '</div></div>';
   }
-  h += '<div class="row"><span>' + T('yourName') + '</span><input id="nameIn" maxlength="14" value="' + esc(nameOf(myId)) + '"><button data-act="name">' + T('change') + '</button></div>';
+  if (!local) h += '<div class="row"><span>' + T('yourName') + '</span><input id="nameIn" maxlength="14" value="' + esc(nameOf(myId)) + '"><button data-act="name">' + T('change') + '</button></div>';
   if (host) {
     h += '<div class="row" style="justify-content:flex-end">' + (r.canStart ? '<span class="warn">' + esc(r.canStart) + '</span>' : '') +
          '<button class="go" data-act="start"' + (r.canStart ? ' disabled' : '') + '>' + T('start') + '</button></div>';
@@ -1310,6 +1463,11 @@ function partyOverlayHtml() {
     case 'lobby':
       return lobbyHtml();
     case 'starting':
+      if (local) { // both players: name, team and keys
+        return '<div class="big">' + T('getReady') + '</div>' + localIds.map((id, p) =>
+          '<b style="color:' + colorOf(id) + '">' + esc(nameOf(id)) + '</b>' + (teamMode() ? ' · ' + teamName(teamOf(id)) : '') +
+          ' <small>(' + T('moveKeys')[p] + ' + ' + esc(keyLabel(fireKey(p))) + ')</small>').join('<br>');
+      }
       if (!state.part[myId]) return '';
       return '<div class="big" style="color:' + colorOf(myId) + '">' + T('getReady') + '</div><b style="color:' + colorOf(myId) + '">' + esc(nameOf(myId)) + '</b>' +
         (teamMode() ? ' · ' + teamName(teamOf(myId)) : '');
@@ -1317,7 +1475,7 @@ function partyOverlayHtml() {
       let t, c = '#fff';
       if (ps.draw) t = T('timeUp');
       else if (ps.wt >= 0) { t = T('roundWonBy', teamName(ps.wt)); c = TEAM_COLORS[ps.wt]; }
-      else if (ps.rw >= 0) { t = (ps.rw === myId ? T('youWonRound') : T('roundWonBy', esc(nameOf(ps.rw)))); c = colorOf(ps.rw); }
+      else if (ps.rw >= 0) { t = (ps.rw === myId && !local ? T('youWonRound') : T('roundWonBy', esc(nameOf(ps.rw)))); c = colorOf(ps.rw); }
       else t = T('nobody');
       return '<div class="big" style="color:' + c + '">' + t + '</div><small>' + (ps.mo ? T('matchOver') : T('newMap')) + '</small>';
     }
@@ -1342,16 +1500,24 @@ msgEl.addEventListener('click', (e) => {
     case 'setteam': hostSend({ t: 'setteam', s: sl, v }); break;
     case 'team': send(JSON.stringify({ t: 'team', v })); break;
     case 'start': hostSend({ t: 'start' }); break;
+    case 'bind': // local mode: wait for the new fire key of player v
+      bindingFor = v; bindWarn = ''; lastHtml = null;
+      if (document.activeElement) document.activeElement.blur(); // Space/Enter must not click the button again
+      break;
+    case 'bindcancel': bindingFor = -1; bindWarn = ''; lastHtml = null; break;
+    case 'unbind': setFireKey(v, null); break;
   }
 });
 msgEl.addEventListener('change', (e) => {
   const el = e.target;
+  if (local && el.dataset && el.dataset.p !== undefined && el.id.startsWith('nameIn')) { sendName(el.value, parseInt(el.dataset.p, 10)); return; }
   if (!party || el.tagName !== 'SELECT') return;
   if (el.dataset.act === 'time') sendSettings({ time: parseInt(el.value, 10) });
   if (el.dataset.act === 'target') sendSettings({ target: parseInt(el.value, 10) });
 });
 msgEl.addEventListener('keydown', (e) => {
   if (e.target.id === 'nameIn' && e.key === 'Enter') { e.preventDefault(); sendName(e.target.value); }
+  else if (local && e.target.id.startsWith('nameIn') && e.key === 'Enter') e.target.blur(); // blur fires 'change', which sends it
 });
 
 // Left panel: player list and scores
@@ -1370,7 +1536,7 @@ function renderSide() {
     const sc = st && st.score ? st.score[p.s] : 0;
     const inGame = st && st.part && st.part[p.s];
     const dead = st && inGame && st.phase !== 'lobby' && !st.tanks[p.s][3];
-    return '<div class="prow' + (p.s === myId ? ' me' : '') + (dead ? ' dead' : '') + '"><span class="sw" style="background:' + p.c + '"></span>' +
+    return '<div class="prow' + (isMine(p.s) ? ' me' : '') + (dead ? ' dead' : '') + '"><span class="sw" style="background:' + p.c + '"></span>' +
       '<span class="nm">' + esc(p.n) + '</span>' + (p.bot >= 0 ? '<span class="tag">BOT</span>' : '') +
       '<span class="kd" title="' + T('kdTitle') + '">' + p.k + '/' + p.d + '</span><span class="sc">' + sc + '</span></div>';
   };
@@ -1395,7 +1561,7 @@ const bannerEl = document.getElementById('banner');
 let lastBanner = '';
 function renderBanner() {
   let t = '';
-  if (party && state && myId >= 0 && nameSent) {
+  if (party && !local && state && myId >= 0 && nameSent) { // local mode: both players see everything on the map
     const inGame = state.part && state.part[myId];
     if ((state.phase === 'playing' || state.phase === 'starting' || state.phase === 'roundover') && !inGame) t = T('bannerLate');
     else if (state.phase === 'playing' && inGame && !state.tanks[myId][3]) t = T('bannerDead');

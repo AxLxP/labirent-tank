@@ -1,0 +1,327 @@
+# =====================================================================
+#  LABIRENT TANK SETTINGS
+#  Change a value after the '=' sign, save, and restart the game.
+#  Use a dot for decimals (e.g. 4.5).
+#  Delete this file to get the defaults back on the next start.
+# =====================================================================
+
+
+# ---------- GENERAL ----------
+
+# Language of the game, the browser UI and this file: en = English, tr = Türkçe
+language = en
+
+
+# ---------- TANK ----------
+
+# Forward speed of a tank (pixels/s; one cell is 40 pixels)
+tank_speed = 100
+
+# Reverse speed = forward speed x this ratio
+reverse_speed_ratio = 0.7
+
+# Turning speed of a tank (degrees/s)
+turn_speed = 195
+
+# Tank size (collision radius, pixels). Must fit in the corridors: 2 x radius + 4 < cell - wall
+tank_radius = 9.75
+
+# Shortest time between two normal shots (s)
+fire_interval = 0.2
+
+# Time the tanks stand still at the start of a round (s)
+round_start_time = 1.2
+
+# Time from the winning hit to the next maze (s)
+round_end_time = 3
+
+
+# ---------- NORMAL BULLETS ----------
+
+# Seconds until a bullet disappears
+bullet_life = 9
+
+# How many times a bullet can bounce (it disappears on the next bounce). 0 = no bouncing. Also applies to gatling bullets and bomb shards
+max_bounces = 10
+
+# Most bullets a player can have on the field at once
+max_bullets = 8
+
+# Bullet speed (pixels/s)
+bullet_speed = 150
+
+# Bullet size (pixels)
+bullet_radius = 2.8
+
+
+# ---------- MAZE ----------
+
+# Smallest maze width (cells)
+maze_min_width = 18
+
+# Largest maze width (cells)
+maze_max_width = 22
+
+# Maze height = width x this ratio
+maze_aspect_ratio = 0.6
+
+# Share of dead ends opened up into loops (0 = none, 1 = all)
+loop_ratio = 0.85
+
+# Size of a maze cell (pixels). Smaller = narrower corridors
+cell_size = 40
+
+# Wall thickness (pixels)
+wall_thickness = 5
+
+
+# ---------- POWER-UPS - GENERAL ----------
+
+# Shortest wait between two power-ups (s)
+power_delay_min = 4
+
+# Longest wait between two power-ups (s)
+power_delay_max = 8
+
+# Most power-ups on the map at once (0 = power-ups off)
+power_max_count = 10
+
+# Seconds until an uncollected power-up disappears
+power_life = 15
+
+
+# ---------- WHICH POWER-UPS APPEAR? (1 = on, 0 = off) ----------
+
+# Laser
+power_laser = 1
+
+# Gatling
+power_gatling = 1
+
+# Frag bomb
+power_bomb = 1
+
+# Homing missile
+power_missile = 1
+
+# Mine
+power_mine = 1
+
+# Shield
+power_shield = 1
+
+# Speed
+power_speed = 1
+
+# Invisibility
+power_invisibility = 1
+
+# Aim line
+power_aim_line = 1
+
+
+# ---------- HOW OFTEN POWER-UPS APPEAR (bigger = more often; e.g. 3 appears 3 times as often as 1) ----------
+
+# Laser
+power_laser_weight = 2
+
+# Gatling
+power_gatling_weight = 3
+
+# Frag bomb
+power_bomb_weight = 3
+
+# Homing missile
+power_missile_weight = 1
+
+# Mine
+power_mine_weight = 2
+
+# Shield
+power_shield_weight = 3
+
+# Speed
+power_speed_weight = 3
+
+# Invisibility
+power_invisibility_weight = 2
+
+# Aim line
+power_aim_line_weight = 2
+
+
+# ---------- LASER ----------
+
+# Aiming time from pressing fire until the laser fires (s)
+laser_aim_time = 0.5
+
+# Longest distance the laser travels (pixels)
+laser_range = 1400
+
+# How fast the laser bends towards an opponent (degrees/pixel). 0 = never
+laser_bend_rate = 0.15
+
+# Most the laser can bend in total (degrees)
+laser_max_bend = 20
+
+# The laser bends towards an opponent within this angle (degrees) of its direction
+laser_target_angle = 40
+
+# How long the beam stays on screen (s)
+laser_show_time = 0.35
+
+
+# ---------- GATLING ----------
+
+# Number of bullets
+gatling_ammo = 20
+
+# Usable time after the first shot (s)
+gatling_time = 3
+
+# Time between two bullets (s)
+gatling_interval = 0.07
+
+# Bullet speed (pixels/s)
+gatling_bullet_speed = 210
+
+# Seconds until a bullet disappears
+gatling_bullet_life = 2
+
+# Random spread of the bullets (degrees, +/-)
+gatling_spread = 5
+
+
+# ---------- FRAG BOMB ----------
+
+# Speed of the bomb (pixels/s)
+bomb_speed = 100
+
+# Seconds until the bomb explodes by itself
+bomb_fuse = 3
+
+# Number of shards when it explodes
+bomb_shard_count = 18
+
+# Shard speed (pixels/s)
+bomb_shard_speed = 200
+
+# Seconds until the shards disappear
+bomb_shard_life = 0.9
+
+
+# ---------- HOMING MISSILE ----------
+
+# Missile speed (pixels/s). A little faster than a tank is recommended
+missile_speed = 115
+
+# Seconds after launch until the missile burns out
+missile_life = 8
+
+# Turning speed while chasing a visible target (degrees/s). Lower = easier to escape
+missile_turn_speed = 230
+
+# Turning speed at corners while path-finding or searching (degrees/s)
+missile_corner_turn_speed = 460
+
+# If the target is out of sight this long (s), the lock breaks and the missile starts searching
+missile_lose_lock_time = 3
+
+# Time the missile flies straight after launch (s)
+missile_straight_time = 0.35
+
+# For this long after launch it cannot hit its owner (s)
+missile_owner_safe_time = 1.5
+
+
+# ---------- MINE ----------
+
+# Mines per power-up
+mine_count = 2
+
+# Seconds after dropping until it can explode
+mine_arm_time = 1.5
+
+# Seconds after dropping until opponents can no longer see it
+mine_hide_time = 2
+
+
+# ---------- SINGLE PLAYER (BOT) ----------
+
+# Preselected difficulty in single player: 1 = Easy, 2 = Medium, 3 = Hard, 4 = Very Hard (can be changed in game)
+bot_difficulty = 2
+
+
+# ---------- MULTIPLAYER (LabirentTankMultiplayer and LabirentTankLocal) - the host can change these in the lobby ----------
+
+# Preselected mode: 0 = free-for-all, 1 = teams
+party_mode = 0
+
+# Team mode: 0 = players choose their team, 1 = auto-balanced
+party_team_pick = 0
+
+# Friendly fire: 1 = on, 0 = off (when off, bullets pass through teammates)
+party_friendly_fire = 0
+
+# Round time limit (s). When it runs out the round is a draw. 0 = no limit
+party_round_time = 90
+
+# Match target: the first to reach this score (in team mode: rounds won by a team) wins. 0 = unlimited
+party_match_target = 10
+
+# Smallest multiplayer maze width (cells)
+party_maze_min_width = 26
+
+# Largest multiplayer maze width (cells)
+party_maze_max_width = 30
+
+# Team mode: all tanks of a team have the same color. 1 = yes, 0 = each player gets a shade of the team color
+party_team_same_color = 1
+
+# Colored circle under your own tank, shown only on your screen: 1 = on, 0 = off
+party_own_circle = 1
+
+# Size of that circle (times the tank radius)
+party_own_circle_size = 1.7
+
+# Thickness of a black outline around your own tank (pixels). 0 = none
+party_own_outline = 0
+
+# Highlight your own name label (dark background, colored border): 1 = yes, 0 = no
+party_own_label = 1
+
+# Team mode: opacity of teammates (1 = fully visible, 0.5 = half transparent). Your own tank is always 1
+party_teammate_opacity = 1
+
+# Team mode: opacity of the other team's tanks
+party_enemy_team_opacity = 1
+
+# Free-for-all: opacity of the other players' tanks
+party_ffa_opacity = 1
+
+
+# ---------- LOCAL 2 PLAYERS (LabirentTankLocal) - two players on one keyboard, up to 6 bots; the other settings come from MULTIPLAYER above ----------
+
+# Fire key of player 1 (moves with W A S D). A key name: a letter (not w a s d), a digit, num0-num9, space, enter, numenter, lshift, rshift, lctrl, rctrl, comma, period, slash, ... Each browser can also change it in the lobby
+local_p1_fire_key = f
+
+# Fire key of player 2 (moves with the arrow keys). Same key names as above
+local_p2_fire_key = space
+
+
+# ---------- PASSIVE POWER-UPS ----------
+
+# Shield duration (s); it also breaks on the first hit
+shield_time = 8
+
+# Speed power-up duration (s)
+speed_time = 6
+
+# Tank speed multiplier with the speed power-up
+speed_multiplier = 1.6
+
+# Invisibility duration (s). Opponents cannot see you at all; firing ends it immediately
+invisibility_time = 5
+
+# Aim line duration (s). Shows the full bounce path of your next bullet, only on your own screen; the line fades out as the time runs down
+aim_line_time = 8

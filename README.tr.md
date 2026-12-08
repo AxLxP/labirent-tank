@@ -38,6 +38,7 @@ ve dil Türkçe olarak seçilir.
 python LabirentTank.py              (2 kişilik)
 python LabirentTankSinglePlayer.py  (bota karşı)
 python LabirentTankMultiplayer.py   (2-8 oyuncu)
+python LabirentTankLocal.py         (aynı klavyede 2 oyuncu, en fazla 6 bot)
 ```
 
 İsterseniz `.py` dosyasına çift tıklayarak da başlatabilirsiniz.
@@ -112,13 +113,31 @@ Görünmezken seni göremez: son gördüğü yere gider ve çevrede arar.
 **Görünüm:** Takımlı modda takımdaki herkes aynı renktir. Kendi tankının altında sadece senin ekranında görünen
 bir daire vardır ve isim etiketin belirgindir.
 
+## Yerel 2 oyuncu (aynı klavye)
+
+1. `LabirentTankLocal.py`'yi çalıştır. Tarayıcı iki oyuncunun ortak lobisini açar.
+2. İki oyuncunun adını yazın; isterseniz en fazla 6 bot ekleyin ya da sadece ikiniz oynayın.
+3. Mod, takımlar, dost ateşi, round süresi ve maç hedefini çok oyunculu moddaki gibi seçip **Başlat**'a basın.
+
+- **1. oyuncu:** W A S D ile hareket, **F** ile ateş.
+- **2. oyuncu:** ok tuşlarıyla hareket, **Boşluk** ile ateş.
+- **Ateş tuşunu değiştirmek:** lobide oyuncunun yanındaki **Değiştir**'e basıp yeni tuşa basın. Tarayıcı bunu hatırlar;
+  **Varsayılan** eski haline döndürür. Varsayılan tuşlar `settings.txt` dosyasındaki `local_p1_fire_key` ve
+  `local_p2_fire_key` ayarlarından gelir (ör. `g`, `enter`, `rctrl`, `num0`).
+- **Ortak ekran:** iki oyuncu da her şeyi görür; görünmezlik ve gizli mayınlar sadece botlara karşı işe yarar.
+- Harita, kurallar ve puanlama çok oyunculu modla aynıdır. Oyun sadece bu bilgisayarda çalışır ve aynı anda tek bir
+  tarayıcı sekmesinde açık olabilir.
+- Bazı klavyeler aynı anda çok sayıda tuşa basılınca bazı tuşları algılamaz. Diğer oyuncu tuşlara basarken bir tuş
+  bazen çalışmıyorsa başka ateş tuşları deneyin.
+
 ## Ayarlar
 
 `settings.txt` dosyasında oyundaki neredeyse her sayı açıklamalı olarak durur:
 - tank, mermi ve labirent ölçüleri;
 - güçlerin sıklığı ve davranışı;
 - bot zorluğu;
-- çok oyunculu mod seçenekleri.
+- çok oyunculu mod seçenekleri;
+- yerel 2 oyuncu modunun varsayılan ateş tuşları.
 
 Bir değeri değiştirip kaydedin ve oyunu yeniden başlatın. Hatalı bir değer yazarsanız siyah pencerede uyarı çıkar.
 Dosyayı silerseniz varsayılan ayarlar geri gelir.

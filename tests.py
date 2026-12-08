@@ -736,6 +736,104 @@ def test_party_bots_match():
     return "; ".join(out)
 
 
+# ---------------------------------------------------------------- local (2 players on one keyboard)
+def local_game(n_bots=0, level=1):
+    from labirent_tank.local import LocalGame
+    g = LocalGame()
+    c = FakeClient()
+    s = g.party_join(c, True)
+    for _ in range(n_bots):
+        g.party_message(s, c, {"t": "addbot", "v": level})
+    return g, c, s
+
+
+def test_local_join_two_players():
+    import json
+    g, c, s = local_game()
+    a, b = g.local_slots
+    assert s == a and g.party.host == a
+    assert g.players[a] is c and g.players[b] is c
+    assert g.party.present[a] and g.party.present[b] and g.party.team[a] != g.party.team[b]
+    assert g.party.names[a] != g.party.names[b]
+    assert g.party_join(FakeClient(), True) == -1, "a second tab must not join"
+    assert json.loads(g.full_json()) == {"t": "full", "local": True}
+    n = c.n
+    g.broadcast("x", False)
+    assert c.n == n + 1, "one message per connection, not one per slot"
+    assert g.input_slot(s, {"p": 1}) == b and g.input_slot(s, {"p": 0}) == a and g.input_slot(s, {}) == a
+    g.party_message(s, c, {"t": "name", "name": "Ayse", "p": 1})
+    assert g.party.names[b] == "Ayse" and g.party.names[a] != "Ayse"
+    g.party_message(s, c, {"t": "addbot", "v": 1, "p": 1})  # host messages work from either player
+    assert g.count_present() == 3 and g.can_start() == ""
+    w = json.loads(g.welcome_json(a))
+    from labirent_tank.settings import KEY_CODES
+    assert w["local"] and w["party"] and w["ids"] == [a, b]
+    assert w["cfg"]["fireKeys"] == [KEY_CODES[C.local_p1_fire], KEY_CODES[C.local_p2_fire]]
+
+
+def test_local_six_bots_leave_rejoin():
+    g, c, s = local_game(6)
+    assert g.count_present() == PARTY_SLOTS
+    g.party_message(s, c, {"t": "addbot", "v": 1})
+    assert g.count_present() == PARTY_SLOTS, "at most 6 bots next to the two players"
+    g.party_message(s, c, {"t": "start"})
+    assert g.phase != PHASE_LOBBY and sum(g.part) == PARTY_SLOTS
+    g.party_leave(s, c)
+    assert g.phase == PHASE_LOBBY and g.local_client is None and g.count_present() == 6
+    c2 = FakeClient()
+    s2 = g.party_join(c2, True)
+    assert s2 >= 0 and g.count_present() == PARTY_SLOTS and g.party.host == s2 and g.players[g.local_slots[1]] is c2
+
+
+def test_local_inputs_drive_each_tank():
+    g, c, s = local_game()
+    a, b = g.local_slots
+    g.party_message(s, c, {"t": "start"})
+    step_n(g, C.start_time + 0.1)
+    assert g.phase == PHASE_PLAYING
+    g.item_timer = 1e9
+    g.set_input(g.input_slot(s, {"p": 1}), c, Input(), True)  # player 2 fires
+    g.step(DT)
+    owners = {bl.owner for bl in g.bullets}
+    assert b in owners and a not in owners, owners
+    g.bullets = []
+    pa, pb = (g.tanks[a].x, g.tanks[a].y), (g.tanks[b].x, g.tanks[b].y)
+    g.set_input(g.input_slot(s, {"p": 1}), c, Input(u=True), False)  # player 2 drives forward
+    step_n(g, 0.3)
+    assert (g.tanks[a].x, g.tanks[a].y) == pa, "player 1 must not move"
+    assert math.hypot(g.tanks[b].x - pb[0], g.tanks[b].y - pb[1]) > 10, "player 2 did not move"
+
+
+def test_local_fire_key_settings():
+    import os
+    import tempfile
+    from labirent_tank import i18n
+    from labirent_tank.settings import load_settings, settings_list
+    saved = (C.local_p1_fire, C.local_p2_fire, C.language)
+    keys = {s.key for s in settings_list()}
+    assert {"local_p1_fire_key", "local_p2_fire_key"} <= keys
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            def load(text):
+                C.local_p1_fire, C.local_p2_fire = "f", "space"
+                path = os.path.join(d, "settings.txt")
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write("language = en\n" + text)
+                return load_settings(path)[1]
+            w = load("local_p1_fire_key = G\nlocal_p2_fire_key = RCtrl\n")
+            assert (C.local_p1_fire, C.local_p2_fire) == ("g", "rctrl") and not w, w
+            w = load("local_p1_fire_key = w\n")  # W moves the tank
+            assert C.local_p1_fire == "f" and len(w) == 1 and "local_p1_fire_key" in w[0], w
+            w = load("local_p1_fire_key = space\n")  # same as player 2
+            assert (C.local_p1_fire, C.local_p2_fire) == ("f", "space") and len(w) == 1, w
+            with open(os.path.join(d, "settings.txt"), encoding="utf-8") as f:
+                assert "local_p2_fire_key = space" in f.read(), "settings file not completed"
+    finally:
+        C.local_p1_fire, C.local_p2_fire, C.language = saved
+        i18n.set_lang(C.language)
+        C.derive()
+
+
 if __name__ == "__main__":
     from labirent_tank import physics
     physics.warmup()

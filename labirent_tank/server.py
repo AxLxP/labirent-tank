@@ -208,7 +208,7 @@ class Server:
             c.closed = True
             wt.cancel()
             try:
-                writer.write(Client.frame(0x1, b'{"t":"full"}') + Client.frame(0x8, b""))
+                writer.write(Client.frame(0x1, g.full_json().encode()) + Client.frame(0x8, b""))
                 await writer.drain()
             except Exception:
                 pass
@@ -231,10 +231,10 @@ class Server:
                     if g.party_message(slot, c, m):
                         continue
                 if kind == "in":
-                    g.set_input(slot, c, Input(bool(m.get("u")), bool(m.get("d")), bool(m.get("l")),
-                                               bool(m.get("r")), bool(m.get("f"))), False)
+                    g.set_input(g.input_slot(slot, m), c, Input(bool(m.get("u")), bool(m.get("d")), bool(m.get("l")),
+                                                                bool(m.get("r")), bool(m.get("f"))), False)
                 elif kind == "fire":
-                    g.set_input(slot, c, Input(), True)
+                    g.set_input(g.input_slot(slot, m), c, Input(), True)
                 elif kind == "level":  # single player: difficulty picked, start the match
                     try:
                         g.set_level(slot, c, int(m.get("v", 0)))
@@ -349,7 +349,8 @@ def wait_enter():
 
 
 def main(mode):
-    """mode: 'multi' (2 players), 'single' (vs bot), 'party' (2-8 players)."""
+    """mode: 'multi' (2 players), 'single' (vs bot), 'party' (2-8 players),
+    'local' (2 players on one keyboard + up to 6 bots)."""
     if sys.platform.startswith("win"):
         os.system("")  # enables colors/UTF-8 in the Windows console
         try:
@@ -357,9 +358,10 @@ def main(mode):
         except Exception:
             pass
     single = mode == "single"
+    local = mode == "local"
     party = mode == "party"
-    port = 8280 if party else 8180 if single else 8080
-    host = "127.0.0.1" if single else "0.0.0.0"  # single player: this computer only
+    port = 8380 if local else 8280 if party else 8180 if single else 8080
+    host = "127.0.0.1" if single or local else "0.0.0.0"  # single player / local mode: this computer only
     no_browser = False
     for a in sys.argv[1:]:
         if a.isdigit():
@@ -370,7 +372,10 @@ def main(mode):
     settings_file, warns = load_settings()
     physics.warmup(lambda s: print(s, flush=True))
 
-    if party:
+    if local:
+        from .local import LocalGame
+        g = LocalGame()
+    elif party:
         from .party import PartyGame
         g = PartyGame()
         g.ips = local_ips()
@@ -401,6 +406,8 @@ def main(mode):
         print("==================================================")
         if single:
             print("   " + t("title_single"))
+        elif local:
+            print("   " + t("title_local"))
         elif party:
             print("   " + t("title_party"))
         else:
@@ -411,6 +418,8 @@ def main(mode):
         print("   http://localhost:%d\n" % port)
         if single:
             print(t("single_local"))
+        elif local:
+            print(t("local_only"))
         elif not g.ips:
             print(t("no_ip"))
         else:

@@ -134,7 +134,7 @@ class PartyGame(Game):
             self.players[slot] = c
             self.inputs[slot] = Input()
             p.present[slot], p.local[slot], p.bot_level[slot] = True, local, -1
-            p.names[slot] = ("Player %d" if i18n.LANG == "en" else "Oyuncu %d") % (slot + 1)
+            p.names[slot] = t("player_n", slot + 1)
             p.join_order[slot] = p.join_seq
             p.team[slot] = self.smaller_team(slot)
             p.kills[slot] = p.deaths[slot] = self.score[slot] = 0

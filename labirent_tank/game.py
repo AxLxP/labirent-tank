@@ -870,9 +870,19 @@ class Game:
 
     # ---------------------------------------------------------------- network / players
     def broadcast(self, msg, important):
+        sent = []  # in local mode one connection holds two slots: send it each message once
         for p in self.players:
-            if p is not None:
+            if p is not None and not any(p is q for q in sent):
+                sent.append(p)
                 p.send(msg, important)
+
+    def input_slot(self, slot, m):
+        """Slot an input message is for. Local mode overrides it (field `p` picks player 1 or 2)."""
+        return slot
+
+    def full_json(self):
+        """Sent instead of `welcome` when there is no free slot."""
+        return '{"t":"full"}'
 
     def join(self, c):
         with self.mu:
