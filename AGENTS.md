@@ -295,6 +295,7 @@ A separate, self-contained version for phones; the Python version does not chang
   otherwise they search the maze.
 - The player (in a room: the host) picks the map size (small / medium / large), never automatically by player count.
   Every size has a preview showing the maze and the tank to scale.
+- Sounds are deep and full, not shrill. Phone speakers hardly play anything below 250 Hz, so the weight must come from 200-600 Hz.
 - The host's phone must not get too much work; bot computations can be spread over the connected phones if needed.
 
 ## Known limits / ideas not done yet

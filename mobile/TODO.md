@@ -5,7 +5,10 @@ sounds or feels gets its own on/off switch in the settings.
 
 ## 1. Sound, vibration, effects (done in 0.6)
 - [x] Sounds, vibration, muzzle flash, bullet trails, bounce sparks, screen shake, track marks; each with its own switch
-- [ ] Compare the FPS in the player list with everything on and off on a real phone
+- [x] Deeper sounds (0.7): the owner found the first ones too shrill
+- [ ] Vibration: the owner hardly felt it in 0.6 and will say more after further tests
+
+The owner saw no stutter with all effects on (0.6).
 
 ## 2. Look
 - [ ] Map themes (floor and wall colors: desert, snow, night, ...)
@@ -23,4 +26,6 @@ The tanks stay as they are: the owner has other plans for them.
 - [ ] Statistics on the phone (wins, hits, best streak), with a reset button
 
 ## 4. Later
+- [ ] More than 8 tanks, with a warning about performance (the owner's idea, not decided). The engine needs about 2.3 times
+  the time for 16 tanks as for 8; it also needs more colors that can be told apart, and room on the small map
 - [ ] New game modes, for example capture the flag or holding an area

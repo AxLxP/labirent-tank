@@ -1,38 +1,50 @@
 // Sounds, computed once by formula (no sound files), and vibration.
 const TAU = Math.PI * 2;
 
-/** All sounds as samples between -1 and 1 at `rate` samples per second. */
+/**
+ * All sounds as samples between -1 and 1 at `rate` samples per second. The owner wants them deep, but phone speakers
+ * hardly play anything below 250 Hz: the weight comes from 200-600 Hz and from the overtones that `warm` adds to low tones.
+ */
 export function synth(rate) {
-  const make = (sec, f) => {
+  const make = (sec, peak, f) => {
     const out = new Float32Array(Math.round(sec * rate));
+    let max = 0;
     for (let i = 0; i < out.length; i++) {
       const t = i / rate;
-      out[i] = Math.max(-1, Math.min(1, f(t))) * Math.min(1, (sec - t) / 0.01); // no click at the end
+      out[i] = f(t) * Math.min(1, t / 0.002) * Math.min(1, (sec - t) / 0.02); // no click at the start and the end
+      max = Math.max(max, Math.abs(out[i]));
     }
-    return out;
+    return out.map(v => v * peak / max);
   };
-  const noise = (cut) => { let v = 0; const k = 1 - Math.exp(-TAU * cut / rate); return () => (v += (Math.random() * 2 - 1 - v) * k); };
+  const noise = (cut) => { // white noise, low-passed twice, about as loud as a sine
+    let v = 0, w = 0; const k = 1 - Math.exp(-TAU * cut / rate), gain = 1.6 / Math.sqrt(k);
+    return () => { v += (Math.random() * 2 - 1 - v) * k; w += (v - w) * k; return w * gain; };
+  };
   const sweep = (from, to, sec) => { let p = 0; return (t) => Math.sin(p += TAU * from * Math.pow(to / from, Math.min(1, t / sec)) / rate); };
+  const warm = (v, drive) => Math.tanh(v * drive);
   const fade = (t, sec) => Math.exp(-t / sec);
   const notes = (list, len, gap) => (t) => list.reduce((s, f, i) => {
     const u = t - i * gap;
-    return u < 0 ? s : s + (Math.sin(TAU * f * u) + 0.3 * Math.sin(2 * TAU * f * u)) * fade(u, len) * Math.min(1, u / 0.005) * 0.35;
+    return u < 0 ? s : s + (Math.sin(TAU * f * u) + 0.3 * Math.sin(2 * TAU * f * u)) * fade(u, len) * Math.min(1, u / 0.008);
   }, 0);
   const one = (n, p, f) => (t) => f(t, n ? n() : 0, p ? p(t) : 0);
+  const crack = noise(1500), rumble = noise(330);
   return {
-    shot: make(0.2, one(noise(2600), sweep(260, 60, 0.1), (t, n, s) => n * 1.8 * fade(t, 0.03) + s * 0.8 * fade(t, 0.06))),
-    gatling: make(0.09, one(noise(4200), sweep(380, 140, 0.05), (t, n, s) => n * 1.1 * fade(t, 0.015) + s * 0.45 * fade(t, 0.025))),
-    bounce: make(0.08, (t) => (Math.sin(TAU * 1900 * t) + 0.6 * Math.sin(TAU * 2870 * t)) * 0.45 * fade(t, 0.014)),
-    boom: make(0.8, one(noise(700), sweep(110, 32, 0.4), (t, n, s) => n * 3.2 * fade(t, 0.16) + s * 0.8 * fade(t, 0.2))),
-    puff: make(0.2, one(noise(900), null, (t, n) => n * 1.5 * fade(t, 0.06))),
-    laser: make(0.4, one(null, sweep(1500, 180, 0.35), (t, n, s) => (s * 0.45 + Math.sign(s) * 0.15) * fade(t, 0.16))),
-    missile: make(0.5, one(noise(1500), sweep(120, 300, 0.4), (t, n, s) => (n * 1.6 + s * 0.2) * Math.min(1, t / 0.05) * fade(t, 0.18))),
-    mine: make(0.12, one(noise(1500), sweep(300, 120, 0.06), (t, n, s) => (n * 0.6 + s * 0.6) * fade(t, 0.025))),
-    shield: make(0.35, one(null, sweep(1500, 700, 0.3), (t, n, s) => (s * 0.35 + Math.sin(TAU * 2210 * t) * 0.2) * fade(t, 0.1))),
-    pick: make(0.35, notes([660, 990], 0.09, 0.08)),
-    win: make(1, notes([523, 659, 784, 1047], 0.18, 0.12)),
-    lose: make(0.9, notes([440, 370, 294], 0.2, 0.17)),
-    draw: make(0.6, notes([440, 440], 0.15, 0.2)),
+    shot: make(0.32, 0.95, one(noise(750), sweep(300, 75, 0.12), (t, n, s) => warm(s * fade(t, 0.09) + n * 0.6 * fade(t, 0.05), 2.2))),
+    gatling: make(0.13, 0.7, one(noise(900), sweep(330, 130, 0.06), (t, n, s) => warm(s * fade(t, 0.035) + n * 0.5 * fade(t, 0.02), 1.8))),
+    bounce: make(0.13, 0.7, one(noise(600), sweep(430, 260, 0.05), (t, n, s) => warm(s * fade(t, 0.03) + n * 0.4 * fade(t, 0.012), 1.4))),
+    // a short crack, a heavy thump and a long uneven rumble
+    boom: make(1.5, 1, one(null, sweep(190, 38, 0.45), (t, n, s) => warm(crack() * 0.7 * fade(t, 0.04) + s * 1.1 * fade(t, 0.22)
+      + rumble() * fade(t, 0.38) * (0.8 + 0.2 * Math.sin(TAU * 11 * t)), 2.4))),
+    puff: make(0.22, 0.7, one(noise(450), null, (t, n) => n * fade(t, 0.06))),
+    laser: make(0.45, 0.8, one(null, sweep(620, 110, 0.35), (t, n, s) => warm(s * fade(t, 0.18), 2.5))),
+    missile: make(0.6, 0.8, one(noise(500), sweep(90, 210, 0.45), (t, n, s) => warm(n + s * 0.5, 1.3) * Math.min(1, t / 0.05) * fade(t, 0.22))),
+    mine: make(0.16, 0.8, one(noise(600), sweep(260, 120, 0.07), (t, n, s) => warm(s * fade(t, 0.04) + n * 0.4 * fade(t, 0.02), 1.6))),
+    shield: make(0.4, 0.7, one(null, sweep(720, 300, 0.3), (t, n, s) => (s + Math.sin(TAU * 905 * t) * 0.4) * fade(t, 0.11))),
+    pick: make(0.4, 0.6, notes([392, 587], 0.1, 0.09)),
+    win: make(1.1, 0.7, notes([262, 330, 392, 523], 0.2, 0.13)),
+    lose: make(1, 0.7, notes([262, 220, 175], 0.22, 0.18)),
+    draw: make(0.7, 0.7, notes([262, 262], 0.16, 0.2)),
   };
 }
 
