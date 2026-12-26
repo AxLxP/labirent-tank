@@ -4,6 +4,8 @@ import assert from 'assert';
 import fs from 'fs';
 import { Game } from '../web/engine/game.js';
 import { Bot } from '../web/engine/bot.js';
+import { RULES, ruleOf, applyRules, cleanRules } from '../web/engine/rules.js';
+import { RULE_TEXTS } from '../web/i18n_rules.js';
 import { Cup, matchTime } from '../web/engine/cup.js';
 import { Practice } from '../web/engine/practice.js';
 import { Tutorial, LESSONS } from '../web/engine/tutorial.js';
@@ -13,7 +15,7 @@ import { changes } from '../web/changes.js';
 import { fromStick, turnSpeed } from '../web/input.js';
 import { generateMirrored, Rng } from '../web/engine/maze.js';
 import * as F from '../web/engine/physics.js';
-import { C, SLOTS, MAPS, VIEW_W, VIEW_H, viewCenter, PW_NONE, PW_INVIS, PW_SHIELD } from '../web/engine/settings.js';
+import { C, SLOTS, MAPS, CUSTOM, VIEW_W, VIEW_H, viewCenter, PW_NONE, PW_INVIS, PW_SHIELD } from '../web/engine/settings.js';
 
 const fx = JSON.parse(fs.readFileSync(new URL('fixtures.json', import.meta.url)));
 const lcg = (s) => () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
@@ -180,7 +182,7 @@ test('lobby: rights, settings, bots, teams, start and leaving', () => {
   const a = g.join('  A<b>li  '), b = g.join('Veli');
   assert.strictEqual(g.slots[a].name, 'Abli'); assert.strictEqual(g.host, a);
   g.message(b, { t: 'settings', v: { map: 2 } }); assert.strictEqual(g.opt.map, 1);
-  g.message(a, { t: 'settings', v: { map: 2, time: 'x', target: 3 } }); assert.deepStrictEqual(g.opt, { mode: 0, pick: 0, ff: false, time: 0, target: 3, map: 2, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true });
+  g.message(a, { t: 'settings', v: { map: 2, time: 'x', target: 3 } }); assert.deepStrictEqual(g.opt, { mode: 0, pick: 0, ff: false, time: 0, target: 3, map: 2, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true, cols: 36, rows: 22, rules: {} });
   assert.deepStrictEqual([g.M.cols, g.M.rows], MAPS[2]);
   for (let i = 0; i < SLOTS + 1; i++) g.message(a, { t: 'addbot', v: 1 });
   assert.strictEqual(g.count(), SLOTS); assert.strictEqual(new Set(g.slots.map(s => s.color)).size, SLOTS); assert.strictEqual(g.join('late'), -1);
@@ -206,11 +208,11 @@ test('players can leave at any moment', () => {
   }
 });
 test('as many tanks as possible fit on every map', () => {
-  for (const map of [0, 1, 2]) {
+  for (const map of [0, 1, 2, 5]) {
     const g = match({ levels: Array(SLOTS).fill(1), map, seed: 3 });
     const at = g.tanks.map(t => [t.x, t.y]);
     for (let i = 0; i < SLOTS; i++) for (let j = 0; j < i; j++) assert(Math.hypot(at[i][0] - at[j][0], at[i][1] - at[j][1]) > 2 * C.tank_r, 'tanks start on each other');
-    run(g, 20); assert(g.slots.some(s => s.kills > 0), 'nobody was hit');
+    run(g, map === 5 ? 30 : 20); assert(g.slots.some(s => s.kills > 0), 'nobody was hit');
   }
 });
 test('storms: only when switched on, come and go, shorten the sight of bots', () => {
@@ -301,7 +303,7 @@ const cupRun = (g, sec, until) => { for (let n = 0; n < sec * 60; n++) { if (unt
 const decide = (g, side) => { for (const m of g.cup.live) if (m.phase === 'playing') m.hitTank(m.sides[1 - side(m)][0], m.sides[side(m)][0]), m.sides[1 - side(m)][1] !== undefined && m.hitTank(m.sides[1 - side(m)][1], m.sides[side(m)][0]); };
 
 test('tournament: draw, stages, 3rd place and ranking for every size', () => {
-  for (const [people, mode, ents, stages] of [[1, 2, 4, 2], [5, 2, 8, 3], [9, 2, 16, 4], [1, 3, 2, 1], [6, 3, 4, 2], [16, 3, 8, 3]]) {
+  for (const [people, mode, ents, stages] of [[1, 2, 4, 2], [5, 2, 8, 3], [9, 2, 16, 4], [1, 3, 2, 1], [6, 3, 4, 2], [16, 3, 8, 3], [17, 2, 32, 5], [17, 3, 16, 4]]) {
     const { g, got } = cupGame(people, mode, people + mode);
     g.message(0, { t: 'start' });
     const c = g.cup;
@@ -311,7 +313,7 @@ test('tournament: draw, stages, 3rd place and ranking for every size', () => {
     assert(cupRun(g, 200, () => { if (c.phase === 'play') decide(g, () => 0); return c.phase === 'end'; }), 'no end');
     const rank = g.ranking(), places = rank.map(r => r[0]);
     assert.strictEqual(new Set(rank.map(r => r[2])).size, ents);
-    assert.deepStrictEqual(places, { 2: [1, 2], 4: [1, 2, 3, 4], 8: [1, 2, 3, 4, 5, 5, 5, 5], 16: [1, 2, 3, 4, 5, 5, 5, 5, 9, 9, 9, 9, 9, 9, 9, 9] }[ents]);
+    assert.deepStrictEqual(places, { 2: [1, 2], 4: [1, 2, 3, 4], 8: [1, 2, 3, 4, 5, 5, 5, 5], 16: [1, 2, 3, 4, 5, 5, 5, 5, 9, 9, 9, 9, 9, 9, 9, 9], 32: [1, 2, 3, 4, 5, 5, 5, 5, ...Array(8).fill(9), ...Array(16).fill(17)] }[ents]);
     if (ents > 2) assert(c.legs[c.legs.length - 2].length === 1 && c.ms[c.legs[c.legs.length - 2][0]].third); // just before the final
     for (let i = 0; i < people; i++) assert.strictEqual(got[i].filter(m => m.t === 'cup').pop().rank.length, ents);
     g.message(0, { t: 'lobby' });
@@ -364,10 +366,10 @@ test('tournament: the host puts teams of two together, the rest by lot', () => {
 });
 test('tournament: bots play it to the end; fast forward and speed', () => {
   for (const [mode, seed] of [[2, 1], [3, 2]]) {
-    const { g } = cupGame(1, mode, seed, { wins: 1, level: 2 }); for (let k = 0; k < 15; k++) g.message(0, { t: 'addbot', v: 2 });
+    const { g } = cupGame(1, mode, seed, { wins: 1, level: 2 }); const bots = mode === 2 ? SLOTS : 16; for (let k = 1; k < bots; k++) g.message(0, { t: 'addbot', v: 2 });
     g.message(0, { t: 'start' }); g.message(0, { t: 'next' }); g.step(DT); g.leave(0); // only bots
     const ms = []; for (let n = 0; n < 900; n++) { const t = performance.now(); g.step(DT); if (g.cup.phase === 'play') { g.sendStates(0); ms.push(performance.now() - t); } }
-    ms.sort((a, b) => a - b); console.log(`   16 bots, ${mode === 2 ? '1v1' : '2v2'}: average ${(ms.reduce((a, b) => a + b, 0) / ms.length).toFixed(2)} ms, 95%: ${ms[Math.floor(ms.length * 0.95)].toFixed(2)}, 99%: ${ms[Math.floor(ms.length * 0.99)].toFixed(2)}`);
+    ms.sort((a, b) => a - b); console.log(`   ${bots} bots, ${mode === 2 ? '1v1' : '2v2'}: average ${(ms.reduce((a, b) => a + b, 0) / ms.length).toFixed(2)} ms, 95%: ${ms[Math.floor(ms.length * 0.95)].toFixed(2)}, 99%: ${ms[Math.floor(ms.length * 0.99)].toFixed(2)}`);
     g.host = 0; const t = performance.now(); let steps = 0;
     while (g.cup.phase !== 'end' && steps < 20000) { if (g.cup.phase === 'play' && !g.cup.fast) g.message(0, { t: 'fast' }); g.step(DT); steps++; }
     assert.strictEqual(g.cup.phase, 'end'); console.log(`   the rest fast: ${((performance.now() - t) / 1000).toFixed(1)} s of computing, times ${g.cup.ms.map(m => m.sa + ':' + m.sb + (m.lot ? 'L' : '')).join(' ')}`);
@@ -386,7 +388,7 @@ function flagGame(opt = {}, bots = 0, seed = 5) {
 }
 test('capture the flag: mazes are fair, the bases open and not too far apart', () => {
   for (const [c, r] of MAPS) for (let k = 0; k < 60; k++) {
-    const { M, bases: [a, b] } = generateMirrored(c, r, k % 5, 0.7, new Rng(lcg(k + 1))), d = F.bfs(M, a[0], a[1]), way = d[b[1] * c + b[0]];
+    const { M, bases: [a, b] } = generateMirrored(c, r, k % 5, C.braid_chance, new Rng(lcg(k + 1))), d = F.bfs(M, a[0], a[1]), way = d[b[1] * c + b[0]];
     assert(d.every(v => v >= 0) && way >= c * 0.7 && way <= Math.round(c * 1.4), 'way ' + way);
     for (let y = 0; y < r; y++) for (let x = 0; x < c; x++) assert(M.south[y * c + x] === M.south[y * c + c - 1 - x] && (x === c - 1 || M.east[y * c + x] === M.east[y * c + c - 2 - x]));
   }
@@ -437,6 +439,51 @@ test('capture the flag: bots take flags, bring them home and score', () => {
   }
   console.log(`   4 matches of 170 s: ${takes} flags taken, ${caps} scored`); assert(caps > 0 && takes > 5);
 });
+test('rules: limits, defaults, back to normal; every one has its texts', () => {
+  const normal = JSON.stringify(C);
+  applyRules({}); assert.strictEqual(JSON.stringify(C), normal, 'the defaults changed');
+  const { max } = ruleOf('tank_speed');
+  assert.deepStrictEqual(cleanRules({ tank_speed: 1e9, turn_speed: 195, max_bounces: '7', cell_size: NaN, nonsense: 1, pw1: 0 }), { tank_speed: max, pw1: 0 });
+  assert.deepStrictEqual(cleanRules(null), {});
+  for (const key of Object.values(RULES).flat().map(r => r[0])) {
+    const { min, max: most, step, normal: v } = ruleOf(key), k = (v - min) / step;
+    assert(v >= min && v <= most && Math.abs(k - Math.round(k)) < 1e-6, 'default cannot be reached: ' + key);
+    for (const l of ['en', 'tr']) assert(/^pw/.test(key) || (RULE_TEXTS[l].rules[key][0] && (!RULE_TEXTS[l].rules[key][1] || RULE_TEXTS[l].rules[key][1] === 'on' || RULE_TEXTS[l].rules[key][1] in RULE_TEXTS[l].units)), 'text: ' + key);
+  }
+  for (const l of ['en', 'tr']) assert.deepStrictEqual(Object.keys(RULE_TEXTS[l].cats), Object.keys(RULES));
+  const sent = [], g = new Game({ random: lcg(2), broadcast: (m) => sent.push(m) }); g.join('A'); g.join('B');
+  g.message(1, { t: 'settings', v: { rules: { tank_speed: 200 } } }); assert.strictEqual(C.tank_speed, 100); // host only
+  g.message(0, { t: 'settings', v: { rules: { tank_speed: 200, cell_size: 60, tank_r: 14, flag_back: 5 } } });
+  assert(C.tank_speed === 200 && Math.abs(C.tank_back_speed - 140) < 1e-9 && g.walls[0][2] === g.M.cols * 60 + 5 && sent.some(m => m.t === 'maze' && m.rules.cell_size === 60));
+  g.message(0, { t: 'settings', v: { map: 1 } }); assert.strictEqual(g.opt.rules.tank_speed, 200); // kept
+  g.message(0, { t: 'settings', v: { rules: {} } }); assert.strictEqual(JSON.stringify(C), normal);
+});
+test('rules: matches with extreme values', () => {
+  for (const side of ['min', 'max']) for (const mode of [0, 4]) {
+    const rules = Object.fromEntries(Object.values(RULES).flat().map(([key]) => [key, ruleOf(key)[side]]));
+    if (side === 'max') rules.cell_size = 30; // the narrowest corridors with the biggest tanks
+    const g = new Game({ random: lcg(7) }); for (let k = 0; k < 6; k++) g.addSlot('', 2);
+    g.host = 0; g.message(0, { t: 'settings', v: { mode, map: 0, time: 0, target: 0, flagTime: 600, rules } }); g.message(0, { t: 'start' });
+    for (let k = 0; k < 60 * 12; k++) {
+      g.step(DT); if (k % 20) continue;
+      const s = JSON.stringify(g.state()); assert(!s.includes('null') || g.phase === 'lobby', 'broken number');
+      for (const t of g.tanks) if (t.alive) assert(t.x > 0 && t.y > 0 && t.x < g.M.cols * C.cell_size && t.y < g.M.rows * C.cell_size, 'tank outside');
+    }
+    applyRules({});
+  }
+});
+test('own map size: limits, even width; more power-ups on big maps', () => {
+  const g = new Game({ random: lcg(3) }); g.join('A');
+  const size = (cols, rows) => { g.message(0, { t: 'settings', v: { map: CUSTOM, cols, rows } }); return [g.M.cols, g.M.rows]; };
+  assert.deepStrictEqual(size(1, 1), MAPS[0]); assert.deepStrictEqual(size(999, 999), MAPS[CUSTOM - 1]); assert.deepStrictEqual(size(31, 20), [30, 20]);
+  size(28, 18); assert.strictEqual(g.itemFactor(), 1); size(56, 36); assert.strictEqual(g.itemFactor(), 4);
+  assert(JSON.stringify(g.mazeMsg()).length < 65000);
+});
+test('big map: two bots find each other, unless that is switched off', () => {
+  const fights = [15, 0].map(hint => { let n = 0; for (const seed of [1, 2, 3]) { applyRules({ bot_hint: hint }); const g = match({ levels: [2, 2], map: 5, seed }); if (run(g, 150, () => g.slots.some(s => s && s.deaths))) n++; } applyRules({}); return n; });
+  console.log(`   84x54, fights within 150 s: ${fights[0]} of 3, without looking for opponents ${fights[1]}`);
+  assert(fights[0] === 3 && fights[1] < 3);
+});
 test('long matches: numbers stay sane and rounds end by hits', () => {
   for (const [map, n, team] of [[0, 2, false], [1, 4, false], [1, 2, false], [2, 8, false], [2, 6, true], [2, 2, false]]) {
     const g = match({ levels: Array(n).fill(1), map, team, seed: 3 + map, time: 90 }), len = [];
@@ -452,11 +499,11 @@ test('long matches: numbers stay sane and rounds end by hits', () => {
   }
 });
 test('speed', () => {
-  for (const [n, level] of [[2, 2], [8, 3], [SLOTS, 3]]) {
-    const g = match({ levels: Array(n).fill(level), map: 2, seed: 8 }), ts = [];
+  for (const [n, level, map] of [[2, 2, 2], [8, 3, 2], [16, 3, 2], [SLOTS, 3, 2], [SLOTS, 2, 4], [SLOTS, 2, 5]]) {
+    const g = match({ levels: Array(n).fill(level), map, seed: 8 }), ts = [];
     for (let k = 0; k < 3600; k++) { const t = performance.now(); g.step(DT); JSON.stringify(g.state()); ts.push(performance.now() - t); }
     ts.sort((a, b) => a - b);
-    console.log(`   ${n} bots, level ${level}: average ${(ts.reduce((a, b) => a + b) / ts.length).toFixed(2)} ms, 95%: ${ts[3420].toFixed(2)}, 99%: ${ts[3564].toFixed(2)}, max ${ts[3599].toFixed(1)}`);
+    console.log(`   ${n} bots, level ${level}, ${MAPS[map].join('x')}: average ${(ts.reduce((a, b) => a + b) / ts.length).toFixed(2)} ms, 95%: ${ts[3420].toFixed(2)}, 99%: ${ts[3564].toFixed(2)}, max ${ts[3599].toFixed(1)}`);
   }
 });
 console.log(count + ' engine tests passed');

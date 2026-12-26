@@ -1,4 +1,4 @@
-// Tournament (phone version only): knockout for 4, 8 or 16 tanks, one against one or teams of two. Cup is the normal game
+// Tournament (phone version only): knockout for 4, 8, 16 or 32 tanks, one against one or teams of two. Cup is the normal game
 // with its lobby; when a tournament starts it makes a CupMatch (a small Game of its own, with its own maze) for every
 // match of the stage and steps them all. Everybody keeps the slot number from the lobby, also inside a match.
 import { SLOTS, C } from './settings.js';
@@ -7,7 +7,7 @@ import { Bot, BOT_LEVELS } from './bot.js';
 
 export const CUP1 = 2, CUP2 = 3; // opt.mode: one against one, teams of two
 export const isCup = (mode) => mode === CUP1 || mode === CUP2;
-export const cupSize = (n) => n <= 4 ? 4 : n <= 8 ? 8 : 16;
+export const cupSize = (n) => n <= 4 ? 4 : n <= 8 ? 8 : n <= 16 ? 16 : 32;
 export const matchTime = (wins) => 60 + 60 * wins; // seconds of play; then whoever leads goes through
 const GOLDEN = 45;       // a tie after that: the next hit wins; still nothing after GOLDEN seconds: a lot decides
 const DRAW_TIME = 9, BREAK_TIME = 7, SHOW_RESULT = 3.5;

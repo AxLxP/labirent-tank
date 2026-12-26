@@ -4,7 +4,7 @@
 // player inside that area; when there is none it drives on through the maze, preferring places it has not
 // seen for a while. When a player leaves the area it first goes to where it last saw them.
 import {
-  C, TICK_RATE, input, isWeapon, GATLING_R, BOMB_R, MISSILE_R, MINE_R,
+  C, BIG, TICK_RATE, input, VIEW_W, VIEW_H, isWeapon, GATLING_R, BOMB_R, MISSILE_R, MINE_R,
   PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SPEED, PW_INVIS, K_MISSILE,
 } from './settings.js';
 import * as F from './physics.js';
@@ -21,7 +21,7 @@ export const BOT_LEVELS = [
   { react: 0.2, tol: 2.5, maxBounce: 3, lead: 0.5, dodge: 0.18, plan: 0.15, smart: true, itemRange: 7, gap: 0.1 },
   { react: 0.08, tol: 0, maxBounce: 5, lead: 0.6, dodge: 0.06, plan: 0.1, smart: true, itemRange: 10, gap: 0 },
 ];
-const PLAN_K = 58, STEP = C.turn_speed / TICK_RATE;
+const PLAN_K = 58, turnStep = () => C.turn_speed / TICK_RATE; // angle it turns in one step
 const DODGE_MOVES = [[1, 0], [-1, 0], [1, -1], [1, 1], [-1, -1], [-1, 1], [0, 0], [0, -1], [0, 1]].map(([m, t]) => input(m, t));
 const NO_TARGET = { x: 0, y: 0, a: 0, alive: false, passive: PW_NONE };
 const idle = (i) => !i.m && !i.t && !i.f;
@@ -35,7 +35,7 @@ export class Bot {
     this.seenMines = new Set(); this.wander = null; this.goalIsPlayer = false;
     this.target = -1; this.targetT = 0; this.laserFrom = -1;
     this.job = null; this.lane = null; this.post = null; this.postT = 0; // capture the flag: where a guard goes next
-    this.looked = null; this.lookT = 0; // phone version: when each cell was last seen
+    this.looked = null; this.lookT = 0; this.seenT = this.t; // phone version: when each cell and when an opponent was last seen
     // path
     this.path = []; this.pathFor = null; this.pathAge = 0;
     // shooting
@@ -68,11 +68,12 @@ export class Bot {
   look(g, me) {
     if (this.looked && this.t < this.lookT) return;
     this.lookT = this.t + 0.25;
-    const n = g.M.cols * g.M.rows;
-    if (!this.looked) this.looked = new Float64Array(n).fill(-1e6);
-    for (let k = 0; k < n; k++) {
-      const [x, y] = g.cellCenter([k % g.M.cols, Math.floor(k / g.M.cols)]);
-      if (g.inView(me, x, y)) this.looked[k] = this.t;
+    const { cols, rows } = g.M;
+    if (!this.looked) this.looked = new Float64Array(cols * rows).fill(-1e6);
+    const [c0, r0] = g.cellOf(me.x - VIEW_W, me.y - VIEW_H), [c1, r1] = g.cellOf(me.x + VIEW_W, me.y + VIEW_H);
+    for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+      const [x, y] = g.cellCenter([c, r]);
+      if (g.inView(me, x, y)) this.looked[r * cols + c] = this.t;
     }
   }
 
@@ -81,10 +82,11 @@ export class Bot {
     const cur = this.target, curOk = cur >= 0 && g.tanks[cur].alive && g.isEnemy(this.id, cur);
     if (curOk && this.sees(g, me, g.tanks[cur]) && this.t - this.targetT < 0.4) return;
     this.targetT = this.t;
-    const c = g.cellOf(me.x, me.y), d = F.bfs(g.M, c[0], c[1]);
+    const seen = g.tanks.map((t, k) => t.alive && g.isEnemy(this.id, k) && this.sees(g, me, t));
+    const c = g.cellOf(me.x, me.y), d = seen.includes(true) ? F.bfs(g.M, c[0], c[1]) : null;
     let best = -1, bd = 1 << 30;
-    g.tanks.forEach((t, k) => {
-      if (!t.alive || !g.isEnemy(this.id, k) || !this.sees(g, me, t)) return;
+    if (d) g.tanks.forEach((t, k) => {
+      if (!seen[k]) return;
       const e = g.cellOf(t.x, t.y);
       let dd = d[e[1] * g.M.cols + e[0]];
       if (dd > 0 && g.flags && g.flags.carries(k)) dd /= 4; // rather the one with the flag
@@ -104,7 +106,7 @@ export class Bot {
         this.pvx = this.pvx * 0.6 + (pl.x - this.prev.x) / dt * 0.4;
         this.pvy = this.pvy * 0.6 + (pl.y - this.prev.y) / dt * 0.4;
       }
-      this.prev = { x: pl.x, y: pl.y }; this.last = { x: pl.x, y: pl.y }; this.wander = null;
+      this.prev = { x: pl.x, y: pl.y }; this.last = { x: pl.x, y: pl.y }; this.wander = null; this.seenT = this.t;
     } else { this.prev = null; this.pvx = this.pvy = 0; }
     // sees and remembers its own and its teammates' mines, and opponents' mines that are not hidden yet
     for (const m of g.mines) {
@@ -178,14 +180,14 @@ export class Bot {
     if (this.t >= this.planT && g.plansLeft > 0) {
       g.plansLeft--;
       this.planT = this.t + this.lvl.plan;
-      const ang = F.planShot(g.W, S, me.x, me.y, me.a, STEP, PLAN_K);
+      const ang = F.planShot(g.W, S, me.x, me.y, me.a, turnStep(), PLAN_K);
       this.aiming = ang !== null;
       if (this.aiming) this.aimAng = ang;
       this.aimUntil = this.t + 1.2;
     }
     if (this.aiming && this.t < this.aimUntil) {
       const d = F.normAngle(this.aimAng - me.a);
-      if (Math.abs(d) < STEP * 0.5) { this.aiming = false; this.planT = 0; return [input(), false]; } // not quite on target: plan again
+      if (Math.abs(d) < turnStep() * 0.5) { this.aiming = false; this.planT = 0; return [input(), false]; } // not quite on target: plan again
       return [input(0, d > 0 ? 1 : -1), false];
     }
     this.aiming = false;
@@ -199,8 +201,8 @@ export class Bot {
   }
 
   turnToward(me, ang) {
-    const d = F.normAngle(ang - me.a);
-    return input(0, d > STEP * 0.5 ? 1 : d < -STEP * 0.5 ? -1 : 0);
+    const d = F.normAngle(ang - me.a), half = turnStep() * 0.5;
+    return input(0, d > half ? 1 : d < -half ? -1 : 0);
   }
 
   // ---------------------------------------------------------------- special weapons
@@ -262,9 +264,11 @@ export class Bot {
   }
 
   // ---------------------------------------------------------------- movement
-  blockedCells(g) { // cells with known mines
+  blockedCells(g) { // cells with known mines; null: none
+    const mines = this.knownMines(g);
+    if (!mines.length) return null;
     const bl = new Uint8Array(g.M.cols * g.M.rows);
-    for (const m of this.knownMines(g)) { const [c, r] = g.cellOf(m.x, m.y); bl[r * g.M.cols + c] = 1; }
+    for (const m of mines) { const [c, r] = g.cellOf(m.x, m.y); bl[r * g.M.cols + c] = 1; }
     return bl;
   }
   move(g, me, pl, dt) { const [x, y] = this.chooseGoal(g, me, pl); return this.navigate(g, me, x, y, dt); }
@@ -287,11 +291,15 @@ export class Bot {
     if (this.visible) { this.goalIsPlayer = true; return [pl.x, pl.y]; }
     if (this.last && !this.wander && dist(me, this.last) > C.cell_size * 0.5) return [this.last.x, this.last.y];
     if (g.vision) this.last = null; // looked there: from now on search the maze
-    if (!this.wander || (cell[0] === this.wander[0] && cell[1] === this.wander[1]) || (g.vision && this.t > this.wanderUntil)) this.pickWander(g, cell);
+    if (!this.wander || (cell[0] === this.wander[0] && cell[1] === this.wander[1]) || (g.vision && this.t > this.wanderUntil)) this.pickWander(g, cell, me);
     return g.cellCenter(this.wander);
   }
 
-  pickWander(g, cell) {
+  pickWander(g, cell, me) {
+    if (g.vision && C.bot_hint && g.M.cols * g.M.rows > BIG && this.t - this.seenT > C.bot_hint) { // big map: goes near the nearest opponent
+      const k = g.nearestEnemy(this.id, me.x, me.y), off = () => (this.rng.range(9) - 4) * C.cell_size;
+      if (k >= 0) { this.wander = g.cellOf(g.tanks[k].x + off(), g.tanks[k].y + off()); this.wanderUntil = this.t + 12; return; }
+    }
     const center = this.last ? g.cellOf(this.last.x, this.last.y) : cell, cols = g.M.cols;
     const d = F.bfs(g.M, center[0], center[1]);
     if (g.vision) { // the place not seen for longest, but rather a near one

@@ -23,9 +23,10 @@ Never commit it; without the secrets the build uses a temporary key. Planned wor
 | `web/index.html`, `style.css`, `app.js` | The page every phone shows (a WebView inside the app): menus, room, game screen |
 | `web/render.js`, `input.js`, `demo.js`, `i18n.js` | Drawing, joystick and fire button, joystick example in the settings, English and Turkish texts |
 | `web/sound.js`, `changes.js` | Sounds computed by formula and vibration; finds shots, bounces, lasers and mines by comparing two states |
-| `web/ground.js`, `storm.js` | Themes, floor and walls painted once per round, craters; storms |
+| `web/ground.js`, `storm.js` | Themes, floor and walls painted once per round (big maps in sharp tiles around you), craters; storms |
 | `web/slides/` | Pictures behind the menu, made from the real game by `tools/make_slides.js` (run it again when the look changes) |
 | `web/host.js` | Web Worker on the host's phone that runs the game and sends its state 60 times a second |
+| `web/engine/rules.js`, `web/i18n_rules.js` | The game rules that can be changed in the settings: limits, defaults; their texts |
 | `web/engine/flags.js` | Capture the flag: flags, bases, coming back, what the bots should do |
 | `web/engine/cup.js`, `web/bracket.js` | Tournament: the draw, the matches of a stage side by side, ranking; its tree and podium on the screen |
 | `web/engine/practice.js` | The test area of the settings: a maze without opponents |

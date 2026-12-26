@@ -3,11 +3,11 @@
 import { C } from './settings.js';
 import { hyp, bfs } from './physics.js';
 
-export const BACK_TIME = 3, SAFE_TIME = 2; // seconds until a hit tank is back; how long it is protected then (firing ends it)
-export const LIE_TIME = 15;                // a flag on the ground goes home by itself
+// seconds until a hit tank is back, how long it is protected then (firing ends it), and until a flag on the ground goes
+// home by itself: flag_back, flag_safe, flag_lie in C
 export const GOLDEN_FLAG = 120;            // a tie when the time is up: the next flag wins; none in that time: a draw
 export const HOME = 0, TAKEN = 1, DOWN = 2;
-const TOUCH = C.tank_r + 9, BASE_R = 20;
+const BASE_R = 20;
 export const MINE_LIFE = 60;               // there are no rounds that clear them away
 
 export class Flags {
@@ -34,14 +34,14 @@ export class Flags {
     }
     const k = cells[g.rng.range(cells.length)] || 0;
     g.placeTank(i, [k % g.M.cols, Math.floor(k / g.M.cols)]);
-    this.back[i] = 0; this.safe[i] = SAFE_TIME;
+    this.back[i] = 0; this.safe[i] = C.flag_safe;
     if (g.bots[i]) g.bots[i].reset();
   }
   /** Tank i was hit or its player left. */
   drop(i) {
     const f = this.list.find(q => q.by === i);
     if (!f) return;
-    f.by = -1; f.on = DOWN; f.t = LIE_TIME;
+    f.by = -1; f.on = DOWN; f.t = C.flag_lie;
     this.g.addEvent('drop', f.x, f.y, i, this.list.indexOf(f));
   }
   goHome(team, by) {
@@ -62,7 +62,7 @@ export class Flags {
       if (f.by >= 0) { f.x = g.tanks[f.by].x; f.y = g.tanks[f.by].y; return; }
       if (f.on === DOWN && (f.t -= dt) <= 0) this.goHome(team, -1);
       g.tanks.forEach((t, i) => {
-        if (f.by >= 0 || !t.alive || !g.slots[i] || hyp(t.x - f.x, t.y - f.y) > TOUCH) return;
+        if (f.by >= 0 || !t.alive || !g.slots[i] || hyp(t.x - f.x, t.y - f.y) > C.tank_r + 9) return;
         if (this.team(i) !== team) {
           f.by = i; f.on = TAKEN; this.safe[i] = 0;
           g.breakInvis(i); g.addEvent('take', f.x, f.y, i, team);

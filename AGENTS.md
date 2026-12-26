@@ -260,15 +260,22 @@ A separate, self-contained version for phones; the Python version does not chang
 - **Phone-only differences in the engine:** `game.vision` (bots only see the screen area, `viewCenter`/`VIEW_W`/`VIEW_H`, and
   search with `pickWander`), `plansPerTick` (one bot plans a shot per step), analog input (`{t:'in', m, r, f}`: drive and turn
   -1..1, or `{m, d, b, f}`: d = map direction the tank goes to by itself, m = speed 0..1, b = may
-  reverse; see `steer.js`), fixed map sizes (`MAPS`), and 1 point per round won when only two tanks play. The parity test turns the first two off.
+  reverse; see `steer.js`), map sizes chosen by the player (`MAPS`, or `CUSTOM` with `opt.cols`/`opt.rows`; `mapCells(opt)`), more power-ups on maps above `BIG` (`itemFactor`), and 1 point per round won when only two tanks play. The parity test turns the first two off.
 - **Connections:** the host's own screen talks to `host.js` by `postMessage`, guests through the relay. Single player uses the
   same worker without a relay. All phones need the same `versionName`; raise it when messages or rules change.
 - **Sounds and effects:** `sound.js` computes all sounds by formula. `changes.js` finds shots, bounces, lasers and mines by
   comparing two states on each phone, so the protocol has no messages for them. They run when a state is shown, not when it
   arrives. An opponent's mine makes no sound and an invisible opponent leaves no track marks: effects must not give away
   what the player cannot see. Every effect has a switch in the settings (`lt_feel`) and an upper limit in number.
-- **Look:** `ground.js` paints floor and walls once per round into one picture (at most 8 million pixels, 4096 per side; key:
-  `mazeCount` in `render.js`, never `maze.id`, which starts again with every game); a frame only copies the visible part and then
+- **Game rules (settings):** the phone does not read `settings.txt`; `engine/rules.js` lists every tunable with limits and step (`RULES`), its
+  names and explanations in both languages are in `i18n_rules.js`. Only changed values are saved, sent (`opt.rules`, also in the `maze` message)
+  and written into `C` by `applyRules`, which starts from the defaults. `C` exists once in the worker and once per page: whoever plays uses the
+  rules of the `maze` message, after leaving the phone's own ones. **A new tunable gets a line in both files**; code must read `C` when it runs,
+  not when it is loaded.
+- **Big maps:** above 8 million pixels `ground.js` keeps a coarse whole picture and paints the area around you from sharp tiles, at most
+  one per frame (`sharpen`, 20 kept). `bot_hint`: a bot that saw nobody for 15 s goes near the nearest opponent, only above `BIG`.
+- **Look:** `ground.js` paints floor and walls once per round into one picture (at most 8 million pixels, 4096 per side; bigger maps as
+  described above; key: `mazeCount` in `render.js`, never `maze.id`, which starts again with every game); a frame only copies the visible part and then
   the visible walls again above the tanks. Do not draw into it during a round: that would copy all of it. Do not draw floor or
   wall details per frame. The wall's rectangle is exactly the collision edge; everything except the soft shadow stays inside it.
 - **Themes and storms:** the host chooses `opt.theme` (0-4, 5 = new every round) and `opt.weather`; the `maze` message carries
@@ -311,9 +318,9 @@ A separate, self-contained version for phones; the Python version does not chang
   in the settings (turn around first; proportional speed), next to an animated demo and an explanation of the chosen options (`demo.js`, uses the real steering code). The owner first asked for an arrow-key-like joystick
   (up/down drives, left/right turns), tried it and found it uncomfortable; it is still available in the settings.
 - Single player: 1-15 bots, number and difficulty chosen by the player.
-- Up to 16 tanks in a match, bots included (`SLOTS`; the PC version stays at 8). Above 8 the page shows a warning about
-  performance, on the small map also about the space. It never forbids adding more.
-- Overview map in the corner with the maze, yourself and teammates, never opponents. Nearly transparent, so a tank behind it
+- Up to 32 tanks in a match, bots included (`SLOTS`; the PC version stays at 8). Above 8 the page shows a warning about
+  performance, and about the space where it is crowded. It never forbids adding more.
+- Overview map in the corner (on big maps the part around you, at most 28x18 cells; touched: the whole map, larger) with the maze, yourself and teammates, never opponents. Nearly transparent, so a tank behind it
   stays visible; touching it makes it opaque for a few seconds.
 - After being hit: watch the other players in the close view (arrows switch between them) or see the whole map; a button next
   to the arrows changes between the two. No second small view on the screen (the owner found that it blocks the sight).
@@ -321,15 +328,16 @@ A separate, self-contained version for phones; the Python version does not chang
   the player list.
 - Bots only know about players inside a view area as big as a player's screen: they go for the nearest one there,
   otherwise they search the maze.
-- The player (in a room: the host) picks the map size (small / medium / large), never automatically by player count.
+- The player (in a room: the host) picks the map size, never automatically by player count: six sizes from 14x9 (the absolute
+  minimum) to 84x54 ("Mega", the maximum the owner chose from the measurements), or an own size between them.
   Every size has a preview showing the maze and the tank to scale.
 - Look: five themes, chosen by whoever sets up the match and the same for all players; walls with depth, but it must stay
   obvious where bullets bounce; tracks and craters that fit the ground. As little work per frame as possible.
 - Storms that fit the theme (downpour, sandstorm, blizzard, fog) come up suddenly and make seeing harder, for more competition;
   on or off is chosen when the match is set up. No real-time light and shadows.
 - Tournament like a world cup: 1v1, or 2v2 where the teams advance and are ranked. Knockout, all matches of a stage at the same
-  time, whoever is finished watches; the losers of the semi-finals play for the 3rd place just before the final. Bots fill up to 4, 8
-  or 16 tanks. 2v2: the host puts the teams together or leaves them to the lot. Proposed by the assistant and accepted: 1/2/3/5 rounds
+  time, whoever is finished watches; the losers of the semi-finals play for the 3rd place just before the final. Bots fill up to 4, 8,
+  16 or 32 tanks (the tree for 32 scrolls). 2v2: the host puts the teams together or leaves them to the lot. Proposed by the assistant and accepted: 1/2/3/5 rounds
   to win, a match clock (then the leader goes through, after a tie a golden hit, then a lot), people are drawn apart from each other,
   a bot takes over for somebody who leaves, fast forward when only bots are playing.
 - Capture the flag: who is hit comes back at the own base after 3 s (protected for 2 s, firing or taking a flag ends it); a flag whose
@@ -338,7 +346,9 @@ A separate, self-contained version for phones; the Python version does not chang
   exception from "never opponents") and by a small arrow at the edge of the view, only while he is outside of it; its size is in the
   settings. Invisibility does not work while carrying. When a flag is taken, dropped, back or scored: a short small text below the
   score for 2.6 s, and as long as the flag is away its small icon in the score line blinks. No large or permanent texts.
-- Behind the menu: pictures of the game that fade into each other, not a live game.
+- Settings: everything that `settings.txt` offers can be changed in the app; categories open and close one at a time. In a room the host's
+  rules count for everybody and guests see what was changed. Bots searching for opponents on big maps is a setting, on by default.
+- Behind the menu: pictures of the game that fade into each other, a new one every 2.5 s, not a live game.
 - Sounds are deep and full, not shrill. Phone speakers hardly play anything below 250 Hz, so the weight must come from 200-600 Hz.
 - The host's phone must not get too much work; bot computations can be spread over the connected phones if needed.
 

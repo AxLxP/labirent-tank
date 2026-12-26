@@ -22,7 +22,7 @@ function script(lay) {
   return [[1.6, 1, 0, 'fwd'], [2, -1, 0, lay.back ? 'rev' : 'around'], [2, 0, 1, 'side'], [1.6, 0, 1, 'same'],
     [1.4, 0, 0, 'turn', -1], [1.1, 0, 0, 'turn', 1], [1.8, lay.full ? 1 : 0.5, 0, lay.full ? 'full' : 'half']];
 }
-const P = { turn: C.turn_speed, speed: C.tank_speed, back: C.tank_back_speed, r: C.tank_r };
+const speeds = () => ({ turn: C.turn_speed, speed: C.tank_speed, back: C.tank_back_speed, r: C.tank_r });
 const EMPTY = buildWorld([], 1, 1, 1); // no walls
 let run = null;
 export function restartDemo() { run = null; }
@@ -39,7 +39,7 @@ export function drawDemo(cv, lay, dt) {
   const inp = !on ? { m: 0, r: 0 } : btn ? { m: 0, r: btn * turnSpeed(run.t - 0.35) } : fromStick(sx, sy, lay);
   let m = inp.m, turn = inp.r || 0;
   if (inp.d !== undefined) [m, turn] = steer(tank, { m, d: inp.d, back: inp.b }, 1, dt);
-  simMove(EMPTY, P, tank, m, turn, 1, dt);
+  simMove(EMPTY, speeds(), tank, m, turn, 1, dt);
   trail.push([tank.x, tank.y]);
   if (trail.length > 70) trail.shift();
   if (run.t > len + 0.35) {

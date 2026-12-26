@@ -60,7 +60,7 @@ async function main() {
 
   host.got.length = 0;
   host.send('!2|'); await until(() => b.closed && host.got.includes('-2|'), 'kick');
-  a.send('z'.repeat(70000)); await until(() => a.closed && host.got.includes('-1|'), 'message too big');
+  a.send('z'.repeat(270000)); await until(() => a.closed && host.got.includes('-1|'), 'message too big');
 
   const c = open(base + '/join'); await until(() => c.opened, 'join c');
   host.ws.close(); await until(() => c.closed, 'room closes with the host');

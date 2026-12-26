@@ -27,5 +27,6 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
 ## 4. Later
 - [x] Tournament 1v1 and 2v2 (0.13), alone or in a room; the decisions are in AGENTS.md
 - [x] Capture the flag (0.14), alone or in a room; the decisions are in AGENTS.md
-- [ ] Holding an area (after capture the flag)
+- [x] Game rules in the settings, own and mega map sizes, 32 tanks, tournament for 32 (0.15); not yet tried on the owner's phone
+- [ ] Holding an area (postponed by the owner until 0.15 is tried)
 - [ ] (postponed by the owner) Reconnect after a lost connection, see section 3

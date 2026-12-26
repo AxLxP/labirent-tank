@@ -35,8 +35,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public final class Relay {
     private static final String WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-    private static final int MAX_MSG = 1 << 16;
-    private static final int MAX_CLIENTS = 16;
+    private static final int MAX_MSG = 1 << 18;
+    private static final int MAX_CLIENTS = 32;
     private static final int QUEUE = 256;         // important messages waiting for one connection
     private static final int DROP_ABOVE = 6;      // droppable messages are skipped above this
     private static final int READ_TIMEOUT = 8000; // both sides send something at least every 2 s

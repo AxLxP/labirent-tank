@@ -1,7 +1,7 @@
 // Tunables of the phone version. Same names and default values as labirent_tank/settings.py.
 const DEG = Math.PI / 180;
 export const TICK_RATE = 60;
-export const SLOTS = 16; // most players in a match, bots included
+export const SLOTS = 32; // most players in a match, bots included
 export const FLAG = 4; // opt.mode: 0 free-for-all, 1 teams, 2 and 3 tournament (cup.js), 4 capture the flag (flags.js)
 export const hasTeams = (mode) => mode === 1 || mode === FLAG;
 export const MANY = 8; // with more than this the page warns, but it never forbids
@@ -12,10 +12,11 @@ export const isWeapon = (p) => p >= PW_LASER && p <= PW_MINE;
 export const K_NORMAL = 0, K_GATLING = 1, K_SHARD = 2, K_BOMB = 3, K_MISSILE = 4;
 export const ITEM_R = 9, GATLING_R = 2, BOMB_R = 5, SHARD_R = 1.8, MISSILE_R = 3.5, MINE_R = 5;
 
+/** The values change with the rules of the match (rules.js): never keep one of them outside of a function. */
 export const C = {
   cell_size: 40, wall_t: 5, tank_r: 9.75, tank_hit_r: 9.75 * (9.1 / 9.75), barrel: 9.75 * (14.5 / 9.75), bullet_r: 2.8,
   turn_speed: 195 * DEG, fire_cooldown: 0.2, round_over_time: 3, start_time: 1.2, match_over_time: 9,
-  tank_speed: 100, tank_back_speed: 100 * 0.7, bullet_speed: 150, bullet_life: 9, max_bullets: 8, max_bounces: 10,
+  tank_speed: 100, tank_back_ratio: 0.7, tank_back_speed: 100 * 0.7, bullet_speed: 150, bullet_life: 9, max_bullets: 8, max_bounces: 10,
   braid_chance: 0.85,
   item_min_delay: 4, item_max_delay: 8, item_max: 10, item_life: 15,
   power_weights: [0, 2, 3, 3, 1, 2, 3, 3, 2, 2],
@@ -26,6 +27,10 @@ export const C = {
   missile_straight: 0.35, missile_safe: 1.5,
   mine_count: 2, mine_arm: 1.5, mine_hide: 2,
   shield_time: 8, speed_time: 6, speed_mul: 1.6, invis_time: 5, aim_time: 8,
+  // phone version only
+  item_scale: 1,                             // bigger maps than BIG get more power-ups
+  bot_hint: 15,                              // bots that saw nobody for so long on such a map go near an opponent (s); 0: never
+  flag_back: 3, flag_safe: 2, flag_lie: 15,  // capture the flag: back after a hit, protected then, a flag on the ground goes home (s)
 };
 
 /** What a player (or bot) wants to do: move and turn are -1..1 (share of the full speed), f = fire held.
@@ -34,7 +39,10 @@ export const C = {
 export const input = (m = 0, t = 0, f = false, d = null, back = false) => ({ m, t, f, d, back });
 
 // ---- phone version only ----
-export const MAPS = [[14, 9], [20, 13], [28, 18]]; // small, medium, large (columns, rows)
+export const MAPS = [[14, 9], [20, 13], [28, 18], [42, 27], [60, 38], [84, 54]]; // small ... mega (columns, rows)
+export const CUSTOM = MAPS.length;        // opt.map: own size (opt.cols, opt.rows), between the smallest and the biggest one
+export const mapCells = (opt) => opt.map === CUSTOM ? [opt.cols, opt.rows] : MAPS[opt.map];
+export const BIG = 28 * 18;               // more cells than this: see item_scale and bot_hint
 // What a player sees at most (world units), and also how far a bot sees.
 export const VIEW_W = 14 * C.cell_size, VIEW_H = 7 * C.cell_size;
 

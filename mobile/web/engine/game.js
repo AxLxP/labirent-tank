@@ -1,13 +1,14 @@
 // The game itself: tanks, bullets, power-ups, rounds, lobby and scoring. Runs only on the host's phone (host.js).
 // Port of labirent_tank/game.py + party.py; the parts that differ on purpose are marked "phone version".
 import {
-  C, SLOTS, MAPS, FLAG, hasTeams, input, VIEW_W, VIEW_H, viewCenter, THEME_COUNT, THEME_RANDOM, STORM_VIEW, isWeapon, ITEM_R, GATLING_R, BOMB_R, SHARD_R, MISSILE_R, MINE_R,
+  C, SLOTS, MAPS, CUSTOM, BIG, mapCells, FLAG, hasTeams, input, VIEW_W, VIEW_H, viewCenter, THEME_COUNT, THEME_RANDOM, STORM_VIEW, isWeapon, ITEM_R, GATLING_R, BOMB_R, SHARD_R, MISSILE_R, MINE_R,
   PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM, PW_COUNT,
   K_NORMAL, K_GATLING, K_SHARD, K_BOMB, K_MISSILE,
 } from './settings.js';
 import * as F from './physics.js';
 import { generate, generateMirrored, buildWalls, Rng, ALGO_COUNT } from './maze.js';
-import { Flags, MINE_LIFE, BACK_TIME } from './flags.js';
+import { Flags, MINE_LIFE } from './flags.js';
+import { applyRules, cleanRules } from './rules.js';
 import { steer } from './steer.js';
 import { Bot, BOT_LEVELS } from './bot.js';
 
@@ -16,7 +17,8 @@ const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100
 const TEAM_COLORS = ['#e0483e', '#3d84e0'];
 const FFA_PALETTE = ['#e6194b', '#4363d8', '#2fa84f', '#f58231', '#911eb4', '#1ba3c6', '#f032e6', '#9a6324',
   // chosen by computation: as different from each other, the floor and the walls as the first eight are
-  '#f0b4ff', '#c3e100', '#0f4b00', '#78002d', '#00f0e1', '#0000c3', '#b478a5', '#006978'];
+  '#f0b4ff', '#c3e100', '#0f4b00', '#78002d', '#00f0e1', '#0000c3', '#b478a5', '#006978',
+  '#00ff00', '#00004b', '#ffc30f', '#d21e87', '#ff1e00', '#2d1e00', '#96960f', '#c3ff96', '#00ff87', '#ff9696', '#4ba5ff', '#961e00', '#4bc300', '#69005a', '#b400ff', '#1e9678'];
 
 export const newTank = (x = 0, y = 0, a = 0, alive = false) => ({
   x, y, a, alive, cooldown: 0, weapon: PW_NONE, ammo: 0, wtime: 0, wstarted: false, charge: 0, passive: PW_NONE, ptime: 0, rev: false, // rev: see steer.js
@@ -40,7 +42,7 @@ export class Game {
     this.score = this.slots.map(() => 0);
     this.bots = this.slots.map(() => null);
     this.host = -1; this.joinSeq = 0;
-    this.opt = { mode: 0, pick: 0, ff: false, time: 90, target: 10, map: 1, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true };
+    this.opt = { mode: 0, pick: 0, ff: false, time: 90, target: 10, map: 1, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true, cols: 36, rows: 22, rules: {} };
     this.flags = null;       // phone version: capture the flag (flags.js)
     this.teamScore = [0, 0]; this.inMatch = false; this.matchOver = false; this.duel = false;
     this.roundTime = 0; this.roundWinner = -1; this.winnerTeam = -1; this.draw = false;
@@ -66,10 +68,10 @@ export class Game {
   // ---------------------------------------------------------------- maze
   newMaze() {
     this.theme = this.opt.theme === THEME_RANDOM ? this.rng.range(THEME_COUNT) : this.opt.theme;
-    const [c, r] = MAPS[this.opt.map];
+    const [c, r] = mapCells(this.opt);
     this.flags = null;
     if (this.opt.mode === FLAG) {
-      const { M, bases } = generateMirrored(c, r, this.rng.range(ALGO_COUNT), 0.7, this.rng);
+      const { M, bases } = generateMirrored(c, r, this.rng.range(ALGO_COUNT), C.braid_chance, this.rng);
       this.setMaze(M);
       this.flags = new Flags(this, bases, { goal: this.opt.flagGoal, time: this.opt.flagTime, needHome: this.opt.flagHome });
     } else this.generateMaze(c, r, this.rng.range(ALGO_COUNT));
@@ -82,7 +84,7 @@ export class Game {
     this.mazeId++; this.navCache = new Map();
   }
   mazeMsg() {
-    return { t: 'maze', id: this.mazeId, cols: this.M.cols, rows: this.M.rows, walls: this.walls, theme: this.theme, bases: this.flags ? this.flags.bases : undefined };
+    return { t: 'maze', id: this.mazeId, cols: this.M.cols, rows: this.M.rows, walls: this.walls, rules: this.opt.rules, theme: this.theme, bases: this.flags ? this.flags.bases : undefined };
   }
   open(c, r, dc, dr) { return F.openDir(this.M, c, r, dc, dr); }
   cellOf(x, y) {
@@ -512,12 +514,16 @@ export class Game {
     if (this.phase !== 'playing') return;
     this.itemTimer -= dt;
     if (this.itemTimer > 0) return;
-    this.itemTimer = C.item_min_delay + this.rng.random() * (C.item_max_delay - C.item_min_delay);
-    if (this.items.length < C.item_max) this.spawnItem();
+    this.itemTimer = (C.item_min_delay + this.rng.random() * (C.item_max_delay - C.item_min_delay)) / this.itemFactor();
+    if (this.items.length < Math.min(60, C.item_max * this.itemFactor())) this.spawnItem();
   }
+  /** Phone version: more power-ups on maps bigger than the large one. */
+  itemFactor() { return this.vision && C.item_scale ? Math.max(1, this.M.cols * this.M.rows / BIG) : 1; }
 
   spawnItem() {
-    let n = this.rng.range(C.power_weights.reduce((a, b) => a + b)), kind = 1;
+    const sum = C.power_weights.reduce((a, b) => a + b);
+    if (!sum) return;
+    let n = this.rng.range(sum), kind = 1;
     while (n >= C.power_weights[kind]) n -= C.power_weights[kind++];
     const cs = C.cell_size;
     for (let k = 0; k < 60; k++) {
@@ -563,7 +569,7 @@ export class Game {
     if (!this.duel) this.score[owner] += own ? -1 : 1;
     const t = this.tanks[i];
     this.addEvent('kill', t.x, t.y, owner, i);
-    if (this.flags) { this.flags.back[i] = BACK_TIME; this.flags.drop(i); }
+    if (this.flags) { this.flags.back[i] = C.flag_back; this.flags.drop(i); }
     this.checkRoundEnd();
     this.sendRoster();
   }
@@ -669,10 +675,11 @@ export class Game {
     else if (m.t === 'lobby') { if (this.phase !== 'lobby') this.toLobby(); }
     else if (!lobby) return;
     else if (m.t === 'settings') {
-      const o = { ...this.opt, ...m.v }, map = this.opt.map;
-      this.opt = { ...this.opt, mode: int(o.mode, 0, FLAG), pick: int(o.pick, 0, 1), ff: !!o.ff, time: int(o.time, 0, 600), target: int(o.target, 0, 100), map: int(o.map, 0, MAPS.length - 1),
+      const o = { ...this.opt, ...m.v }, before = JSON.stringify([mapCells(this.opt), this.opt.rules]);
+      this.opt = { ...this.opt, mode: int(o.mode, 0, FLAG), pick: int(o.pick, 0, 1), ff: !!o.ff, time: int(o.time, 0, 600), target: int(o.target, 0, 100), map: int(o.map, 0, CUSTOM),
+        cols: int(o.cols / 2, MAPS[0][0] / 2, MAPS[CUSTOM - 1][0] / 2) * 2, rows: int(o.rows, MAPS[0][1], MAPS[CUSTOM - 1][1]), rules: cleanRules(o.rules), // even: half of it is mirrored
         theme: int(o.theme, 0, THEME_RANDOM), weather: !!o.weather, flagGoal: int(o.flagGoal, 1, 20), flagTime: int(o.flagTime, 60, 1800), flagHome: !!o.flagHome };
-      if (this.opt.map !== map) { this.newMaze(); this.broadcast(this.mazeMsg()); }
+      if (JSON.stringify([mapCells(this.opt), this.opt.rules]) !== before) { applyRules(this.opt.rules); this.newMaze(); this.broadcast(this.mazeMsg()); }
     } else if (m.t === 'addbot') this.addSlot('', int(m.v, 0, BOT_LEVELS.length - 1));
     else if (m.t === 'rmbot') { if (s && s.bot >= 0) this.leave(m.s); return; }
     else if (m.t === 'botlevel') { if (s && s.bot >= 0) { s.bot = int(m.v, 0, BOT_LEVELS.length - 1); this.bots[m.s].setLevel(s.bot); } }

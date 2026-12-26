@@ -26,7 +26,7 @@ header .go { min-width: 130px; }
 #menu > * { position: relative; }
 #menu h1 { font-size: 34px; text-shadow: 0 2px 8px #000; }
 #slides { position: absolute !important; inset: 0; overflow: hidden; display: none; } #slides.on { display: block; }
-#slides img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.02); transition: opacity 1.6s, transform 9s linear; }
+#slides img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.02); transition: opacity .8s, transform 3.5s linear; }
 #slides img.show { opacity: .62; transform: scale(1.1); }
 #slides::after { content: ''; position: absolute; inset: 0; background: radial-gradient(rgba(20,23,29,.62), rgba(20,23,29,.2)); }
 .tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; width: min(690px, 96%); }
@@ -41,10 +41,16 @@ header .go { min-width: 130px; }
 .step b { min-width: 118px; text-align: center; font-size: 14px; }
 .step button { min-width: 44px; padding: 0; }
 @media (max-width: 760px) { .row { gap: 6px; } .step b { min-width: 74px; max-width: 86px; font-size: 13px; } .step button { min-width: 38px; } }
-.maps { display: flex; gap: 10px; align-items: stretch; }
-.maps button { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 5px; padding: 8px; font-size: 14px; flex: 1 1 auto; }
-.maps button.sel { border-color: #6fb1f5; background: #29405a; }
-.maps button:disabled { opacity: 1; }
+.maps { display: flex; justify-content: center; } .maps canvas { border-radius: 4px; }
+.sizes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } .sizes button { padding: 3px 2px; font-size: 13px; line-height: 1.25; } .sizes small { display: block; opacity: .6; font-size: 11px; }
+.sizes button.sel { border-color: #6fb1f5; background: #29405a; } .sizes button:disabled { opacity: 1; }
+#singleBody .wide > * + * { margin-top: 8px; }
+/* settings: categories that open one at a time, rules with steps */
+#settings.rules #powers { flex: .8; }
+.cat { display: flex; align-items: center; gap: 8px; text-align: left; } .cat::before { content: '\25B8'; opacity: .6; } .cat.open::before { content: '\25BE'; } .cat b { flex: 1; font-weight: 600; } .cat i { font-style: normal; font-size: 12px; color: #ffd27a; white-space: nowrap; }
+.cat.open { background: #29405a; border-color: #6fb1f5; } .catBody { display: flex; flex-direction: column; gap: 8px; padding: 2px 4px 10px 10px; border-left: 2px solid #44607d; }
+.rule > span { font-size: 14px; flex: 1; min-width: 0; } .rule small { display: block; opacity: .6; font-size: 12px; line-height: 1.3; } .rule img { width: 22px; vertical-align: -6px; }
+.rule .step b { min-width: 74px; line-height: 44px; } .rule.changed .step b { color: #ffd27a; }
 #rooms { display: flex; flex-direction: column; gap: 8px; }
 #rooms button { text-align: left; min-height: 52px; } #rooms small { opacity: .6; margin-left: 8px; }
 .pl { display: flex; align-items: center; gap: 8px; background: #252a33; border-radius: 10px; padding: 4px 6px 4px 12px; min-height: 46px; }
@@ -107,6 +113,7 @@ ul.note { margin: 0; padding-left: 18px; opacity: .8; } ul.note li { margin-bott
 .tree .e i { width: 9px; height: 9px; border-radius: 50%; flex: none; } .tree .e span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tree .mine { background: #2c5583; } .tree .won { font-weight: 700; } .tree .lost { opacity: .45; }
 .tree.two .e span { white-space: normal; line-height: 1.2; }
+.s32 { flex: none !important; min-height: max(100%, 330px); width: max(100%, 1080px); font-size: 11px; gap: 10px !important; } .s32 .e { padding: 0 4px; gap: 3px; min-height: 17px; } #cupBody:has(.s32) { overflow: auto; touch-action: pan-x pan-y; }
 .tree.s16 { gap: 12px; font-size: 12px; } .tree.s16 .e { padding: 2px 5px; gap: 4px; }
 .tree svg { position: absolute; inset: 0; width: 100%; height: 100%; } .tree path { fill: none; stroke: #4a5565; stroke-width: 1.5; } .tree path.w { stroke: #8f9db0; }
 .tree p { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); margin: 0; font-size: 11px; opacity: .6; }

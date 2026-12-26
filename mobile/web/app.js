@@ -1,5 +1,6 @@
 // The app on every phone: menus, connection to the game (host.js), and the game screen (camera, HUD, spectating).
-import { FLAG, hasTeams, THEME_RANDOM, SLOTS, MANY, C, MAPS, VIEW_W, VIEW_H, viewCenter } from './engine/settings.js';
+import { FLAG, hasTeams, THEME_RANDOM, SLOTS, MANY, C, MAPS, CUSTOM, mapCells, VIEW_W, VIEW_H, viewCenter } from './engine/settings.js';
+import { RULES, ruleOf, applyRules, cleanRules } from './engine/rules.js';
 import { generate, buildWalls, Rng } from './engine/maze.js';
 import { normAngle } from './engine/physics.js';
 import * as R from './render.js';
@@ -22,7 +23,7 @@ const DEFAULT_PORT = 8480;
 let screen = 'menu', roomTimer = 0;
 function show(s) {
   if (screen === 'join' && s !== 'join') { clearInterval(roomTimer); if (LT) LT.search(false); }
-  if (s !== screen) samples.length = 0; // other examples every time
+  if (s !== screen) example = null; // another example every time
   screen = s;
   for (const el of document.querySelectorAll('.screen')) el.classList.toggle('on', el.id === s);
   document.body.classList.toggle('playing', s === 'game');
@@ -43,42 +44,41 @@ function stepper(label, act, options, value, enabled = true) {
 }
 const named = (names) => names.map((n, i) => [i, n]);
 
-// ---------------------------------------------------------------- map size previews
-const samples = [];
-/** Draws an example maze of every size at the same scale, with a tank and the frame of what the screen shows. */
-function drawPreviews(box, theme) {
-  const look = THEMES[feel.themes ? theme : 0] || THEMES[0];
-  const cols = Math.max(...MAPS.map(m => m[0])), total = MAPS.reduce((a, m) => a + m[0], 0);
-  const cell = Math.min((box.clientWidth - 3 * 22 - 20) / total, 130 / Math.max(...MAPS.map(m => m[1])), 260 / cols);
-  box.querySelectorAll('canvas').forEach((cv, i) => {
-    const [mc, mr] = MAPS[i], W = mc * C.cell_size, H = mr * C.cell_size, s = cell / C.cell_size, d = Math.min(3, devicePixelRatio || 1);
-    if (!samples[i]) {
-      const M = generate(mc, mr, i, C.braid_chance, new Rng());
-      samples[i] = buildWalls(M, C.cell_size, C.wall_t);
-    }
-    cv.style.width = W * s + 'px'; cv.style.height = H * s + 'px';
-    cv.width = Math.round(W * s * d); cv.height = Math.round(H * s * d);
-    const c = cv.getContext('2d');
-    c.scale(s * d, s * d);
-    c.fillStyle = look.floor; c.fillRect(0, 0, W, H);
-    c.fillStyle = look === THEMES[4] ? look.edge : look.top; for (const [x, y, w, h] of samples[i]) c.fillRect(x, y, w, h);
-    const cc = Math.floor(mc / 2), x = (cc + 0.5) * C.cell_size, y = (Math.floor(mr / 2) + 0.5) * C.cell_size;
-    const [w, h] = viewSize(), [vx, vy] = viewCenter(x, y, W, H, w, h);
-    c.strokeStyle = '#2f7fd6'; c.fillStyle = 'rgba(47,127,214,.15)'; c.lineWidth = 1.6 / s;
-    c.fillRect(vx - w / 2, vy - h / 2, w, h); c.strokeRect(vx - w / 2, vy - h / 2, w, h);
-    c.translate(x, y); c.scale(C.tank_r / 15, C.tank_r / 15);
-    R.drawTankBody(c, '#e6194b', '#8f1030', 0);
-  });
+// ---------------------------------------------------------------- map size and its preview
+let example = null; // { key, walls } of the example maze
+/** Draws an example maze of the chosen size, with a tank and the frame of what the screen shows, all to scale. */
+function drawPreview(box, opt) {
+  const look = THEMES[feel.themes ? opt.theme : 0] || THEMES[0], cv = box.querySelector('canvas');
+  const [mc, mr] = mapCells(opt), W = mc * C.cell_size, H = mr * C.cell_size, s = Math.min((box.clientWidth - 4) / W, 160 / H), d = Math.min(3, devicePixelRatio || 1);
+  const key = [mc, mr, C.cell_size, C.wall_t, C.braid_chance].join();
+  if (!example || example.key !== key) example = { key, walls: buildWalls(generate(mc, mr, Math.floor(Math.random() * 5), C.braid_chance, new Rng()), C.cell_size, C.wall_t) };
+  cv.style.width = W * s + 'px'; cv.style.height = H * s + 'px';
+  cv.width = Math.round(W * s * d); cv.height = Math.round(H * s * d);
+  const c = cv.getContext('2d');
+  c.scale(s * d, s * d);
+  c.fillStyle = look.floor; c.fillRect(0, 0, W, H);
+  c.fillStyle = look === THEMES[4] ? look.edge : look.top; for (const [x, y, w, h] of example.walls) c.fillRect(x, y, w, h);
+  const x = (Math.floor(mc / 2) + 0.5) * C.cell_size, y = (Math.floor(mr / 2) + 0.5) * C.cell_size;
+  const [w, h] = viewSize(), [vx, vy] = viewCenter(x, y, W, H, w, h);
+  c.strokeStyle = '#2f7fd6'; c.fillStyle = 'rgba(47,127,214,.15)'; c.lineWidth = 1.6 / s;
+  c.fillRect(vx - w / 2, vy - h / 2, w, h); c.strokeRect(vx - w / 2, vy - h / 2, w, h);
+  c.translate(x, y); c.scale(C.tank_r / 15, C.tank_r / 15);
+  R.drawTankBody(c, '#e6194b', '#8f1030', 0);
 }
-function mapPicker(act, value, enabled = true) {
-  return `<h3>${T('map')}</h3><div class="maps">` + MAPS.map(([c, r], i) =>
-    `<button data-act="${act}" data-v="${i}" class="${i === value ? 'sel' : ''}"${enabled ? '' : ' disabled'}><canvas></canvas><span>${T('maps')[i]} · ${c}×${r}</span></button>`).join('') +
-    `</div><div class="note">${T('mapNote')}</div>`;
+/** act: turns an option's name into the name of its handler. */
+function mapPicker(act, opt, enabled = true) {
+  const [cols, rows] = mapCells(opt), range = (a, b, d) => Array.from({ length: (b - a) / d + 1 }, (_, i) => [a + i * d, String(a + i * d)]), [least, most] = [MAPS[0], MAPS[CUSTOM - 1]];
+  return `<h3>${T('map')}</h3><div class="sizes">` + T('maps').map((name, i) =>
+    `<button data-act="${act('map')}" data-v="${i}" class="${i === opt.map ? 'sel' : ''}"${enabled ? '' : ' disabled'}>${name}<small>${i === CUSTOM ? `${opt.cols}×${opt.rows}` : MAPS[i].join('×')}</small></button>`).join('') + '</div>' +
+    (opt.map === CUSTOM ? stepper(T('width'), act('cols'), range(least[0], most[0], 2), opt.cols, enabled) + stepper(T('height'), act('rows'), range(least[1], most[1], 1), opt.rows, enabled) : '') +
+    `<div class="maps"><canvas></canvas></div><div class="note">${T('crossing', Math.round(Math.max(cols, rows) * C.cell_size / C.tank_speed))} ${T('mapNote')}</div>`;
 }
 
 // ---------------------------------------------------------------- menu and settings
-const savedSingle = { flagGoal: 3, flagTime: 300, flagHome: true, team: 3, ff: false, mode: 0, size: 8, wins: 3, bots: 1, level: 1, map: 0, target: 5, time: 90, theme: THEME_RANDOM, weather: false, ...prefs.get('single', {}) };
+const savedSingle = { cols: 36, rows: 22, flagGoal: 3, flagTime: 300, flagHome: true, team: 3, ff: false, mode: 0, size: 8, wins: 3, bots: 1, level: 1, map: 0, target: 5, time: 90, theme: THEME_RANDOM, weather: false, ...prefs.get('single', {}) };
 const savedRoom = { theme: THEME_RANDOM, ...prefs.get('roomOpt', {}) };
+const saved = { rules: cleanRules(prefs.get('rules', {})) }; // the rules of this phone
+applyRules(saved.rules);
 let layout = { swap: false, k: 1, tank: false, back: true, full: true, ...prefs.get('layout', {}) };
 let feel = { volume: 2, vibrate: true, flash: true, trail: true, sparks: true, shake: true, tracks: true, marks: true, glow: true, themes: true, depth: 2, slides: true, arrow: 2, ...prefs.get('feel', {}) };
 const EFFECTS = ['flash', 'trail', 'sparks', 'shake', 'tracks', 'marks', 'glow'];
@@ -108,7 +108,7 @@ handlers.go = (v) => {
   else if (v === 'host') openRoom();
   else if (v === 'join') { $('joinWarn').textContent = ''; show('join'); if (LT) LT.search(true); listRooms(); roomTimer = setInterval(listRooms, 500); }
   else if (v === 'tutorial') startTutorial();
-  else { show('settings'); drawSettings(); }
+  else { settingsFrom = 'menu'; show('settings'); drawSettings(); }
 };
 // The tutorial is a single player game with its own rules (engine/tutorial.js). It is offered once, at the first start.
 let special = ''; // 'tutorial' or 'practice' (test area) while one of them runs
@@ -126,7 +126,7 @@ const savedPractice = { theme: 0, weather: false, ...prefs.get('practice', {}) }
 let settingsAt = 0; // scroll position of the settings
 handlers.practice = () => {
   settingsAt = $('settingsBody').scrollTop;
-  startWorker({ practice: T('tutTarget'), opt: { mode: 0, time: 0, target: 0, map: 0, ...savedPractice } }, 'single');
+  startWorker({ practice: T('tutTarget'), opt: { mode: 0, time: 0, target: 0, map: 0, rules: saved.rules, ...savedPractice } }, 'single');
   special = 'practice';
 };
 const setPractice = (key, v) => { savedPractice[key] = v; prefs.set('practice', savedPractice); link.send({ t: 'look', ...savedPractice }); };
@@ -136,23 +136,90 @@ handlers.pMaze = () => link.send({ t: 'newmaze' });
 const practiceBar = () => `<div class="bar"><button data-act="pTheme"${feel.themes ? '' : ' disabled'}>${feel.themes ? T('theme') + ': ' + T('themes')[savedPractice.theme] : T('themesOff')}</button>` +
   `<button data-act="pStorm">${T('storm')}: ${T(savedPractice.weather ? 'on' : 'off')}</button><button data-act="pMaze">${T('newMaze')}</button><button data-act="leaveGame" class="go">${T('settings')}</button></div>`;
 const onOff = (key) => stepper(T('feel')[key], 'feel_' + key, [[false, T('off')], [true, T('on')]], feel[key]);
+let openCat = '', settingsFrom = 'menu'; // the open category; the screen that opened the settings (menu, single, room)
+/** The settings in categories, of which one is open. From the setup of a match only the rules are shown. */
 function drawSettings() {
-  $('settingsBody').innerHTML = stepper(T('language'), 'lang', [['en', 'English'], ['tr', 'Türkçe']], lang) +
-    stepper(T('control'), 'layoutTank', [[false, T('controls')[0]], [true, T('controls')[1]]], layout.tank) +
+  const cat = (id, title, body, changed = 0) => `<button class="cat${id === openCat ? ' open' : ''}" data-act="cat" data-v="${id}"><b>${title}</b><i data-n="${id}">${changed ? T('nChanged', changed) : ''}</i></button>` + (id === openCat ? `<div class="catBody">${body()}</div>` : '');
+  const phone = () => `<h3>${T('phoneHead')}</h3>` + cat('control', T('controlHead'), () => stepper(T('control'), 'layoutTank', [[false, T('controls')[0]], [true, T('controls')[1]]], layout.tank) +
     (layout.tank ? '' : stepper(T('backLabel'), 'layoutBack', [[true, T('backs')[0]], [false, T('backs')[1]]], layout.back) +
       stepper(T('speedLabel'), 'layoutFull', [[true, T('speeds')[0]], [false, T('speeds')[1]]], layout.full)) +
     stepper(T('swap'), 'layoutSwap', [[false, T('right')], [true, T('left')]], layout.swap) +
-    stepper(T('size'), 'layoutK', [0.8, 1, 1.25].map((k, i) => [k, T('sizes')[i]]), layout.k) +
-    `<h3>${T('soundHead')}</h3>` + stepper(T('volume'), 'feel_volume', named(T('volumes')), feel.volume) + onOff('vibrate') +
-    `<h3>${T('lookHead')}</h3>` + onOff('themes') + stepper(T('depth'), 'feel_depth', named(T('depths')), feel.depth) + onOff('slides') +
-    stepper(T('arrow'), 'feel_arrow', named(T('arrows')), feel.arrow) + `<div class="note"><canvas class="arrowShow" id="arrowShow"></canvas>${T('arrowNote')}</div>` +
-    `<h3>${T('effectsHead')}</h3>` + EFFECTS.map(onOff).join('') + `<div class="note">${T('effectsNote')}</div>`;
-  showArrow();
+    stepper(T('size'), 'layoutK', [0.8, 1, 1.25].map((k, i) => [k, T('sizes')[i]]), layout.k)) +
+    cat('sound', T('soundHead'), () => stepper(T('volume'), 'feel_volume', named(T('volumes')), feel.volume) + onOff('vibrate')) +
+    cat('look', T('lookHead'), () => onOff('themes') + stepper(T('depth'), 'feel_depth', named(T('depths')), feel.depth) + onOff('slides') +
+      stepper(T('arrow'), 'feel_arrow', named(T('arrows')), feel.arrow) + `<div class="note"><canvas class="arrowShow" id="arrowShow"></canvas>${T('arrowNote')}</div>`) +
+    cat('effects', T('effectsHead'), () => EFFECTS.map(onOff).join('') + `<div class="note">${T('effectsNote')}</div>`);
+  const some = Object.keys(saved.rules).length;
+  $('settingsBody').innerHTML = (settingsFrom === 'menu' ? stepper(T('language'), 'lang', [['en', 'English'], ['tr', 'Türkçe']], lang) + phone() : '') +
+    `<h3>${T('rulesHead')}</h3><div class="note">${T('rulesNote')}</div>` + (some ? `<button data-act="rulesReset">${T('rulesReset')} · ${T('nChanged', some)}</button>` : '') +
+    Object.keys(RULES).map(id => cat(id, T('cats')[id], () => RULES[id].map(([key]) => ruleRow(key)).join(''), RULES[id].filter(([key]) => key in saved.rules).length)).join('');
+  if ($('arrowShow')) showArrow();
+  $('settings').classList.toggle('rules', openCat in RULES || settingsFrom !== 'menu'); // more room for their explanations
+  document.querySelector('#settings h2').textContent = T(settingsFrom === 'menu' ? 'settings' : 'rulesHead');
+  $('bTry').style.display = settingsFrom === 'room' ? 'none' : '';
   const notes = [T('controlNotes')[+layout.tank], T('turnNote')];
   if (!layout.tank) notes.push(T('backNotes')[+!layout.back], T('speedNotes')[+!layout.full]);
-  $('powers').innerHTML = `<h3>${T('howTo')}</h3><canvas id="demo"></canvas><ul class="note">${notes.map(n => `<li>${n}</li>`).join('')}</ul><h3>${T('powers')}</h3>` + T('pw').slice(1).map((n, i) =>
+  $('powers').innerHTML = (openCat === 'control' ? `<h3>${T('howTo')}</h3><canvas id="demo"></canvas><ul class="note">${notes.map(n => `<li>${n}</li>`).join('')}</ul>` : '') + `<h3>${T('powers')}</h3>` + T('pw').slice(1).map((n, i) =>
     `<div class="pw"><img src="${R.iconUrl(i + 1)}" alt=""><div>${n}<br><small>${T('pwDesc')[i + 1]}</small></div></div>`).join('');
 }
+handlers.cat = (id) => {
+  openCat = openCat === id ? '' : id;
+  drawSettings(); restartDemo();
+  const head = document.querySelector('.cat.open');
+  if (head) $('settingsBody').scrollTop += head.getBoundingClientRect().top - $('settingsBody').getBoundingClientRect().top;
+};
+
+// ---------------------------------------------------------------- game rules (engine/rules.js)
+const ruleValue = (key, rules = saved.rules) => key in rules ? rules[key] : ruleOf(key).normal;
+const weightOf = (key) => /^pw\d$/.test(key) ? +key.slice(2) : 0;
+const ruleText = (key) => weightOf(key) ? [T('pw')[weightOf(key)], ''] : T('rules')[key];
+function showValue(key, v) {
+  const unit = ruleText(key)[1], num = (n) => n.toLocaleString(lang, { maximumFractionDigits: 2 });
+  if (unit === 'on') return T(v ? 'on' : 'off');
+  if (v === 0 && (weightOf(key) || key === 'bot_hint' || key === 'item_max')) return T('off');
+  if (unit === '%') return lang === 'tr' ? '%' + num(v * 100) : num(v * 100) + '%';
+  return num(v) + (T('units')[unit] || '');
+}
+function ruleRow(key) {
+  const [name, , note = ''] = ruleText(key), w = weightOf(key);
+  return `<div class="row rule${key in saved.rules ? ' changed' : ''}" data-rule="${key}"><span>${w ? `<img src="${R.iconUrl(w)}" alt=""> ` : ''}${name}${note ? `<small>${note}</small>` : ''}</span>` +
+    `<div class="step"><button data-step="-1">&#9664;</button><b>${showValue(key, ruleValue(key))}</b><button data-step="1">&#9654;</button></div></div>`;
+}
+function setRules(rules) {
+  saved.rules = rules; prefs.set('rules', rules); applyRules(rules);
+  if (settingsFrom === 'room' && isHost()) link.send({ t: 'settings', v: { rules } });
+}
+/** Steps a rule; the row is changed in place, so that a button can be held down. */
+function stepRule(row, by) {
+  const key = row.dataset.rule, { min, max, step, normal } = ruleOf(key), rules = { ...saved.rules };
+  const v = by ? Math.min(max, Math.max(min, min + (Math.round((ruleValue(key) - min) / step) + by) * step)) : normal;
+  if (Math.abs(v - normal) < step / 100) delete rules[key]; else rules[key] = Math.round(v * 1000) / 1000;
+  setRules(rules);
+  row.querySelector('b').textContent = showValue(key, ruleValue(key));
+  row.classList.toggle('changed', key in rules);
+  const n = RULES[openCat].filter(([k]) => k in rules).length;
+  document.querySelector(`[data-n="${openCat}"]`).textContent = n ? T('nChanged', n) : '';
+}
+let hold = 0, held = false;
+const holdEnd = () => { clearTimeout(hold); hold = 0; };
+$('settingsBody').addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('[data-step]');
+  holdEnd(); held = false;
+  if (!b) return;
+  const again = () => { held = true; stepRule(b.closest('.rule'), +b.dataset.step); hold = setTimeout(again, 70); };
+  hold = setTimeout(again, 450);
+});
+for (const type of ['pointerup', 'pointercancel', 'blur']) addEventListener(type, holdEnd); // scrolling the list cancels the touch
+$('settingsBody').addEventListener('click', (e) => {
+  const row = e.target.closest('.rule');
+  if (!row || held) { held = false; return; }
+  if (e.target.dataset.step) stepRule(row, +e.target.dataset.step); else if (e.target.tagName === 'B') stepRule(row, 0);
+});
+handlers.rulesReset = () => { setRules({}); drawSettings(); };
+handlers.rules = () => { settingsFrom = screen; if (!RULES[openCat]) openCat = ''; show('settings'); drawSettings(); $('settingsBody').scrollTop = 0; };
+const rulesButton = () => { const n = Object.keys(saved.rules).length; return `<button data-act="rules">${T('rulesHead')}${n ? ' · ' + T('nChanged', n) : ''}</button>`; };
+/** For guests: what the host changed. */
+const rulesList = (rules) => { const keys = Object.keys(rules); return keys.length ? `<div class="note">${T('rulesInRoom')}: ${keys.map(k => esc(`${T('cats')[Object.keys(RULES).find(c => RULES[c].some(([x]) => x === k))]} – ${ruleText(k)[0]}: ${showValue(k, rules[k])}`)).join(' · ')}</div>` : ''; };
 /** The arrow in its real size, beside its setting. */
 function showArrow() {
   const cv = $('arrowShow'), d = Math.min(3, devicePixelRatio || 1), c = cv.getContext('2d');
@@ -170,12 +237,12 @@ handlers.lang = (v) => { setLang(JSON.parse(v)); applyTexts(); drawSettings(); }
 const setLay = (k) => (v) => { layout[k] = JSON.parse(v); prefs.set('layout', layout); applyLayout(); restartDemo(); drawSettings(); };
 handlers.layoutSwap = setLay('swap'); handlers.layoutK = setLay('k'); handlers.layoutTank = setLay('tank'); handlers.layoutBack = setLay('back'); handlers.layoutFull = setLay('full');
 
-const TARGETS = [3, 5, 10, 20, 0];
-const TIME_OPTIONS = () => [60, 90, 120, 180, 0].map(n => [n, n ? T('secs', n) : T('unlimited')]);
+const TARGETS = [3, 5, 10, 20, 50, 0];
+const TIME_OPTIONS = () => [60, 90, 120, 180, 300, 600, 0].map(n => [n, n ? T('secs', n) : T('unlimited')]);
 const targetText = (n, rounds) => n ? T(rounds ? 'nRounds' : 'nPoints', n) : T('unlimited');
 
 /** Only information: any number up to SLOTS can be played on every map. */
-const manyWarning = (n, map) => n > MANY ? `<div class="warn">${T('many', MANY)}${map === 0 ? ' ' + T('manySmall') : ''}</div>` : '';
+const manyWarning = (n, opt) => n > MANY ? `<div class="warn">${T('many', MANY)}${opt && mapCells(opt)[0] * mapCells(opt)[1] < 16 * n ? ' ' + T('manySmall') : ''}</div>` : '';
 
 const themeStepper = (act, v, enabled) => stepper(T('theme'), act, named(T('themes')), v, enabled);
 const weatherStepper = (act, v, enabled) => stepper(T('weather'), act, [[false, T('off')], [true, T('on')]], v, enabled) + (v ? `<div class="note">${T('weatherNote')}</div>` : '');
@@ -184,28 +251,28 @@ const WINS = () => [1, 2, 3, 5].map(n => [n, T('nRounds', n)]);
 const cupNote = (wins) => `<div class="note">${T('cupNote', wins, matchTime(wins))}</div>`;
 
 const flagRows = (act, o, enabled = true) => stepper(T('flagGoal'), act('flagGoal'), [1, 3, 5].map(n => [n, T('nFlags', n)]), o.flagGoal, enabled) +
-  stepper(T('flagTime'), act('flagTime'), [180, 300, 480].map(n => [n, T('mins', n / 60)]), o.flagTime, enabled) +
+  stepper(T('flagTime'), act('flagTime'), [180, 300, 480, 900, 1800].map(n => [n, T('mins', n / 60)]), o.flagTime, enabled) +
   stepper(T('flagRule'), act('flagHome'), [[true, T('flagRules').true], [false, T('flagRules').false]], o.flagHome, enabled);
 
 // ---------------------------------------------------------------- single player
 function drawSingle() {
   const o = savedSingle, kind = stepper(T('kind'), 'sMode', [0, FLAG, CUP1, CUP2].map(n => [n, T('kinds')[n]]), o.mode);
   const act = (k) => 's' + k[0].toUpperCase() + k.slice(1), flag = o.mode === FLAG;
-  $('singleBody').innerHTML = `<div class="cols"><div>` + kind + (flag ? stepper(T('teamSize'), 'sTeam', Array.from({ length: SLOTS / 2 }, (_, i) => [i + 1, `${i + 1}v${i + 1}`]), o.team) + manyWarning(o.team * 2, o.map) +
+  $('singleBody').innerHTML = `<div class="cols"><div>` + kind + (flag ? stepper(T('teamSize'), 'sTeam', Array.from({ length: SLOTS / 2 }, (_, i) => [i + 1, `${i + 1}v${i + 1}`]), o.team) + manyWarning(o.team * 2, o) +
     stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) + flagRows(act, o) + stepper(T('ff'), 'sFf', [[false, T('off')], [true, T('on')]], o.ff) +
-    themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather) + `<div class="note">${T('flagNote')}</div>` : o.mode ? stepper(T('entrants'), 'sSize', [4, 8, 16].map(n => [n, String(n)]), o.size) + manyWarning(o.size) +
-    stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) + stepper(T('winsLabel'), 'sWins', WINS(), o.wins) + cupNote(o.wins) + themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather) : stepper('Bot', 'sBots', Array.from({ length: SLOTS - 1 }, (_, i) => [i + 1, String(i + 1)]), o.bots) + manyWarning(o.bots + 1, o.map) +
+    themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather) + `<div class="note">${T('flagNote')}</div>` : o.mode ? stepper(T('entrants'), 'sSize', [4, 8, 16, 32].map(n => [n, String(n)]), o.size) + manyWarning(o.size) +
+    stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) + stepper(T('winsLabel'), 'sWins', WINS(), o.wins) + cupNote(o.wins) + themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather) : stepper('Bot', 'sBots', Array.from({ length: SLOTS - 1 }, (_, i) => [i + 1, String(i + 1)]), o.bots) + manyWarning(o.bots + 1, o) +
     stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) +
     stepper(T('target'), 'sTarget', TARGETS.map(n => [n, targetText(n, o.bots === 1)]), o.target) +
-    stepper(T('time'), 'sTime', TIME_OPTIONS(), o.time) + themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather)) + `</div><div class="wide">` + mapPicker('sMap', o.map) + '</div></div>';
-  drawPreviews($('singleBody').querySelector('.maps'), o.theme);
+    stepper(T('time'), 'sTime', TIME_OPTIONS(), o.time) + themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather)) + `</div><div class="wide">` + mapPicker(act, o) + rulesButton() + '</div></div>';
+  drawPreview($('singleBody').querySelector('.maps'), o);
 }
-for (const [act, key] of [['sMode', 'mode'], ['sTeam', 'team'], ['sFlagGoal', 'flagGoal'], ['sFlagTime', 'flagTime'], ['sFlagHome', 'flagHome'], ['sFf', 'ff'], ['sSize', 'size'], ['sWins', 'wins'], ['sBots', 'bots'], ['sLevel', 'level'], ['sTarget', 'target'], ['sMap', 'map'], ['sTime', 'time'], ['sTheme', 'theme'], ['sWeather', 'weather']]) {
+for (const [act, key] of [['sMode', 'mode'], ['sTeam', 'team'], ['sFlagGoal', 'flagGoal'], ['sFlagTime', 'flagTime'], ['sFlagHome', 'flagHome'], ['sFf', 'ff'], ['sSize', 'size'], ['sWins', 'wins'], ['sBots', 'bots'], ['sLevel', 'level'], ['sTarget', 'target'], ['sMap', 'map'], ['sCols', 'cols'], ['sRows', 'rows'], ['sTime', 'time'], ['sTheme', 'theme'], ['sWeather', 'weather']]) {
   handlers[act] = (v) => { savedSingle[key] = JSON.parse(v); prefs.set('single', savedSingle); drawSingle(); };
 }
 handlers.startSingle = () => {
   const o = savedSingle;
-  startWorker({ bots: Array(o.mode === FLAG ? o.team * 2 - 1 : o.mode ? o.size - 1 : o.bots).fill(o.level), opt: { mode: o.mode, wins: o.wins, level: o.level, ff: o.mode === FLAG && o.ff, flagGoal: o.flagGoal, flagTime: o.flagTime, flagHome: o.flagHome, time: o.time, target: o.target, map: o.map, theme: o.theme, weather: o.weather } }, 'single');
+  startWorker({ bots: Array(o.mode === FLAG ? o.team * 2 - 1 : o.mode ? o.size - 1 : o.bots).fill(o.level), opt: { mode: o.mode, wins: o.wins, level: o.level, ff: o.mode === FLAG && o.ff, flagGoal: o.flagGoal, flagTime: o.flagTime, flagHome: o.flagHome, time: o.time, target: o.target, map: o.map, cols: o.cols, rows: o.rows, rules: saved.rules, theme: o.theme, weather: o.weather } }, 'single');
 };
 
 // ---------------------------------------------------------------- rooms: open, find, connect
@@ -224,7 +291,7 @@ function openRoom() {
   if (!LT) { $('menuWarn').textContent = T('openFail') + '-'; return; }
   const r = JSON.parse(LT.openRoom(myName()));
   if (r.error) { $('menuWarn').textContent = T('openFail') + r.error; return; }
-  startWorker({ url: `ws://127.0.0.1:${r.port}/host?k=${r.token}`, opt: savedRoom }, 'host', r.port);
+  startWorker({ url: `ws://127.0.0.1:${r.port}/host?k=${r.token}`, opt: { ...savedRoom, rules: saved.rules } }, 'host', r.port);
 }
 let lastRooms = null;
 function listRooms() {
@@ -265,7 +332,7 @@ function leave(why) {
   const kind = special || (link && link.kind);
   special = '';
   if (link) link.close();
-  link = null; joined = false; roster = null; snaps = []; paused = false; setCup(null);
+  link = null; joined = false; roster = null; snaps = []; paused = false; setCup(null); applyRules(saved.rules);
   if (kind === 'single' && !why) { show('single'); drawSingle(); } else if (kind === 'practice' && !why) { show('settings'); drawSettings(); $('settingsBody').scrollTop = settingsAt; } else show('menu');
   $('menuWarn').textContent = why ? T(why) : '';
 }
@@ -281,7 +348,7 @@ function receive(m) {
   } else if (m.t === 'closed') leave('lost');
   else if (!joined) return;
   else if (m.t === 'cup') setCup(m);
-  else if (m.t === 'maze') { if (cup) { lastFx = -1; watching = -1; } R.setMaze(m); resetClock(); focus = null; }
+  else if (m.t === 'maze') { if (cup) { lastFx = -1; watching = -1; } applyRules(m.rules); R.setMaze(m); resetClock(); focus = null; }
   else if (m.t === 'state') onState(m);
   else if (m.t === 'pong') { const d = performance.now() - m.c; ping = ping ? ping * 0.8 + d * 0.2 : d; }
   else if (m.t === 'roster') onRoster(m);
@@ -289,6 +356,7 @@ function receive(m) {
 setInterval(() => { if (joined) link.send({ t: 'ping', c: performance.now() }); }, 1000);
 
 function onRoster(m) {
+  if (!m.inMatch) applyRules(m.opt.rules); // during a match they come with the maze
   const was = roster && roster.inMatch;
   roster = m;
   if (!m.inMatch) setCup(null);
@@ -296,7 +364,7 @@ function onRoster(m) {
   R.setPlayers(bySlot, myId, hasTeams(m.opt.mode));
   if (m.inMatch) { if (screen !== 'game') show('game'); if ($('list').classList.contains('on')) drawList(); }
   else if (link.kind === 'single') { if (was) leave(); }
-  else { if (screen !== 'room') show('room'); drawRoom(); }
+  else if (!(screen === 'settings' && settingsFrom === 'room')) { if (screen !== 'room') show('room'); drawRoom(); }
 }
 
 // ---------------------------------------------------------------- room screen
@@ -312,7 +380,7 @@ function drawRoom() {
   $('roomInfo').innerHTML = [info, cupOn ? T('cupFill', cupSize(players.length), cupSize(players.length) - players.length) : '', why ? T(why) : host ? '' : esc(T('waitHost', hostName))].filter(Boolean).join('<br>');
   $('bStart').style.display = host ? '' : 'none';
   $('bStart').disabled = !!why;
-  $('roomPlayers').innerHTML = `<h3>${T('players')} ${players.length}/${SLOTS}</h3>` + manyWarning(players.length, cupOn ? -1 : opt.map) + players.map(p => {
+  $('roomPlayers').innerHTML = `<h3>${T('players')} ${players.length}/${SLOTS}</h3>` + manyWarning(players.length, cupOn ? null : opt) + players.map(p => {
     const bot = p.bot >= 0, tag = p.s === myId ? T('you') : p.s === roster.host ? T('hostTag') : '';
     const canTeam = teams && opt.pick === 0 && (host || p.s === myId);
     return `<div class="pl"><i style="background:${esc(p.c)}"></i><span>${esc(p.n)} <small>${tag}</small></span>` +
@@ -322,13 +390,14 @@ function drawRoom() {
       (bot && host ? `<button data-act="rmBot" data-v="${p.s}">&#10005;</button>` : '') + '</div>';
   }).join('') + (host && players.length < SLOTS ? `<button data-act="addBot">+ ${T('addBot')}</button>` : '') + (host && pairs && players.some(p => p.ct) ? `<button data-act="allLots">${T('allLots')}</button>` : '');
   const st = (label, key, options) => stepper(T(label), 'opt_' + key, options, opt[key], host);
-  $('roomOpts').innerHTML = st('kind', 'mode', named(T('kinds'))) + mapPicker('opt_map', opt.map, host) + themeStepper('opt_theme', opt.theme, host) + weatherStepper('opt_weather', opt.weather, host) +
+  $('roomOpts').innerHTML = st('kind', 'mode', named(T('kinds'))) + mapPicker((k) => 'opt_' + k, opt, host) + themeStepper('opt_theme', opt.theme, host) + weatherStepper('opt_weather', opt.weather, host) +
     (teams ? st('split', 'pick', [[0, T('splitPick')], [1, T('splitAuto')]]) : '') + (teams || pairs ? st('ff', 'ff', [[false, T('off')], [true, T('on')]]) : '') +
     (opt.mode === FLAG ? flagRows((k) => 'opt_' + k, opt, host) + `<div class="note">${T('flagNote')}</div>` : cupOn ? st('winsLabel', 'wins', WINS()) + st('fillLevel', 'level', named(T('levels'))) + cupNote(opt.wins) : st('time', 'time', TIME_OPTIONS()) +
     st('target', 'target', TARGETS.map(n => [n, targetText(n, teams || players.length === 2)])));
-  drawPreviews($('roomOpts').querySelector('.maps'), opt.theme);
+  $('roomOpts').insertAdjacentHTML('beforeend', host ? rulesButton() : rulesList(opt.rules));
+  drawPreview($('roomOpts').querySelector('.maps'), opt);
 }
-for (const key of ['map', 'theme', 'weather', 'mode', 'pick', 'ff', 'time', 'target', 'wins', 'level', 'flagGoal', 'flagTime', 'flagHome']) {
+for (const key of ['map', 'cols', 'rows', 'theme', 'weather', 'mode', 'pick', 'ff', 'time', 'target', 'wins', 'level', 'flagGoal', 'flagTime', 'flagHome']) {
   handlers['opt_' + key] = (v) => {
     const value = { [key]: JSON.parse(v) };
     prefs.set('roomOpt', Object.assign(savedRoom, value));
@@ -359,8 +428,10 @@ function setCup(m) {
     if (m.phase !== 'play') { release(); if (paused) closePanels(); }
     if (m.phase === 'end') play('win');
   }
-  if ($('cup').classList.contains('on')) drawCup();
+  if ($('cup').classList.contains('on')) { drawCup(); if (m.phase !== was) showMine(); }
 }
+/** The tree for 32 is bigger than the screen: moves to your last match. */
+function showMine() { const l = document.querySelectorAll('.s32 .mine'); if (l.length) l[l.length - 1].scrollIntoView({ block: 'center', inline: 'center' }); }
 function drawCup() {
   const wait = cup.phase === 'draw' || cup.phase === 'break', end = cup.phase === 'end', left = Math.max(0, Math.ceil(cup.left - (performance.now() - cupAt) / 1000));
   const title = end ? T('cupEnd') : wait ? (cup.phase === 'draw' ? T('cupDraw') + ' · ' : '') + T('cupNext', stageName(cup, cup.ms[cup.leg[0]]), left) : T('cupNow');
@@ -513,11 +584,15 @@ addEventListener('resize', () => {
   if (screen === 'single') drawSingle(); else if (screen === 'room' && roster) drawRoom();
 });
 
-function placeMini() {
-  const [W, H] = R.mapSize(), k = Math.min(sw * 0.17 / W, sh * 0.34 / H), w = W * k, h = H * k;
+/** Normally a small part of a big map; touched: the whole map, larger. Returns the shown part. */
+function placeMini(cam, open) {
+  const part = R.miniPart(cam.cx, cam.cy, open), [, , pw, ph] = part, full = R.miniPart(cam.cx, cam.cy, true), all = !open || (full[2] === R.miniPart(0, 0, false)[2] && full[3] === R.miniPart(0, 0, false)[3]);
+  const fit = (w, h, a, b) => Math.min(sw * a / w, sh * b / h), k = all ? fit(pw, ph, 0.17, 0.34) : fit(pw, ph, 0.42, 0.55), w = pw * k, h = ph * k;
   const el = $('mini');
   if (el.w !== w || el.h !== h) { el.w = w; el.h = h; el.style.width = w + 'px'; el.style.height = h + 'px'; }
-  mini = { x: el.offsetLeft, y: el.offsetTop, w, h };
+  const normal = R.miniPart(0, 0, false);
+  mini = { x: el.offsetLeft, y: el.offsetTop, w, h, fine: fit(normal[2], normal[3], 0.17, 0.34) * dpr };
+  return part;
 }
 // pointerdown: a second finger gets no click while the first one holds the joystick
 $('mini').addEventListener('pointerdown', () => { const now = performance.now(); miniUntil = miniUntil > now ? 0 : now + MINI_TIME; });
@@ -567,15 +642,15 @@ function frame(now) {
   if (dead) { const ids = living(st); if (!ids.includes(watching) && ids.length) watching = ids[0]; }
   const cam = camera(st, dead && watching >= 0 ? watching : myId, dt, dead), time = now / 1000;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  R.setCloseScale(sw / cam.w * dpr);
+  R.setCloseScale(sw / cam.w * dpr, dpr);
   stormSound(stormName(R.theme()), paused || st.phase === 'matchover' || (cup && cup.phase !== 'play') ? 0 : st.storm);
   const [shx, shy] = R.shakeOffset(time), eye = st.tanks[dead && watching >= 0 ? watching : myId];
   if (dead && fullMap) drawWhole(st, time);
   else R.drawScene(ctx, { x: 0, y: 0, w: sw, h: sh }, cam.cx + shx, cam.cy + shy, sw / cam.w, st, time, eye && [eye[0], eye[1]]);
   if (!dead) {
-    placeMini();
+    const part = placeMini(cam, now < miniUntil);
     miniAlpha += ((now < miniUntil ? 1 : MINI_ALPHA) - miniAlpha) * Math.min(1, dt * 10);
-    R.drawMiniMap(ctx, mini, st, cam, dpr, miniAlpha);
+    R.drawMiniMap(ctx, mini, part, st, cam, miniAlpha);
     if (st.flag && feel.arrow) drawArrows(st, cam);
     drawStick();
   }
@@ -704,7 +779,7 @@ function drawList() {
 }
 setInterval(() => { if ($('list').classList.contains('on') && roster) drawList(); }, 500);
 handlers.list = () => {
-  if (cup) { if (cup.phase === 'play' && $('cup').classList.toggle('on')) { closePanels(); cupShown = ''; drawCup(); } return; }
+  if (cup) { if (cup.phase === 'play' && $('cup').classList.toggle('on')) { closePanels(); cupShown = ''; drawCup(); showMine(); } return; }
   closePanels('list'); if ($('list').classList.toggle('on')) drawList(); };
 
 function closePanels(except) {
@@ -735,6 +810,7 @@ window.onBack = () => {
   if (screen === 'menu') return false;
   if (screen === 'game') { if ($('list').classList.contains('on')) closePanels(); else if (cup && cup.phase === 'play' && $('cup').classList.contains('on')) handlers.list(); else handlers.menu(); }
   else if (screen === 'room') leave();
+  else if (screen === 'settings' && settingsFrom !== 'menu') { show(settingsFrom); if (settingsFrom === 'room') drawRoom(); else drawSingle(); }
   else { // single, join, settings
     if (link) link.close();
     link = null; joined = false; clearTimeout(connectTimer);
@@ -757,7 +833,7 @@ initInput(canvas, $('fire'), [$('turnL'), $('turnR')], () => {}, () => { if (scr
 
 addEventListener('pointerdown', unlockSound, true); addEventListener('pointerup', unlockSound, true);
 // ---------------------------------------------------------------- pictures behind the menu
-const SLIDES = 8, SLIDE_TIME = 6500;
+const SLIDES = 8, SLIDE_TIME = 2500;
 let slide = Math.floor(Math.random() * SLIDES);
 /** Pictures of the game fade into each other; they are loaded and changed only while the menu is open. */
 function nextSlide() {
@@ -768,7 +844,7 @@ function nextSlide() {
   const img = new Image();
   img.onload = () => {
     box.append(img); img.offsetWidth; img.className = 'show'; // offsetWidth: start the transition from the hidden state
-    setTimeout(() => { while (box.children.length > 1) box.firstChild.remove(); }, 2000);
+    setTimeout(() => { while (box.children.length > 1) box.firstChild.remove(); }, 900);
   };
   img.src = `slides/${slide}.webp`;
 }
