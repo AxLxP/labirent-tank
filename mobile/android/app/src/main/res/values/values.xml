@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Labirent Tank</string>
+    <color name="bg">#1D2128</color>
+    <color name="icon_bg">#ECE6D6</color>
+    <style name="App" parent="android:Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/bg</item>
+    </style>
+</resources>

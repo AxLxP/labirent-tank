@@ -1,0 +1,22 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.axlxp.labirenttank'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.axlxp.labirenttank'
+        minSdk 24
+        targetSdk 36
+        versionCode((System.getenv('BUILD_NUMBER') ?: '1') as int)
+        versionName '0.1'
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets.main.assets.srcDirs = ['../../web'] // the page: mobile/web
+}

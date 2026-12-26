@@ -55,6 +55,7 @@ tests.py         tests (plain functions named test_*, own tiny runner, no pytest
 docs/            README screenshots; docs/icons/*.png = power-up icons for the README (48x48, rendered from
                  drawIcon() in index.html, e.g. with headless Edge/Chrome; re-render if an icon changes)
 README.md / README.tr.md   user documentation (English / Turkish)
+mobile/          Android app (in development, see "Android app" below); .github/workflows/android.yml builds the APK
 ```
 
 ## Architecture
@@ -243,11 +244,36 @@ Server → client:
 - **Aim line:** a passive power-up that shows the full bounce path of your next bullet from the barrel tip (up to the bounce limit), only on your own screen. Only a time limit (`aim_line_time`, default 8 s), no use count; the line fades out as the time runs down.
 - **Languages:** English by default, Turkish via `language = tr` in `settings.txt` or `?lang=tr` in the URL. File, module and setting names are English; old `ayarlar.txt` files are migrated automatically.
 
+## Android app (`mobile/`, in development on the `mobile-port` branch)
+
+A separate, self-contained version for phones; the Python version does not change. File overview: `mobile/README.md`.
+
+- **No computer:** the host's phone runs the simulation in JavaScript (Web Worker `host.js`, so it does not slow down
+  drawing); every phone draws its own screen. `Relay.java` only passes messages; it knows nothing about the game.
+- **Relay prefixes** (`+id|`, `-id|`, `id|text`, `*|`, `~|`, `!id|`, `.`) are described at the top of `Relay.java`.
+- `Relay.java` and `Discovery.java` must not use Android classes, so `node mobile/test/test.js` can test them.
+- No third-party libraries. The page is served from the APK as `http://localhost` (Workers do not work from `file://`,
+  and `https://` could not open `ws://` connections).
+- **Done:** stage 1, connection test. **Next:** 2. engine port to JavaScript, compared with the Python engine;
+  3. menu, touch controls, camera, bots; 4. rooms with 2-8 players; 5. performance on real phones.
+
+**Owner decisions for the phone version:**
+- Android only for now.
+- One app with one menu (single player, open room, join room, settings) instead of one launcher per mode.
+- Joystick on the left (the tank turns and drives in the pushed direction), fire button on the right.
+- The camera follows the tank closely. No permanent player panel: kill messages stay at the top right, a button opens
+  the player list.
+- Bots only know about players inside a view area as big as a player's screen: they go for the nearest one there,
+  otherwise they search the maze.
+- The player (in a room: the host) picks the map size (small / medium / large), never automatically by player count.
+  Every size has a preview showing the maze and the tank to scale.
+- The host's phone must not get too much work; bot computations can be spread over the connected phones if needed.
+
 ## Known limits / ideas not done yet
 
 - Without numba, 8-bot party matches cannot keep 60 steps/s; single player with one bot is fine.
 - Server-generated texts (default player names, lobby warnings, bot level names in the roster) follow the server language even when a browser uses `?lang=`.
-- No sound and no mobile/touch controls.
+- No sound; no touch controls in the browser version.
 
 ## Keeping this file current
 
