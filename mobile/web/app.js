@@ -72,7 +72,7 @@ function mapPicker(act, value, enabled = true) {
 // ---------------------------------------------------------------- menu and settings
 const savedSingle = { bots: 1, level: 1, map: 0, target: 5, time: 90, ...prefs.get('single', {}) };
 const savedRoom = prefs.get('roomOpt', {});
-let layout = { swap: false, k: 1, tank: false, back: true, zones: true, ...prefs.get('layout', {}) };
+let layout = { swap: false, k: 1, tank: false, back: true, full: true, ...prefs.get('layout', {}) };
 const myName = () => $('name').value.trim() || T('player');
 
 function applyTexts() {
@@ -103,17 +103,17 @@ function drawSettings() {
   $('settingsBody').innerHTML = stepper(T('language'), 'lang', [['en', 'English'], ['tr', 'Türkçe']], lang) +
     stepper(T('control'), 'layoutTank', [[false, T('controls')[0]], [true, T('controls')[1]]], layout.tank) +
     (layout.tank ? '' : stepper(T('backLabel'), 'layoutBack', [[true, T('backs')[0]], [false, T('backs')[1]]], layout.back) +
-      stepper(T('speedLabel'), 'layoutZones', [[true, T('speeds')[0]], [false, T('speeds')[1]]], layout.zones)) +
+      stepper(T('speedLabel'), 'layoutFull', [[true, T('speeds')[0]], [false, T('speeds')[1]]], layout.full)) +
     stepper(T('swap'), 'layoutSwap', [[false, T('right')], [true, T('left')]], layout.swap) +
     stepper(T('size'), 'layoutK', [0.8, 1, 1.25].map((k, i) => [k, T('sizes')[i]]), layout.k);
-  const notes = [T('controlNotes')[+layout.tank]];
-  if (!layout.tank) notes.push(T('backNotes')[+!layout.back], T('speedNotes')[+!layout.zones]);
+  const notes = [T('controlNotes')[+layout.tank], T('turnNote')];
+  if (!layout.tank) notes.push(T('backNotes')[+!layout.back], T('speedNotes')[+!layout.full]);
   $('powers').innerHTML = `<h3>${T('howTo')}</h3><canvas id="demo"></canvas><ul class="note">${notes.map(n => `<li>${n}</li>`).join('')}</ul><h3>${T('powers')}</h3>` + T('pw').slice(1).map((n, i) =>
     `<div class="pw"><img src="${R.iconUrl(i + 1)}" alt=""><div>${n}<br><small>${T('pwDesc')[i + 1]}</small></div></div>`).join('');
 }
 handlers.lang = (v) => { setLang(JSON.parse(v)); applyTexts(); drawSettings(); };
 const setLay = (k) => (v) => { layout[k] = JSON.parse(v); prefs.set('layout', layout); applyLayout(); restartDemo(); drawSettings(); };
-handlers.layoutSwap = setLay('swap'); handlers.layoutK = setLay('k'); handlers.layoutTank = setLay('tank'); handlers.layoutBack = setLay('back'); handlers.layoutZones = setLay('zones');
+handlers.layoutSwap = setLay('swap'); handlers.layoutK = setLay('k'); handlers.layoutTank = setLay('tank'); handlers.layoutBack = setLay('back'); handlers.layoutFull = setLay('full');
 
 const TARGETS = [3, 5, 10, 20, 0];
 const TIME_OPTIONS = () => [60, 90, 120, 180, 0].map(n => [n, n ? T('secs', n) : T('unlimited')]);
@@ -413,8 +413,9 @@ function frame(now) {
 }
 function drawStick() {
   const s = touch.stick, Rr = stickRadius();
-  const x = s ? s.x : layout.swap ? sw - Rr - 40 : Rr + 40, y = s ? s.y : sh - Rr - 22;
-  drawStickAt(ctx, x, y, Rr, s ? s.dx : 0, s ? s.dy : 0, layout, !!s);
+  const l = $('turnL'), r = $('turnR'); // it rests between the turn buttons
+  const x = s ? s.x : (l.offsetLeft + r.offsetLeft + r.offsetWidth) / 2, y = s ? s.y : l.offsetTop + l.offsetHeight / 2;
+  drawStickAt(ctx, x, y, Rr, s ? s.dx : 0, s ? s.dy : 0, !!s);
 }
 
 // ---------------------------------------------------------------- HUD
@@ -425,7 +426,7 @@ function hud(st, dead) {
   const me = st.tanks[myId], teams = roster.opt.mode === 1, ps = roster.players;
   const col = (c, v) => `<span style="color:${esc(c)}">${v}</span>`;
   const score = teams ? col('#ff7a70', st.ts[0]) + ' : ' + col('#7db4ff', st.ts[1])
-    : ps.length === 2 ? ps.map(p => `${esc(p.n)} ${st.score[p.s]}`).join(' : ') : T('score') + ' ' + st.score[myId];
+    : ps.length === 2 ? `${esc(ps[0].n)} ${st.score[ps[0].s]} : ${st.score[ps[1].s]} ${esc(ps[1].n)}` : T('score') + ' ' + st.score[myId];
   const s = Math.ceil(st.rt);
   put('top', `<span>${score}</span>` + (st.rt >= 0 ? `<span>${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</span>` : ''));
 
@@ -453,7 +454,6 @@ function hud(st, dead) {
     if (weapon) img.src = R.iconUrl(weapon);
     $('fire').querySelector('span').textContent = weapon && me[5] > 1 ? me[5] : '';
   }
-  $('fire').classList.toggle('down', touch.fire);
   put('passive', me[3] && me[6] ? `<img src="${R.iconUrl(me[6])}" alt="">${Math.ceil(me[7])}` : '');
 }
 
@@ -514,7 +514,7 @@ function sendInput() {
   const m = current(), s = JSON.stringify(m);
   if (s !== lastSent) { lastSent = s; link.send(m); }
 }
-initInput(canvas, $('fire'), () => {}, () => { if (screen === 'game' && joined && !paused) link.send({ t: 'fire' }); });
+initInput(canvas, $('fire'), [$('turnL'), $('turnR')], () => {}, () => { if (screen === 'game' && joined && !paused) link.send({ t: 'fire' }); });
 
 applyTexts(); applyLayout(); resize();
 requestAnimationFrame(frame);

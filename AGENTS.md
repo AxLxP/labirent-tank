@@ -259,8 +259,8 @@ A separate, self-contained version for phones; the Python version does not chang
   default settings in Python, change the port too** and re-record with `python mobile/test/make_fixtures.py`.
 - **Phone-only differences in the engine:** `game.vision` (bots only see the screen area, `viewCenter`/`VIEW_W`/`VIEW_H`, and
   search with `pickWander`), `plansPerTick` (one bot plans a shot per step), analog input (`{t:'in', m, r, f}`: drive and turn
-  -1..1, or `{m, d, b, s, f}`: d = map direction the tank goes to by itself, m = speed 0..1, b = may
-  reverse, s = soft aiming; see `steer.js`), fixed map sizes (`MAPS`), and 1 point per round won when only two tanks play. The parity test turns the first two off.
+  -1..1, or `{m, d, b, f}`: d = map direction the tank goes to by itself, m = speed 0..1, b = may
+  reverse; see `steer.js`), fixed map sizes (`MAPS`), and 1 point per round won when only two tanks play. The parity test turns the first two off.
 - **Connections:** the host's own screen talks to `host.js` by `postMessage`, guests through the relay. Single player uses the
   same worker without a relay. All phones need the same `versionName`; raise it when messages or rules change.
 - **Done:** connection test, engine, single player, rooms; the owner played both modes on a Redmi Note 13 (host) and a Galaxy
@@ -271,9 +271,10 @@ A separate, self-contained version for phones; the Python version does not chang
 - One app with one menu (single player, open room, join room, settings) instead of one launcher per mode.
 - Joystick on the left, fire button on the right. The tank goes where the joystick points on the screen whichever way it
   faces: like converting the joystick vector to the tank's body axes. If that is behind the tank it reverses without turning;
-  "back" never means the bottom of the screen. Two zones: inside the ring it only turns (to aim), outside full speed.
-  Reversing and the two zones can each be changed in the settings (turn around first; proportional speed), next to an animated
-  demo and an explanation of the chosen options (`demo.js`, uses the real steering code). The owner first asked for an arrow-key-like joystick
+  "back" never means the bottom of the screen. It always drives at full speed. A turn
+  button on each side of the joystick turns the tank on the spot for aiming (starts slowly, so a tap is a small correction).
+  An earlier aiming zone inside the joystick was too small to be useful and was removed. Reversing and speed can be changed
+  in the settings (turn around first; proportional speed), next to an animated demo and an explanation of the chosen options (`demo.js`, uses the real steering code). The owner first asked for an arrow-key-like joystick
   (up/down drives, left/right turns), tried it and found it uncomfortable; it is still available in the settings.
 - Single player: 1-7 bots, number and difficulty chosen by the player.
 - Overview map in the corner with the maze, yourself and teammates, never opponents. Nearly transparent, so a tank behind it

@@ -4,6 +4,7 @@ import assert from 'assert';
 import fs from 'fs';
 import { Game } from '../web/engine/game.js';
 import { Bot } from '../web/engine/bot.js';
+import { fromStick, turnSpeed } from '../web/input.js';
 import * as F from '../web/engine/physics.js';
 import { C, SLOTS, MAPS, VIEW_W, VIEW_H, viewCenter, PW_NONE, PW_INVIS, PW_SHIELD } from '../web/engine/settings.js';
 
@@ -91,20 +92,26 @@ test('joystick by direction: the tank turns to it and drives there', () => {
 });
 test('joystick by direction: reversing depends on where the tank faces', () => {
   const U = -Math.PI / 2, D = Math.PI / 2, Rt = 0, L = Math.PI;
-  const go = (face, d, sec = 0.5, m = 1) => { const g = room(20, 13, [[10, 6], [0, 0]]), t = g.tanks[0], x = t.x, y = t.y; t.a = face; g.setInput(0, { m, d, b: true, s: true }); run(g, sec); return { g, t, way: Math.hypot(t.x - x, t.y - y), dir: Math.atan2(t.y - y, t.x - x), turned: Math.abs(F.normAngle(t.a - face)) }; };
+  const go = (face, d, sec = 0.5) => { const g = room(20, 13, [[10, 6], [0, 0]]), t = g.tanks[0], x = t.x, y = t.y; t.a = face; g.setInput(0, { m: 1, d, b: true }); run(g, sec); return { g, t, way: Math.hypot(t.x - x, t.y - y), dir: Math.atan2(t.y - y, t.x - x), turned: Math.abs(F.normAngle(t.a - face)) }; };
   for (const [face, d, speed] of [[D, D, C.tank_speed], [U, D, C.tank_back_speed], [Rt, L, C.tank_back_speed], [Rt, Rt, C.tank_speed], [L, Rt, C.tank_back_speed]]) {
     const r = go(face, d);
     near(r.way, speed / 2, 0.01, 'distance'); near(F.normAngle(r.dir - d), 0, 1e-3, 'way'); near(r.turned, 0, 1e-6, 'turned');
   }
   let r = go(Rt, D, 1); near(F.normAngle(r.t.a - D), 0, 1e-6, 'sideways: turns and drives forwards'); assert(!r.t.rev);
   r = go(U, D + 0.7, 1); near(F.normAngle(r.t.a - (D + 0.7 + Math.PI)), 0, 1e-6, 'the rear turns to the direction'); assert(r.t.rev);
-  r = go(U, D); r.g.setInput(0, { m: 1, d: 0, b: true, s: true }); run(r.g, 1); near(r.t.a, 0, 1e-6, 'to the side: forwards again');
-  r = go(U, D, 0.1, 0); near(r.turned, 0, 0, 'passing the aiming zone does not turn'); near(r.way, 0, 0, 'aiming does not drive');
-  r = go(U, D, 2.5, 0); near(F.normAngle(r.t.a - D), 0, 0.01, 'a light push turns around');
+  r = go(U, D); r.g.setInput(0, { m: 1, d: 0, b: true }); run(r.g, 1); near(r.t.a, 0, 1e-6, 'to the side: forwards again');
+});
+test('touch input: joystick positions and turn buttons', () => {
+  const lay = { tank: false, back: true, full: true };
+  assert.deepStrictEqual(fromStick(0.1, 0.1, lay), { m: 0, r: 0 });
+  assert.deepStrictEqual(fromStick(0, 0.4, lay), { m: 1, d: 1.57, b: true });
+  assert(fromStick(0.4, 0, { ...lay, full: false }).m < 0.5); assert.strictEqual(fromStick(1, 0, { ...lay, full: false }).m, 1);
+  assert.deepStrictEqual(fromStick(0.1, -1, { tank: true }), { m: 1, r: 0 });
+  assert(turnSpeed(0) < 0.35 && turnSpeed(0.1) < 0.6); assert.strictEqual(turnSpeed(1), 1);
 });
 test('camera stays near the map', () => {
   assert.deepStrictEqual(viewCenter(400, 250, 800, 520), [400, 250]);
-  assert.deepStrictEqual(viewCenter(0, 520, 800, 520), [VIEW_W / 2 - 120, 545 - VIEW_H / 2]);
+  assert.deepStrictEqual(viewCenter(0, 520, 800, 520), [VIEW_W / 2 - 160, 545 - VIEW_H / 2]);
   assert.deepStrictEqual(viewCenter(0, 0, 200, 100), [100, 50]);
 });
 test('bots do not know about players outside their view', () => {

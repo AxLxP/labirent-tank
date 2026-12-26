@@ -16,7 +16,7 @@ const TEAM_COLORS = ['#e0483e', '#3d84e0'];
 const FFA_PALETTE = ['#e6194b', '#4363d8', '#2fa84f', '#f58231', '#911eb4', '#1ba3c6', '#f032e6', '#9a6324'];
 
 export const newTank = (x = 0, y = 0, a = 0, alive = false) => ({
-  x, y, a, alive, cooldown: 0, weapon: PW_NONE, ammo: 0, wtime: 0, wstarted: false, charge: 0, passive: PW_NONE, ptime: 0, rev: false, wait: 0.12, // rev, wait: see steer.js
+  x, y, a, alive, cooldown: 0, weapon: PW_NONE, ammo: 0, wtime: 0, wstarted: false, charge: 0, passive: PW_NONE, ptime: 0, rev: false, // rev: see steer.js
 });
 const cleanName = (s) => [...String(s || '')].filter(ch => ch >= ' ' && ch !== '\x7f' && !'<>&"\'`'.includes(ch)).join('').trim().slice(0, 14).trim();
 const int = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.trunc(+v) || 0));
@@ -185,7 +185,7 @@ export class Game {
     const mul = t.passive === PW_SPEED ? C.speed_mul : 1;
     let { m, t: turn } = inp;
     if (inp.d !== null) [m, turn] = steer(t, inp, mul, dt); // phone version
-    else { t.rev = false; t.wait = 0.12; }
+    else t.rev = false;
     F.simMove(this.W, this.P, t, m, turn, mul, dt);
     this.handleFire(i, dt);
     this.pickupItems(i);
@@ -612,7 +612,7 @@ export class Game {
 
   setInput(i, m) {
     const f = (v) => F.clamp(+v || 0, -1, 1);
-    this.inputs[i] = Number.isFinite(m.d) ? input(Math.max(0, f(m.m)), 0, !!m.f, m.d, !!m.b, !!m.s) : input(f(m.m), f(m.r), !!m.f);
+    this.inputs[i] = Number.isFinite(m.d) ? input(Math.max(0, f(m.m)), 0, !!m.f, m.d, !!m.b) : input(f(m.m), f(m.r), !!m.f);
   }
   fire(i) { this.fireQ[i] = true; }
 

@@ -72,6 +72,11 @@ ul.note { margin: 0; padding-left: 18px; opacity: .8; } ul.note li { margin-bott
 .full #top { left: var(--l); transform: none; }
 #fire { right: calc(var(--r) + 14px); bottom: 22px; width: calc(96px * var(--k)); height: calc(96px * var(--k)); border-radius: 50%; padding: 0;
   background: rgba(200,60,50,.55); border: 2px solid rgba(255,255,255,.7); touch-action: none; }
+.turn { --w: calc(56px * var(--k)); --gap: calc(var(--w) + 16px + 112px * var(--k)); width: var(--w); height: calc(84px * var(--k)); bottom: calc(36px * var(--k)); padding: 0;
+  font-size: calc(30px * var(--k)); background: rgba(20,23,28,.4); border: 2px solid rgba(255,255,255,.55); border-radius: 16px; touch-action: none; }
+.turn.down { background: rgba(47,127,214,.85); }
+#turnL { left: var(--l); } #turnR { left: calc(var(--l) + var(--gap)); }
+.swap #turnL { left: auto; right: calc(var(--r) + var(--gap)); } .swap #turnR { left: auto; right: var(--r); }
 #fire.down { background: rgba(230,80,60,.9); }
 #fire img { width: 52%; display: block; margin: auto; pointer-events: none; }
 #fire span { position: absolute; right: 2px; bottom: 2px; min-width: 24px; border-radius: 12px; background: #14171c; font-size: 14px; font-weight: 700; padding: 2px 6px; }
@@ -80,7 +85,7 @@ ul.note { margin: 0; padding-left: 18px; opacity: .8; } ul.note li { margin-bott
 #passive img { width: 30px; }
 .swap #fire { right: auto; left: calc(var(--l) + 14px); }
 .swap #passive { right: auto; left: calc(var(--l) + 34px + 96px * var(--k)); }
-.dead #fire, .dead #passive, .dead #mini { display: none; }
+.dead #fire, .dead .turn, .dead #passive, .dead #mini { display: none; }
 .panel { display: none; inset: 0; margin: auto; width: min(460px, 90%); height: fit-content; max-height: 92%; overflow-y: auto; touch-action: pan-y;
   background: rgba(20,23,29,.95); border: 1px solid #44505f; border-radius: 14px; padding: 14px 18px; }
 .panel.on { display: block; }

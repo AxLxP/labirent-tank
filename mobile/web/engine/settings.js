@@ -27,8 +27,8 @@ export const C = {
 
 /** What a player (or bot) wants to do: move and turn are -1..1 (share of the full speed), f = fire held.
  *  With a direction d (map angle) instead, the tank finds its own way there (steer.js) and m (0..1) is how fast it
- *  drives; back: it may reverse to a direction behind it; soft: with m = 0 it turns slower near the direction. */
-export const input = (m = 0, t = 0, f = false, d = null, back = false, soft = false) => ({ m, t, f, d, back, soft });
+ *  drives; back: it may reverse to a direction behind it. */
+export const input = (m = 0, t = 0, f = false, d = null, back = false) => ({ m, t, f, d, back });
 
 // ---- phone version only ----
 export const MAPS = [[14, 9], [20, 13], [28, 18]]; // small, medium, large (columns, rows)
@@ -36,8 +36,8 @@ export const MAPS = [[14, 9], [20, 13], [28, 18]]; // small, medium, large (colu
 export const VIEW_W = 14 * C.cell_size, VIEW_H = 7 * C.cell_size;
 
 /** Center of the camera that follows (x, y) on a W x H map. It looks past the edge of the map just far enough that
- *  the followed tank is never under the joystick, the fire button or the overview map. */
+ *  the followed tank is never under the joystick, the buttons or the overview map. */
 export function viewCenter(x, y, W, H, vw = VIEW_W, vh = VIEW_H) {
   const axis = (v, len, view, m) => len + 2 * m <= view ? len / 2 : Math.min(len + m - view / 2, Math.max(view / 2 - m, v));
-  return [axis(x, W, vw, 120), axis(y, H, vh, 25)];
+  return [axis(x, W, vw, 160), axis(y, H, vh, 25)];
 }
