@@ -4,6 +4,7 @@ import assert from 'assert';
 import fs from 'fs';
 import { Game } from '../web/engine/game.js';
 import { Bot } from '../web/engine/bot.js';
+import { Practice } from '../web/engine/practice.js';
 import { Tutorial, LESSONS } from '../web/engine/tutorial.js';
 import { synth } from '../web/sound.js';
 import { changes } from '../web/changes.js';
@@ -245,6 +246,30 @@ test('tutorial: every lesson can be done, in this order', () => {
   g.hitTank(0, 1); assert(g.state().tut.hit); run(g, 2); assert(me().alive && g.state().tut.retry && id() === 'duel'); // hit: once more
   g.hitTank(1, 0); run(g, 3); assert(g.state().tut.end);
   assert.deepStrictEqual(done, ['move', 'back', 'turn', 'fire', 'bounce', 'laser', 'storm']);
+});
+test('mazes: every round has a new one, with real random numbers', () => {
+  const g = new Game(), seen = new Set();
+  for (let k = 0; k < 300; k++) { g.newMaze(); seen.add(g.M.east.join('') + g.M.south.join('')); }
+  assert.strictEqual(seen.size, 300);
+});
+test('test area: everything comes back, theme and storm change at once', () => {
+  const sent = [], g = new Practice({ broadcast: (m) => sent.push(m), random: lcg(8), name: 'T' });
+  g.join('A'); g.message(0, { t: 'settings', v: { theme: 1, weather: false } }); g.message(0, { t: 'start' });
+  assert(g.theme === 1 && g.phase === 'playing' && g.tanks.filter(t => t.alive).length === 5);
+  run(g, 0.1); assert.deepStrictEqual(g.items.map(i => i.kind).sort(), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  for (let i = 0; i < 5; i++) g.hitTank(i, 0);
+  assert(!g.tanks.some(t => t.alive)); run(g, 3); assert(g.phase === 'playing' && g.tanks.filter(t => t.alive).length === 5);
+  g.items = []; run(g, 5); assert.strictEqual(g.items.length, 9);
+  const M = g.M; g.message(0, { t: 'look', theme: 3, weather: true }); run(g, 2);
+  assert(g.M === M && sent.filter(m => m.t === 'maze').pop().theme === 3 && g.storm === 1);
+  g.message(0, { t: 'look', theme: 3, weather: false }); run(g, 2); assert.strictEqual(g.storm, 0);
+  g.message(0, { t: 'newmaze' }); assert(g.M !== M && g.theme === 3);
+  for (let k = 0; k < 60 * 90; k++) { // drive and fire at random for a while
+    if (k % 20 === 0) g.setInput(0, { m: 1, d: g.rng.random() * 6.28, b: true, f: k % 40 === 0 });
+    if (k % 30 === 0) g.fire(0);
+    g.step(DT);
+  }
+  assert(g.slots[0].kills > 0 && g.items.length <= 9 && g.phase === 'playing');
 });
 test('long matches: numbers stay sane and rounds end by hits', () => {
   for (const [map, n, team] of [[0, 2, false], [1, 4, false], [1, 2, false], [2, 8, false], [2, 6, true], [2, 2, false]]) {

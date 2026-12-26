@@ -26,6 +26,7 @@ Never commit it; without the secrets the build uses a temporary key. Planned wor
 | `web/ground.js`, `storm.js` | Themes, floor and walls painted once per round, craters; storms |
 | `web/slides/` | Pictures behind the menu, made from the real game by `tools/make_slides.js` (run it again when the look changes) |
 | `web/host.js` | Web Worker on the host's phone that runs the game and sends its state 60 times a second |
+| `web/engine/practice.js` | The test area of the settings: a maze without opponents |
 | `web/engine/tutorial.js` | The tutorial: short tasks in the real game |
 | `web/engine/` | The game itself: port of the Python engine (rules, physics, mazes, bots) |
 | `android/…/Relay.java` | WebSocket server on the host's phone; passes messages between `host.js` and the players |

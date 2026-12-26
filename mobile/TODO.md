@@ -21,7 +21,8 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
 - [ ] Reconnect automatically after a lost connection and get the score back
 - [x] Tutorial in nine short tasks (0.10), offered at the first start and in the menu. Important to the owner:
   every new feature that a player has to know goes into the tutorial in the same change
-- [ ] Statistics on the phone (wins, hits, best streak), with a reset button
+- [x] Test area in the settings: try controls, power-ups, themes and storms without opponents (0.11)
+- [ ] (postponed by the owner) Statistics on the phone (wins, hits, best streak), with a reset button
 
 ## 4. Later
 - [ ] New game modes, for example capture the flag or holding an area

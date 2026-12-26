@@ -277,6 +277,8 @@ A separate, self-contained version for phones; the Python version does not chang
 - **Tutorial:** `engine/tutorial.js` (`Tutorial extends Game`, tasks in `LESSONS`) runs in the worker like single player; the state
   carries `tut`, the texts are `tut` in `i18n.js` and depend on the player's joystick settings. **A new feature that players must
   know gets a lesson, or goes into one, in the same change** (owner's wish); a test plays through all of them.
+- **Test area:** `engine/practice.js` (`Practice extends Game`), opened from the settings ("Try it out") and going back to them: a small
+  maze, standing targets, one of every power-up; theme, storm and maze change while playing. Owner's wish: players test their settings there.
 - **Done:** connection test, engine, single player, rooms; the owner played both modes on a Redmi Note 13 (host) and a Galaxy
   Tab S6 Lite without any stutter, and is happy with the controls. **Next:** `mobile/TODO.md`, which records the
   owner's wishes: start an item only when the owner asks for it.

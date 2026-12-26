@@ -20,6 +20,7 @@ const DEFAULT_PORT = 8480;
 let screen = 'menu', roomTimer = 0;
 function show(s) {
   if (screen === 'join' && s !== 'join') { clearInterval(roomTimer); if (LT) LT.search(false); }
+  if (s !== screen) samples.length = 0; // other examples every time
   screen = s;
   for (const el of document.querySelectorAll('.screen')) el.classList.toggle('on', el.id === s);
   document.body.classList.toggle('playing', s === 'game');
@@ -50,8 +51,7 @@ function drawPreviews(box, theme) {
   box.querySelectorAll('canvas').forEach((cv, i) => {
     const [mc, mr] = MAPS[i], W = mc * C.cell_size, H = mr * C.cell_size, s = cell / C.cell_size, d = Math.min(3, devicePixelRatio || 1);
     if (!samples[i]) {
-      let seed = 5 + i; // always the same example
-      const M = generate(mc, mr, 0, C.braid_chance, new Rng(() => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }));
+      const M = generate(mc, mr, i, C.braid_chance, new Rng());
       samples[i] = buildWalls(M, C.cell_size, C.wall_t);
     }
     cv.style.width = W * s + 'px'; cv.style.height = H * s + 'px';
@@ -109,16 +109,30 @@ handlers.go = (v) => {
   else { show('settings'); drawSettings(); }
 };
 // The tutorial is a single player game with its own rules (engine/tutorial.js). It is offered once, at the first start.
-let tutorial = false;
+let special = ''; // 'tutorial' or 'practice' (test area) while one of them runs
 function startTutorial() {
   prefs.set('tutorialSeen', true);
   startWorker({ tutorial: { target: T('tutTarget'), bot: 'Bot' } }, 'single');
-  tutorial = true;
+  special = 'tutorial';
 }
 handlers.tutYes = startTutorial;
 handlers.tutNo = () => { prefs.set('tutorialSeen', true); show('menu'); };
 handlers.tutSkip = () => link.send({ t: 'skip' });
 handlers.tutPlay = () => { leave(); show('single'); drawSingle(); };
+// The test area (engine/practice.js), opened from the settings and going back to them.
+const savedPractice = { theme: 0, weather: false, ...prefs.get('practice', {}) };
+let settingsAt = 0; // scroll position of the settings
+handlers.practice = () => {
+  settingsAt = $('settingsBody').scrollTop;
+  startWorker({ practice: T('tutTarget'), opt: { mode: 0, time: 0, target: 0, map: 0, ...savedPractice } }, 'single');
+  special = 'practice';
+};
+const setPractice = (key, v) => { savedPractice[key] = v; prefs.set('practice', savedPractice); link.send({ t: 'look', ...savedPractice }); };
+handlers.pTheme = () => setPractice('theme', (savedPractice.theme + 1) % THEME_RANDOM);
+handlers.pStorm = () => setPractice('weather', !savedPractice.weather);
+handlers.pMaze = () => link.send({ t: 'newmaze' });
+const practiceBar = () => `<div class="bar"><button data-act="pTheme"${feel.themes ? '' : ' disabled'}>${feel.themes ? T('theme') + ': ' + T('themes')[savedPractice.theme] : T('themesOff')}</button>` +
+  `<button data-act="pStorm">${T('storm')}: ${T(savedPractice.weather ? 'on' : 'off')}</button><button data-act="pMaze">${T('newMaze')}</button><button data-act="leaveGame" class="go">${T('settings')}</button></div>`;
 const onOff = (key) => stepper(T('feel')[key], 'feel_' + key, [[false, T('off')], [true, T('on')]], feel[key]);
 function drawSettings() {
   $('settingsBody').innerHTML = stepper(T('language'), 'lang', [['en', 'English'], ['tr', 'Türkçe']], lang) +
@@ -228,11 +242,11 @@ function connect(addr) {
 /** Ends whatever is running and goes back to the menu (single player: to its setup screen). */
 function leave(why) {
   clearTimeout(connectTimer);
-  const kind = tutorial ? 'tutorial' : link && link.kind;
-  tutorial = false;
+  const kind = special || (link && link.kind);
+  special = '';
   if (link) link.close();
   link = null; joined = false; roster = null; snaps = []; paused = false;
-  if (kind === 'single' && !why) { show('single'); drawSingle(); } else show('menu');
+  if (kind === 'single' && !why) { show('single'); drawSingle(); } else if (kind === 'practice' && !why) { show('settings'); drawSettings(); $('settingsBody').scrollTop = settingsAt; } else show('menu');
   $('menuWarn').textContent = why ? T(why) : '';
 }
 
@@ -469,7 +483,7 @@ function frame(now) {
   const st = sample(performance.now());
   if (!st) return;
   if (!paused) R.updateEffects(dt, st);
-  const me = st.tanks[myId], dead = !st.tut && !(me && me[3]) && now - diedAt > 1000;
+  const me = st.tanks[myId], dead = !st.tut && !st.practice && !(me && me[3]) && now - diedAt > 1000;
   if (dead) { const ids = living(st); if (!ids.includes(watching) && ids.length) watching = ids[0]; }
   const cam = camera(st, dead && watching >= 0 ? watching : myId, dt, dead), time = now / 1000;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -506,7 +520,7 @@ function drawTutorial(t, me) {
   document.body.classList.toggle('tut', !!t);
   const hint = t && !t.ok && !t.end ? { move: 'stick', back: 'stick', turn: 'turn', bounce: 'turn', fire: 'fire', laser: me[4] ? 'fire' : '' }[t.id] || '' : '';
   document.body.dataset.hint = hint;
-  if (!t) { if (tutWas.id) put('tutBox', ''); tutWas = {}; return; }
+  if (!t) { if (special !== 'practice') put('tutBox', ''); tutWas = {}; return; }
   if (t.id === tutWas.id && t.got > tutWas.got && !t.ok) play('pick', 0.6);
   if (t.ok && !tutWas.ok) play('win', 0.6);
   tutWas = t;
@@ -538,9 +552,11 @@ function hud(st, dead) {
     const v = teams ? st.ts : ps.map(p => st.score[p.s]), best = Math.max(...v), first = v.indexOf(best);
     msg = (v.lastIndexOf(best) !== first ? T('draw') : esc(T('matchWon', teams ? T('teamNames')[first] : ps[first].n))) + `<small>${T('backLobby')}</small>`;
   } else if (!st.part[myId]) msg = `<small>${T('late')}</small>`;
-  if (st.tut) msg = '';
+  if (st.tut || st.practice) msg = '';
   put('msg', paused ? '' : msg);
   drawTutorial(st.tut, me);
+  document.body.classList.toggle('practice', !!st.practice);
+  if (st.practice) put('tutBox', practiceBar());
 
   document.body.classList.toggle('dead', dead);
   document.body.classList.toggle('full', dead && fullMap);
