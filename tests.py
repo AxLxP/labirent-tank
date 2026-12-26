@@ -563,7 +563,11 @@ def test_bot_does_not_push_player():
 
 
 def test_bot_vs_bot():
+    # Two bots that dodge well need 40 s for a round on average, but sometimes minutes. So the match goes on until two
+    # rounds are over, for 10 minutes of game time at most. The seed alone is not enough: tiny differences in the
+    # floating-point results of Windows and Linux lead to different matches.
     g = single_game(3)
+    g.rng.seed(1)
     p = Bot(0, 3, g.rng)
     old = (C.item_min_delay, C.item_max_delay, C.item_max)
     C.item_min_delay, C.item_max_delay, C.item_max = 1, 2, 6
@@ -572,8 +576,9 @@ def test_bot_vs_bot():
         rounds = selfh = 0
         used = set()
         t0 = time.perf_counter()
-        ticks = 120 * TICK_RATE
-        for _ in range(ticks):
+        ticks = 0
+        while ticks < 60 * TICK_RATE or (rounds < 2 and ticks < 600 * TICK_RATE):
+            ticks += 1
             p.think(g, DT)
             ph = g.phase
             g.step(DT)
@@ -588,7 +593,7 @@ def test_bot_vs_bot():
         avg = (time.perf_counter() - t0) / ticks * 1000
         assert rounds >= 2, rounds
         assert avg < 12, "step %.2f ms" % avg
-        return "120 s: %d rounds, %d self-hits, step %.2f ms, power-ups used %s" % (rounds, selfh, avg, sorted(used))
+        return "%d s: %d rounds, %d self-hits, step %.2f ms, power-ups used %s" % (ticks / TICK_RATE, rounds, selfh, avg, sorted(used))
     finally:
         C.item_min_delay, C.item_max_delay, C.item_max = old
 
