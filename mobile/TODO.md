@@ -25,4 +25,11 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
 - [ ] (postponed by the owner) Statistics on the phone (wins, hits, best streak), with a reset button
 
 ## 4. Later
-- [ ] New game modes, for example capture the flag or holding an area
+- [ ] Tournament mode (planned, wait for the owner's go). Decided by the owner:
+  - 1v1, or 2v2 where teams advance and are ranked instead of single players
+  - all matches of a stage run at the same time, each in its own maze; who is finished watches the others
+  - knockout; the losers of the semi-finals play for the 3rd place; final ranking 1st, 2nd, 3rd, ...
+  - bots fill up to 4, 8 or 16 tanks
+  - 2v2: the host puts the teams together, or draws them by lot
+- [ ] Capture the flag and holding an area (after the tournament)
+- [ ] (postponed by the owner) Reconnect after a lost connection, see section 3
