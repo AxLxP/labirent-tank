@@ -1,12 +1,13 @@
 // The game itself: tanks, bullets, power-ups, rounds, lobby and scoring. Runs only on the host's phone (host.js).
 // Port of labirent_tank/game.py + party.py; the parts that differ on purpose are marked "phone version".
 import {
-  C, SLOTS, MAPS, input, VIEW_W, VIEW_H, viewCenter, THEME_COUNT, THEME_RANDOM, STORM_VIEW, isWeapon, ITEM_R, GATLING_R, BOMB_R, SHARD_R, MISSILE_R, MINE_R,
+  C, SLOTS, MAPS, FLAG, hasTeams, input, VIEW_W, VIEW_H, viewCenter, THEME_COUNT, THEME_RANDOM, STORM_VIEW, isWeapon, ITEM_R, GATLING_R, BOMB_R, SHARD_R, MISSILE_R, MINE_R,
   PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM, PW_COUNT,
   K_NORMAL, K_GATLING, K_SHARD, K_BOMB, K_MISSILE,
 } from './settings.js';
 import * as F from './physics.js';
-import { generate, buildWalls, Rng, ALGO_COUNT } from './maze.js';
+import { generate, generateMirrored, buildWalls, Rng, ALGO_COUNT } from './maze.js';
+import { Flags, MINE_LIFE, BACK_TIME } from './flags.js';
 import { steer } from './steer.js';
 import { Bot, BOT_LEVELS } from './bot.js';
 
@@ -39,7 +40,8 @@ export class Game {
     this.score = this.slots.map(() => 0);
     this.bots = this.slots.map(() => null);
     this.host = -1; this.joinSeq = 0;
-    this.opt = { mode: 0, pick: 0, ff: false, time: 90, target: 10, map: 1, theme: 0, weather: false };
+    this.opt = { mode: 0, pick: 0, ff: false, time: 90, target: 10, map: 1, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true };
+    this.flags = null;       // phone version: capture the flag (flags.js)
     this.teamScore = [0, 0]; this.inMatch = false; this.matchOver = false; this.duel = false;
     this.roundTime = 0; this.roundWinner = -1; this.winnerTeam = -1; this.draw = false;
     this.eventId = 0; this.bulletId = 0; this.mazeId = 0; this.events = [];
@@ -48,7 +50,7 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- relations
-  sameTeam(a, b) { return this.opt.mode === 1 && this.slots[a].team === this.slots[b].team; }
+  sameTeam(a, b) { return hasTeams(this.opt.mode) && this.slots[a].team === this.slots[b].team; }
   isEnemy(a, b) { return a !== b && !this.sameTeam(a, b); }
   canDamage(owner, i) { return owner === i || !this.sameTeam(owner, i) || this.opt.ff; }
   nearestEnemy(i, x, y) {
@@ -64,7 +66,13 @@ export class Game {
   // ---------------------------------------------------------------- maze
   newMaze() {
     this.theme = this.opt.theme === THEME_RANDOM ? this.rng.range(THEME_COUNT) : this.opt.theme;
-    const [c, r] = MAPS[this.opt.map]; this.generateMaze(c, r, this.rng.range(ALGO_COUNT));
+    const [c, r] = MAPS[this.opt.map];
+    this.flags = null;
+    if (this.opt.mode === FLAG) {
+      const { M, bases } = generateMirrored(c, r, this.rng.range(ALGO_COUNT), 0.7, this.rng);
+      this.setMaze(M);
+      this.flags = new Flags(this, bases, { goal: this.opt.flagGoal, time: this.opt.flagTime, needHome: this.opt.flagHome });
+    } else this.generateMaze(c, r, this.rng.range(ALGO_COUNT));
   }
   generateMaze(cols, rows, algo) { this.setMaze(generate(cols, rows, algo, C.braid_chance, this.rng)); }
   setMaze(M, walls = buildWalls(M, C.cell_size, C.wall_t)) {
@@ -74,7 +82,7 @@ export class Game {
     this.mazeId++; this.navCache = new Map();
   }
   mazeMsg() {
-    return { t: 'maze', id: this.mazeId, cols: this.M.cols, rows: this.M.rows, walls: this.walls, theme: this.theme };
+    return { t: 'maze', id: this.mazeId, cols: this.M.cols, rows: this.M.rows, walls: this.walls, theme: this.theme, bases: this.flags ? this.flags.bases : undefined };
   }
   open(c, r, dc, dr) { return F.openDir(this.M, c, r, dc, dr); }
   cellOf(x, y) {
@@ -96,6 +104,7 @@ export class Game {
     const idx = [];
     for (let i = 0; i < SLOTS; i++) { this.tanks[i] = newTank(); if (this.part[i]) idx.push(i); }
     if (!idx.length) return;
+    if (this.flags) { for (const i of idx) this.flags.spawn(i); return; }
     const { cols, rows } = this.M, min = new Int32Array(cols * rows).fill(1 << 30), spots = [];
     let c = this.rng.range(cols), pick = [c, this.rng.range(rows)];
     while (spots.length < idx.length) {
@@ -111,10 +120,13 @@ export class Game {
     }
     this.rng.shuffle(spots);
     idx.forEach((i, k) => {
-      const s = spots[k % spots.length], [x, y] = this.cellCenter(s);
-      const dirs = DIRS.filter(([dc, dr]) => this.open(s[0], s[1], dc, dr)).map(([dc, dr]) => Math.atan2(dr, dc));
-      this.tanks[i] = newTank(x, y, dirs.length ? dirs[this.rng.range(dirs.length)] : 0, true);
+      this.placeTank(i, spots[k % spots.length]);
     });
+  }
+  /** A new tank i in the middle of a cell, facing one of the open sides. */
+  placeTank(i, s) {
+    const [x, y] = this.cellCenter(s), dirs = DIRS.filter(([dc, dr]) => this.open(s[0], s[1], dc, dr)).map(([dc, dr]) => Math.atan2(dr, dc));
+    this.tanks[i] = newTank(x, y, dirs.length ? dirs[this.rng.range(dirs.length)] : 0, true);
   }
 
   // ---------------------------------------------------------------- main loop step
@@ -141,6 +153,7 @@ export class Game {
     for (const b of this.beams) b.t -= dt;
     this.beams = this.beams.filter(b => b.t > 0);
     this.updateItems(dt);
+    if (this.flags && this.phase === 'playing') this.flags.step(dt);
     if (this.phase === 'roundover') {
       this.timer -= dt;
       if (this.timer <= 0) this.newRound();
@@ -182,6 +195,7 @@ export class Game {
   hitTank(i, owner) {
     const t = this.tanks[i];
     if (this.phase !== 'playing' || !t.alive || !this.canDamage(owner, i)) return false;
+    if (this.flags && this.flags.safe[i] > 0) return true;
     if (t.passive === PW_SHIELD) {
       t.passive = PW_NONE; t.ptime = 0;
       this.addEvent('shield', t.x, t.y, i, 0);
@@ -253,6 +267,7 @@ export class Game {
 
   handleFire(i, dt) {
     const t = this.tanks[i], pressed = this.fireQ[i];
+    if (pressed && this.flags) this.flags.safe[i] = 0;
     switch (t.weapon) {
       case PW_NONE:
         if (pressed && t.cooldown <= 0 && this.countNormal(i) < C.max_bullets && this.barrelClear(t, C.bullet_r)) {
@@ -481,6 +496,7 @@ export class Game {
     const rr = (C.tank_r + MINE_R) ** 2;
     this.mines = this.mines.filter(m => {
       m.age += dt;
+      if (this.flags && m.age > MINE_LIFE) return false;
       if (m.age < C.mine_arm || this.phase !== 'playing') return true;
       const i = this.tanks.findIndex((t, k) => t.alive && this.canDamage(m.owner, k) && (t.x - m.x) ** 2 + (t.y - m.y) ** 2 < rr);
       if (i < 0) return true;
@@ -507,7 +523,7 @@ export class Game {
     for (let k = 0; k < 60; k++) {
       const x = (this.rng.range(this.M.cols) + 0.5) * cs, y = (this.rng.range(this.M.rows) + 0.5) * cs;
       const far = (o, d) => hyp(x - o.x, y - o.y) >= d;
-      if (this.tanks.every(t => !t.alive || far(t, 2 * cs)) && this.items.every(it => far(it, cs)) && this.mines.every(m => far(m, cs))) {
+      if (this.tanks.every(t => !t.alive || far(t, 2 * cs)) && this.items.every(it => far(it, cs)) && (!this.flags || this.flags.bases.every(([bx, by]) => far({ x: bx, y: by }, cs))) && this.mines.every(m => far(m, cs))) {
         this.items.push({ x, y, kind, life: C.item_life });
         return;
       }
@@ -519,6 +535,7 @@ export class Game {
     this.items = this.items.filter(it => {
       const dx = t.x - it.x, dy = t.y - it.y;
       if (dx * dx + dy * dy >= rr || (isWeapon(it.kind) ? t.weapon : t.passive) !== PW_NONE) return true;
+      if (it.kind === PW_INVIS && this.flags && this.flags.carries(i)) return true;
       this.applyPower(t, it.kind);
       this.addEvent('pick', t.x, t.y, i, it.kind);
       return false;
@@ -546,12 +563,13 @@ export class Game {
     if (!this.duel) this.score[owner] += own ? -1 : 1;
     const t = this.tanks[i];
     this.addEvent('kill', t.x, t.y, owner, i);
+    if (this.flags) { this.flags.back[i] = BACK_TIME; this.flags.drop(i); }
     this.checkRoundEnd();
     this.sendRoster();
   }
 
   checkRoundEnd() {
-    if (this.phase !== 'playing') return;
+    if (this.phase !== 'playing' || this.flags) return;
     const alive = [];
     for (let i = 0; i < SLOTS; i++) if (this.part[i] && this.tanks[i].alive) alive.push(i);
     if (this.opt.mode === 1) {
@@ -570,6 +588,12 @@ export class Game {
     this.sendRoster();
   }
 
+  endMatch() {
+    this.phase = 'matchover'; this.timer = C.match_over_time;
+    this.clearRoundObjects();
+    this.sendRoster();
+  }
+
   /** Match timers. True: the normal step is skipped. */
   matchStep(dt) {
     if (this.phase === 'lobby') { this.fireQ.fill(false); return true; }
@@ -580,11 +604,9 @@ export class Game {
     }
     if (this.phase === 'playing') {
       this.roundTime += dt;
-      if (this.opt.time > 0 && this.roundTime >= this.opt.time) this.endRound(-1, -1, true);
+      if (!this.flags && this.opt.time > 0 && this.roundTime >= this.opt.time) this.endRound(-1, -1, true);
     } else if (this.phase === 'roundover' && this.matchOver && this.timer - dt <= 0) {
-      this.phase = 'matchover'; this.timer = C.match_over_time;
-      this.clearRoundObjects();
-      this.sendRoster();
+      this.endMatch();
       return true;
     }
     return false;
@@ -599,7 +621,7 @@ export class Game {
   }
   assignColors() {
     let k = 0;
-    for (const s of this.slots) if (s) s.color = this.opt.mode === 1 ? TEAM_COLORS[s.team] : FFA_PALETTE[k++];
+    for (const s of this.slots) if (s) s.color = hasTeams(this.opt.mode) ? TEAM_COLORS[s.team] : FFA_PALETTE[k++];
   }
   addSlot(name, bot = -1) {
     const i = this.slots.indexOf(null);
@@ -619,13 +641,14 @@ export class Game {
   }
   leave(i) {
     if (!this.slots[i]) return;
+    if (this.flags) this.flags.drop(i);
     this.part[i] = false; this.tanks[i].alive = false;
     this.bullets = this.bullets.filter(b => b.owner !== i); // nothing may point to the empty slot
     this.pending = this.pending.filter(b => b.owner !== i);
     this.mines = this.mines.filter(m => m.owner !== i);
     this.beams = this.beams.filter(b => b.owner !== i);
     this.slots[i] = null; this.bots[i] = null; this.inputs[i] = input(); this.score[i] = 0;
-    if (this.inMatch && this.count() < 2) this.toLobby();
+    if (this.inMatch && (this.count() < 2 || (this.flags && this.emptyTeam()))) this.toLobby();
     else this.checkRoundEnd();
     this.assignColors();
     this.sendRoster();
@@ -647,8 +670,8 @@ export class Game {
     else if (!lobby) return;
     else if (m.t === 'settings') {
       const o = { ...this.opt, ...m.v }, map = this.opt.map;
-      this.opt = { ...this.opt, mode: int(o.mode, 0, 3), pick: int(o.pick, 0, 1), ff: !!o.ff, time: int(o.time, 0, 600), target: int(o.target, 0, 100), map: int(o.map, 0, MAPS.length - 1),
-        theme: int(o.theme, 0, THEME_RANDOM), weather: !!o.weather };
+      this.opt = { ...this.opt, mode: int(o.mode, 0, FLAG), pick: int(o.pick, 0, 1), ff: !!o.ff, time: int(o.time, 0, 600), target: int(o.target, 0, 100), map: int(o.map, 0, MAPS.length - 1),
+        theme: int(o.theme, 0, THEME_RANDOM), weather: !!o.weather, flagGoal: int(o.flagGoal, 1, 20), flagTime: int(o.flagTime, 60, 1800), flagHome: !!o.flagHome };
       if (this.opt.map !== map) { this.newMaze(); this.broadcast(this.mazeMsg()); }
     } else if (m.t === 'addbot') this.addSlot('', int(m.v, 0, BOT_LEVELS.length - 1));
     else if (m.t === 'rmbot') { if (s && s.bot >= 0) this.leave(m.s); return; }
@@ -661,26 +684,26 @@ export class Game {
   }
 
   /** Why the match cannot start ('' = it can). */
+  emptyTeam() { return new Set(this.slots.filter(Boolean).map(s => s.team)).size < 2; }
   cannotStart() {
     if (this.count() < 2) return 'need2';
-    const teams = new Set(this.slots.filter(Boolean).map(s => s.team));
-    return this.opt.mode === 1 && this.opt.pick === 0 && teams.size < 2 ? 'needTeams' : '';
+    return hasTeams(this.opt.mode) && this.opt.pick === 0 && this.emptyTeam() ? 'needTeams' : '';
   }
   startMatch() {
     if (this.cannotStart()) return;
-    if (this.opt.mode === 1 && this.opt.pick === 1) { // auto: shuffle and split evenly
+    if (hasTeams(this.opt.mode) && this.opt.pick === 1) { // auto: shuffle and split evenly
       const all = this.slots.filter(Boolean);
       this.rng.shuffle(all);
       all.forEach((s, k) => { s.team = k % 2; });
     }
-    for (const s of this.slots) if (s) s.kills = s.deaths = 0;
+    for (const s of this.slots) if (s) s.kills = s.deaths = s.caps = s.returns = 0;
     this.score.fill(0); this.teamScore = [0, 0];
     this.inMatch = true; this.matchOver = false;
     this.assignColors();
     this.newRound();
   }
   toLobby() {
-    this.inMatch = this.matchOver = false;
+    this.inMatch = this.matchOver = false; this.flags = null;
     this.part.fill(false);
     for (const t of this.tanks) t.alive = false;
     this.clearRoundObjects();
@@ -691,12 +714,12 @@ export class Game {
   sendRoster() { this.broadcast(this.roster()); }
   roster() {
     const players = [];
-    this.slots.forEach((s, i) => { if (s) players.push({ s: i, n: s.name, c: s.color, tm: s.team, bot: s.bot, k: s.kills, d: s.deaths, o: s.order }); });
+    this.slots.forEach((s, i) => { if (s) players.push({ s: i, n: s.name, c: s.color, tm: s.team, bot: s.bot, k: s.kills, d: s.deaths, fc: s.caps || 0, fr: s.returns || 0, o: s.order }); });
     players.sort((a, b) => a.o - b.o);
     return { t: 'roster', host: this.host, opt: this.opt, inMatch: this.inMatch, cannotStart: this.cannotStart(), teamScore: this.teamScore.slice(), players };
   }
   state() {
-    const limit = this.opt.time > 0 && (this.phase === 'playing' || this.phase === 'starting');
+    const fl = this.flags, limit = fl ? fl.clock < Infinity : this.opt.time > 0 && (this.phase === 'playing' || this.phase === 'starting');
     return {
       t: 'state', phase: this.phase, maze: this.mazeId, score: this.score.slice(), part: this.part.map(p => p ? 1 : 0),
       tanks: this.tanks.map(t => [r1(t.x), r1(t.y), Math.round(t.a * 1000) / 1000, t.alive ? 1 : 0, t.weapon, t.ammo, t.passive, r1(t.ptime), r2(t.charge)]),
@@ -705,7 +728,7 @@ export class Game {
       items: this.items.map(it => [r1(it.x), r1(it.y), it.kind, it.life < 3 ? 1 : 0]),
       beams: this.beams.map(b => [b.owner, r2(b.t / C.laser_show), b.pts.map(r1)]),
       aims: this.tanks.map((t, i) => t.alive && t.charge > 0 ? [i, this.laserPath(i).pts.map(r1)] : null).filter(Boolean),
-      rt: limit ? Math.max(0, r1(this.opt.time - this.roundTime)) : -1,
+      rt: limit ? Math.max(0, r1(fl ? fl.clock : this.opt.time - this.roundTime)) : -1, flag: fl ? fl.state() : undefined,
       rw: this.roundWinner, wt: this.winnerTeam, draw: this.draw, mo: this.matchOver, ts: this.teamScore.slice(), storm: r2(this.storm),
       fx: this.events.map(e => [e.id, e.kind, r1(e.x), r1(e.y), e.a, e.b]),
     };

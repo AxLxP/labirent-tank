@@ -286,6 +286,13 @@ A separate, self-contained version for phones; the Python version does not chang
   state has `cup` (`m` match, `g` golden hit, `w` winner side, `run`, `f` fast forward possible). `mazeId` is different in every match.
   Client -> game: `watch` (next match), and from the host `next` (start now), `fast`, `cupteam {s, v}`, `cuplots`.
   The tree and the podium are built in `bracket.js`.
+- **Capture the flag:** `opt.mode` 4 (`FLAG`; `hasTeams(mode)` is true for 1 and 4), options `flagGoal`, `flagTime`, `flagHome`.
+  `engine/flags.js`: `game.flags` (null in every other mode) holds the two flags, coming back, protection and clock; `Game` calls it at
+  a few places. `generateMirrored` in `maze.js` makes a mirrored maze with two open bases and limits the way between them. No rounds:
+  who joins plays at once, mines disappear after 60 s. The `maze` message has `bases`, the state has `flag` (`f` per team
+  `[x, y, 0 home / 1 taken / 2 down, carrier, seconds]`, `g` golden flag, `need`, `back`, `safe`), players in the roster have `fc`/`fr`
+  (brought/saved flags), fx kinds `take drop home cap` (`a` who, -1 nobody; `b` team of the flag). `Flags.job` tells every bot what to
+  do; everybody knows where the flags are, so bots may too. Attackers and carriers fire while driving instead of stopping.
 - **Done:** connection test, engine, single player, rooms; the owner played both modes on a Redmi Note 13 (host) and a Galaxy
   Tab S6 Lite without any stutter, and is happy with the controls. **Next:** `mobile/TODO.md`, which records the
   owner's wishes: start an item only when the owner asks for it.
@@ -325,6 +332,12 @@ A separate, self-contained version for phones; the Python version does not chang
   or 16 tanks. 2v2: the host puts the teams together or leaves them to the lot. Proposed by the assistant and accepted: 1/2/3/5 rounds
   to win, a match clock (then the leader goes through, after a tie a golden hit, then a lot), people are drawn apart from each other,
   a bot takes over for somebody who leaves, fast forward when only bots are playing.
+- Capture the flag: who is hit comes back at the own base after 3 s (protected for 2 s, firing or taking a flag ends it); a flag whose
+  carrier is hit stays on the ground, a touch of its own team or 15 s send it home; whether the own flag must be at home to score is
+  chosen by whoever sets up the match. The carrier drives and fires normally, but everybody sees him on the overview map (the
+  exception from "never opponents") and by a small arrow at the edge of the view, only while he is outside of it; its size is in the
+  settings. Invisibility does not work while carrying. When a flag is taken, dropped, back or scored: a short small text below the
+  score for 2.6 s, and as long as the flag is away its small icon in the score line blinks. No large or permanent texts.
 - Behind the menu: pictures of the game that fade into each other, not a live game.
 - Sounds are deep and full, not shrill. Phone speakers hardly play anything below 250 Hz, so the weight must come from 200-600 Hz.
 - The host's phone must not get too much work; bot computations can be spread over the connected phones if needed.

@@ -2,6 +2,8 @@
 const DEG = Math.PI / 180;
 export const TICK_RATE = 60;
 export const SLOTS = 16; // most players in a match, bots included
+export const FLAG = 4; // opt.mode: 0 free-for-all, 1 teams, 2 and 3 tournament (cup.js), 4 capture the flag (flags.js)
+export const hasTeams = (mode) => mode === 1 || mode === FLAG;
 export const MANY = 8; // with more than this the page warns, but it never forbids
 
 export const PW_NONE = 0, PW_LASER = 1, PW_GATLING = 2, PW_FRAG = 3, PW_HOMING = 4, PW_MINE = 5,

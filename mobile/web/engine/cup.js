@@ -6,6 +6,7 @@ import { Game } from './game.js';
 import { Bot, BOT_LEVELS } from './bot.js';
 
 export const CUP1 = 2, CUP2 = 3; // opt.mode: one against one, teams of two
+export const isCup = (mode) => mode === CUP1 || mode === CUP2;
 export const cupSize = (n) => n <= 4 ? 4 : n <= 8 ? 8 : 16;
 export const matchTime = (wins) => 60 + 60 * wins; // seconds of play; then whoever leads goes through
 const GOLDEN = 45;       // a tie after that: the next hit wins; still nothing after GOLDEN seconds: a lot decides
@@ -63,7 +64,7 @@ export class Cup extends Game {
   humans() { return this.slots.map((s, i) => s && s.bot < 0 ? i : -1).filter(i => i >= 0); }
 
   // ---------------------------------------------------------------- lobby
-  cannotStart() { return this.opt.mode >= CUP1 ? '' : super.cannotStart(); } // bots fill up
+  cannotStart() { return isCup(this.opt.mode) ? '' : super.cannotStart(); } // bots fill up
   roster() { const r = super.roster(); for (const p of r.players) p.ct = this.slots[p.s].ct || 0; return r; }
   message(i, m) {
     const c = this.cup, host = i === this.host;
@@ -85,7 +86,7 @@ export class Cup extends Game {
       }
     }
   }
-  startMatch() { if (this.opt.mode >= CUP1) this.startCup(); else super.startMatch(); }
+  startMatch() { if (isCup(this.opt.mode)) this.startCup(); else super.startMatch(); }
   toLobby() {
     if (this.cup) {
       this.cup = null; this.inMatch = false; this.phase = 'lobby';

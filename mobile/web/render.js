@@ -6,6 +6,8 @@ import { THEMES, Ground, craterSprite, softSprite, VARIANTS, CRATER_R } from './
 import { drawStorm } from './storm.js';
 import { T } from './i18n.js';
 
+export const FLAG_COLOR = ['#e0483e', '#3d84e0']; // by team, like the tanks
+
 export const PW_COLOR = ['', '#8e44ad', '#e67e22', '#c0392b', '#d35400', '#5d6d7e', '#2e86de', '#27ae60', '#7f8fa6', '#16a085'];
 let ctx = null; // canvas being drawn on
 let maze = null, world = null, W = 0, H = 0;
@@ -26,6 +28,7 @@ export function setMaze(m) {
 }
 export function setCloseScale(s) { closeScale = s; }
 export const theme = () => (maze ? maze.theme : 0);
+export const bases = () => (maze && maze.bases) || [];
 export const mapSize = () => [W, H];
 /** players: slot -> { n, c, tm } */
 export function setPlayers(players, me, teams) { roster = players; myId = me; teamMode = teams; }
@@ -399,6 +402,50 @@ function drawMark([x, y], time) {
   ctx.globalAlpha = 0.22; ctx.fill(); ctx.globalAlpha = 1;
 }
 
+// ---------------- Capture the flag ----------------
+function drawBase([x, y], team) {
+  ctx.fillStyle = ctx.strokeStyle = FLAG_COLOR[team];
+  ctx.globalAlpha = 0.16; ctx.beginPath(); ctx.arc(x, y, 19, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 0.75; ctx.lineWidth = 2; ctx.setLineDash([7, 5]); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+}
+/** A flag on its pole; (x, y) is the foot of the pole. k: size; lying: tilted, on the ground. */
+export function drawFlag(c, x, y, team, k, time, lying = false) {
+  const w = (u) => (time ? Math.sin(time * 6 - u * 0.35) * 1.3 * u / 13 : 0);
+  c.save(); c.translate(x, y); c.scale(k, k);
+  if (lying) c.rotate(0.6);
+  c.lineCap = 'round'; c.strokeStyle = '#1d2128'; c.lineWidth = 3.2; c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -22); c.stroke();
+  c.strokeStyle = '#f2ead8'; c.lineWidth = 1.7; c.stroke();
+  c.beginPath(); c.moveTo(0.5, -22);
+  for (let u = 3; u <= 15; u += 3) c.lineTo(u, -21.5 + w(u));
+  for (let u = 15; u >= 0; u -= 3) c.lineTo(Math.max(u, 0.5), -12 + w(u));
+  c.closePath(); c.fillStyle = FLAG_COLOR[team]; c.fill(); c.strokeStyle = 'rgba(20,22,28,.75)'; c.lineWidth = 1; c.stroke();
+  c.restore();
+}
+/** carried: only the flags on tanks (drawn above the walls), otherwise only the others. */
+function drawFlags(st, time, carried) {
+  st.flag.f.forEach(([x, y, on, by], team) => {
+    if ((on === 1) !== carried) return;
+    const t = on === 1 ? st.tanks[by] : null; // the tank's place between two states
+    if (on === 2) { ctx.strokeStyle = FLAG_COLOR[team]; ctx.lineWidth = 1.6; ctx.globalAlpha = 0.5 + 0.4 * Math.sin(time * 5); ctx.beginPath(); ctx.arc(x, y, 13, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1; }
+    drawFlag(ctx, t ? t[0] + (by === myId ? 0 : 17) : x, t ? t[1] - (by === myId ? 0 : 6) : y + 7, team, 1.1, time, on === 2);
+  });
+}
+/** Just back at the base: protected for a moment. */
+function drawSafe(st, time) {
+  for (const i of st.flag.safe) {
+    const t = st.tanks[i]; if (!t[3]) continue;
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.globalAlpha = 0.55 + 0.35 * Math.sin(time * 12); ctx.setLineDash([5, 4]); ctx.lineDashOffset = time * 20;
+    ctx.beginPath(); ctx.arc(t[0], t[1], C.tank_r * 1.6, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0; ctx.globalAlpha = 1;
+  }
+}
+/** Small arrow on the screen; r: size in pixels. */
+export function drawArrow(c, x, y, angle, r, team, alpha) {
+  c.save(); c.translate(x, y); c.rotate(angle); c.globalAlpha = alpha;
+  c.beginPath(); c.moveTo(r, 0); c.lineTo(-r * 0.75, -r * 0.72); c.lineTo(-r * 0.35, 0); c.lineTo(-r * 0.75, r * 0.72); c.closePath();
+  c.lineJoin = 'round'; c.fillStyle = FLAG_COLOR[team]; c.strokeStyle = '#fff'; c.lineWidth = Math.max(1.2, r * 0.13); c.fill(); c.stroke();
+  c.restore();
+}
+
 // ---------------- The scene ----------------
 /** Draws the map into the rectangle r { x, y, w, h } (CSS pixels) with (cx, cy) in the middle at scale s.
  *  st: interpolated state (or null). sight: [x, y] of the tank whose sight a storm shortens, or null. */
@@ -416,6 +463,7 @@ export function drawScene(c, r, cx, cy, s, st, time, sight = null) {
   if (craters.length) drawCraters(x0, y0, x1, y1);
 
   if (st) {
+    if (maze.bases) maze.bases.forEach(drawBase);
     if (st.tut && st.tut.mark && !st.tut.ok) drawMark(st.tut.mark, time);
     for (const [x, y, owner, armed, hidden] of st.mines) {
       if (hidden && !friend(owner)) continue;
@@ -436,7 +484,9 @@ export function drawScene(c, r, cx, cy, s, st, time, sight = null) {
       ctx.fillStyle = 'rgba(0,0,0,0.15)'; ctx.beginPath(); ctx.arc(x + 1.5, y + 1.5, 9 * pulse, 0, Math.PI * 2); ctx.fill();
       drawIcon(ctx, kind, x, y, 9 * pulse);
     }
+    if (st.flag) drawFlags(st, time, false);
     st.tanks.forEach((t, i) => { if (t[3]) drawTank(t, i, time, st.phase === 'starting'); });
+    if (st.flag) drawSafe(st, time);
   }
 
   // the walls again, above barrels and marks: copied from the same picture
@@ -462,6 +512,7 @@ export function drawScene(c, r, cx, cy, s, st, time, sight = null) {
     }
     ctx.restore();
     drawLabels(st, s);
+    if (st.flag) drawFlags(st, time, true); // on top, beside the name
   }
   for (const p of particles) {
     ctx.globalAlpha = p.life / p.max; ctx.fillStyle = p.c;
@@ -477,7 +528,8 @@ export function drawScene(c, r, cx, cy, s, st, time, sight = null) {
   ctx.restore();
 }
 
-/** Simple overview for the corner (alpha: how opaque): walls, your team and the frame of what you see; never opponents. */
+/** Simple overview for the corner (alpha: how opaque): walls, your team and the frame of what you see; never opponents, except
+ *  who carries a flag. */
 let miniWalls = null, miniKey = '';
 export function drawMiniMap(c, r, st, view, dpr, alpha) {
   if (!maze) return;
@@ -503,6 +555,10 @@ export function drawMiniMap(c, r, st, view, dpr, alpha) {
     if (!t[3] || !friend(i)) return;
     c.fillStyle = colorOf(i); c.strokeStyle = '#fff'; c.lineWidth = i === myId ? 1.4 : 0.6;
     c.beginPath(); c.arc(t[0] * s, t[1] * s, i === myId ? 3.6 : 2.8, 0, Math.PI * 2); c.fill(); c.stroke();
+  });
+  if (st && st.flag) st.flag.f.forEach(([fx, fy, on, by], team) => {
+    if (on === 1 && !friend(by)) { c.fillStyle = colorOf(by); c.strokeStyle = '#fff'; c.lineWidth = 0.6; c.beginPath(); c.arc(fx * s, fy * s, 2.8, 0, Math.PI * 2); c.fill(); c.stroke(); }
+    c.globalAlpha = Math.max(alpha, 0.85); drawFlag(c, fx * s, fy * s + 2, team, 0.6, 0);
   });
   c.restore();
 }

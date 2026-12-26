@@ -1,6 +1,6 @@
 // Port of labirent_tank/maze.py: 5 maze algorithms + braiding (opening dead ends into loops).
 // The maze is { cols, rows, east, south }: flat arrays, 1 = wall between a cell and its right / lower neighbor.
-import { DIRS } from './physics.js';
+import { DIRS, clamp, bfs } from './physics.js';
 
 export const ALGO_COUNT = 5;
 
@@ -152,4 +152,48 @@ export function buildWalls(M, cell, t) {
     }
   }
   return walls;
+}
+
+/** Capture the flag: the right half mirrors the left one, so both teams have the same way. Around each base is an open
+ *  yard of 3 x 3 cells with several exits. Returns the maze and the two base cells. */
+export function generateMirrored(cols, rows, algo, braidChance, rng) {
+  const half = cols / 2, g = new Grid(half, rows, true, rng), L = generate(half, rows, algo, braidChance, rng);
+  g.east = L.east; g.south = L.south;
+  const br = clamp(Math.floor(rows / 2) + rng.range(5) - 2, 1, rows - 2), at = (c, r) => r * half + c, border = [];
+  for (let r = br - 1; r <= br + 1; r++) {
+    g.carve(at(0, r), at(1, r)); g.carve(at(1, r), at(2, r));
+    border.push([at(2, r), at(3, r)]);
+  }
+  for (let c = 0; c < 3; c++) {
+    g.carve(at(c, br - 1), at(c, br)); g.carve(at(c, br), at(c, br + 1));
+    if (br > 1) border.push([at(c, br - 1), at(c, br - 2)]);
+    if (br < rows - 2) border.push([at(c, br + 1), at(c, br + 2)]);
+  }
+  rng.shuffle(border);
+  for (const [a, b] of border) if (border.filter(([p, q]) => !g.wall(p, q)).length < 4) g.carve(a, b);
+  const M = { cols, rows, east: new Uint8Array(cols * rows), south: new Uint8Array(cols * rows) };
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < half; c++) {
+      const s = g.south[at(c, r)], e = c < half - 1 ? g.east[at(c, r)] : 1;
+      M.south[r * cols + c] = M.south[r * cols + cols - 1 - c] = s;
+      M.east[r * cols + c] = M.east[r * cols + cols - 2 - c] = e;
+    }
+  }
+  const middle = Array.from({ length: rows }, (_, r) => r);
+  rng.shuffle(middle);
+  for (const r of middle.slice(0, Math.max(3, Math.round(rows / 3)))) M.east[r * cols + half - 1] = 0;
+  // the way from base to base must not be too long: opens the walls where a shortcut makes it just short enough
+  const longest = Math.round(cols * 1.4);
+  for (let n = 0; ; n++) {
+    const a = bfs(M, 1, br), b = bfs(M, cols - 2, br), found = [];
+    if (a[br * cols + cols - 2] <= longest) break;
+    if (n === 8) return generateMirrored(cols, rows, algo, braidChance, rng); // rare: hardly gets any shorter
+    for (let k = 0; k < cols * rows; k++) {
+      for (const [side, o] of [[M.east, k + 1], [M.south, k + cols]]) if (side[k]) found.push([Math.min(a[k] + b[o], a[o] + b[k]) + 1, side, k]);
+    }
+    found.sort((p, q) => p[0] - q[0]);
+    const good = found.filter(([v]) => v > longest - 5 && v <= longest), [, side, k] = good.length ? good[rng.range(good.length)] : found[0], c = k % cols;
+    side[k] = side[k - c + (side === M.east ? cols - 2 - c : cols - 1 - c)] = 0;
+  }
+  return { M, bases: [[1, br], [cols - 2, br]] };
 }

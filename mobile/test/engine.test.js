@@ -11,6 +11,7 @@ import { synth } from '../web/sound.js';
 import { Ground } from '../web/ground.js';
 import { changes } from '../web/changes.js';
 import { fromStick, turnSpeed } from '../web/input.js';
+import { generateMirrored, Rng } from '../web/engine/maze.js';
 import * as F from '../web/engine/physics.js';
 import { C, SLOTS, MAPS, VIEW_W, VIEW_H, viewCenter, PW_NONE, PW_INVIS, PW_SHIELD } from '../web/engine/settings.js';
 
@@ -179,7 +180,7 @@ test('lobby: rights, settings, bots, teams, start and leaving', () => {
   const a = g.join('  A<b>li  '), b = g.join('Veli');
   assert.strictEqual(g.slots[a].name, 'Abli'); assert.strictEqual(g.host, a);
   g.message(b, { t: 'settings', v: { map: 2 } }); assert.strictEqual(g.opt.map, 1);
-  g.message(a, { t: 'settings', v: { map: 2, time: 'x', target: 3 } }); assert.deepStrictEqual(g.opt, { mode: 0, pick: 0, ff: false, time: 0, target: 3, map: 2, theme: 0, weather: false });
+  g.message(a, { t: 'settings', v: { map: 2, time: 'x', target: 3 } }); assert.deepStrictEqual(g.opt, { mode: 0, pick: 0, ff: false, time: 0, target: 3, map: 2, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true });
   assert.deepStrictEqual([g.M.cols, g.M.rows], MAPS[2]);
   for (let i = 0; i < SLOTS + 1; i++) g.message(a, { t: 'addbot', v: 1 });
   assert.strictEqual(g.count(), SLOTS); assert.strictEqual(new Set(g.slots.map(s => s.color)).size, SLOTS); assert.strictEqual(g.join('late'), -1);
@@ -245,9 +246,12 @@ test('tutorial: every lesson can be done, in this order', () => {
   run(g, 5); assert.strictEqual(g.items.length, 9); assert.strictEqual(id(), 'powers'); g.message(0, { t: 'skip' });
   assert(g.state().storm === 0); run(g, 0.1); assert(g.state().storm === 1);
   pass(20, () => { if (g.n === 7 && g.tanks[1].alive && !g.bullets.length) { me().x = g.tanks[1].x - 60; me().y = g.tanks[1].y; point(g.tanks[1]); g.fire(0); } });
+  assert.strictEqual(id(), 'flag'); const f = () => g.state().flag.f[1];
+  pass(20, () => { if (g.n !== 8 || g.doneIn > 0) return; const [x, y] = f()[3] === 0 ? g.flags.bases[0] : f(); me().x = x; me().y = y; });
+  assert(!g.state().flag);
   g.hitTank(0, 1); assert(g.state().tut.hit); run(g, 2); assert(me().alive && g.state().tut.retry && id() === 'duel'); // hit: once more
   g.hitTank(1, 0); run(g, 3); assert(g.state().tut.end);
-  assert.deepStrictEqual(done, ['move', 'back', 'turn', 'fire', 'bounce', 'laser', 'storm']);
+  assert.deepStrictEqual(done, ['move', 'back', 'turn', 'fire', 'bounce', 'laser', 'storm', 'flag']);
 });
 test('mazes: every round has a new one, with real random numbers', () => {
   const g = new Game(), seen = new Set();
@@ -368,6 +372,70 @@ test('tournament: bots play it to the end; fast forward and speed', () => {
     while (g.cup.phase !== 'end' && steps < 20000) { if (g.cup.phase === 'play' && !g.cup.fast) g.message(0, { t: 'fast' }); g.step(DT); steps++; }
     assert.strictEqual(g.cup.phase, 'end'); console.log(`   the rest fast: ${((performance.now() - t) / 1000).toFixed(1)} s of computing, times ${g.cup.ms.map(m => m.sa + ':' + m.sb + (m.lot ? 'L' : '')).join(' ')}`);
   }
+});
+/** Capture the flag, playing; slots 0 and 2 are red, 1 and 3 blue; nobody moves by itself. */
+function flagGame(opt = {}, bots = 0, seed = 5) {
+  const all = [], g = new Cup({ random: lcg(seed), broadcast: (m) => all.push(m) });
+  for (let k = 0; k < (bots ? 1 : 4); k++) g.join('P' + k);
+  g.message(0, { t: 'settings', v: { mode: 4, map: 0, ...opt } }); for (let k = 0; k < bots; k++) g.message(0, { t: 'addbot', v: 1 });
+  g.message(0, { t: 'start' }); run(g, C.start_time + 0.1);
+  assert.strictEqual(g.phase, 'playing');
+  const put = (i, [x, y]) => { g.tanks[i].x = x; g.tanks[i].y = y; g.step(DT); }, hit = (i, by) => { g.flags.safe[i] = 0; g.hitTank(i, by); g.step(DT); };
+  g.itemTimer = 1e9;
+  return { g, all, put, hit, far: g.cellCenter([Math.floor(g.M.cols / 2), 0]) };
+}
+test('capture the flag: mazes are fair, the bases open and not too far apart', () => {
+  for (const [c, r] of MAPS) for (let k = 0; k < 60; k++) {
+    const { M, bases: [a, b] } = generateMirrored(c, r, k % 5, 0.7, new Rng(lcg(k + 1))), d = F.bfs(M, a[0], a[1]), way = d[b[1] * c + b[0]];
+    assert(d.every(v => v >= 0) && way >= c * 0.7 && way <= Math.round(c * 1.4), 'way ' + way);
+    for (let y = 0; y < r; y++) for (let x = 0; x < c; x++) assert(M.south[y * c + x] === M.south[y * c + c - 1 - x] && (x === c - 1 || M.east[y * c + x] === M.east[y * c + c - 2 - x]));
+  }
+});
+test('capture the flag: take, drop, bring back, score, rules, end', () => {
+  const { g, all, put, hit, far } = flagGame({ flagGoal: 2 }), [red, blue] = g.flags.bases, f = (t) => g.state().flag.f[t], events = () => g.events.map(e => e.kind);
+  assert.deepStrictEqual(all.filter(m => m.t === 'maze').pop().bases, [red, blue]);
+  for (const i of [0, 1, 2, 3]) assert(F.hyp(g.tanks[i].x - g.flags.bases[i % 2][0], g.tanks[i].y - g.flags.bases[i % 2][1]) < 150, 'starts near its base');
+  put(2, red); assert(f(0)[2] === 0); put(2, far); // the own flag at home cannot be taken
+  g.tanks[0].passive = PW_INVIS; g.tanks[0].ptime = 9; put(0, blue);
+  assert(f(1)[2] === 1 && f(1)[3] === 0 && g.tanks[0].passive === PW_NONE && events().includes('take'));
+  g.items = [{ x: far[0], y: far[1], kind: PW_INVIS, life: 9 }]; put(2, red); put(0, far); assert(f(1)[0] === far[0] && g.items.length === 1, 'no invisibility for the carrier'); g.items = [];
+  hit(0, 1); assert(f(1)[2] === 2 && f(1)[4] === 15 && events().includes('drop'));
+  put(3, far); assert(f(1)[2] === 0 && g.slots[3].returns === 1 && events().includes('home'), 'its own team sends it home'); put(3, blue);
+  put(2, blue); put(2, far); hit(2, 1); run(g, 14.5); assert(f(1)[2] === 2); run(g, 1); assert(f(1)[2] === 0, 'goes home by itself');
+  // the own flag has to be at home
+  put(1, red); put(1, far); put(0, blue); put(0, red); assert(g.teamScore[0] === 0); hit(1, 0); g.flags.goHome(0, -1); g.step(DT);
+  assert.deepStrictEqual(g.teamScore, [1, 0]); assert(g.slots[0].caps === 1 && f(1)[2] === 0 && g.phase === 'playing');
+  put(0, blue); put(0, red); assert(g.phase === 'matchover' && g.teamScore[0] === 2 && all.filter(m => m.t === 'roster').pop().players.find(p => p.s === 0).fc === 2);
+  run(g, C.match_over_time + 0.5); assert(g.phase === 'lobby' && !g.flags && g.state().flag === undefined);
+  const e = flagGame({ flagHome: false }); e.put(1, e.g.flags.bases[0]); e.put(1, e.far); e.put(0, e.g.flags.bases[1]); e.put(0, e.g.flags.bases[0]); assert(e.g.teamScore[0] === 1, 'other rule');
+});
+test('capture the flag: coming back, protection, joining and leaving', () => {
+  const { g, put, hit, far } = flagGame();
+  hit(0, 1); assert(!g.tanks[0].alive && g.phase === 'playing' && g.state().flag.back[0][1] === 3); run(g, 3.1); assert(g.tanks[0].alive && g.state().flag.safe.includes(0));
+  assert(g.hitTank(0, 1) && g.tanks[0].alive, 'protected'); g.fire(0); g.step(DT); assert(!g.state().flag.safe.includes(0)); g.hitTank(0, 1); assert(!g.tanks[0].alive);
+  g.mines.push({ x: far[0], y: far[1], age: 59.9, owner: 1 }); run(g, 0.3); assert.strictEqual(g.mines.length, 0);
+  const late = g.join('Late'); g.step(DT); assert(g.tanks[late].alive && g.part[late] && g.slots[late].team === 0, 'plays at once');
+  put(1, g.flags.bases[0]); assert(g.flags.list[0].by === 1); g.leave(1); g.step(DT); assert(g.flags.list[0].by === -1 && g.phase === 'playing');
+  g.leave(3); assert(g.phase === 'lobby', 'a team is empty');
+});
+test('capture the flag: time, golden flag, draw', () => {
+  for (const how of ['lead', 'golden', 'draw']) {
+    const { g, put } = flagGame({ flagTime: 60 }); const [red, blue] = g.flags.bases;
+    if (how === 'lead') { put(0, blue); put(0, red); }
+    assert(g.state().rt > 59); g.flags.clock = 0.01; run(g, 0.1);
+    if (how === 'lead') { assert(g.phase === 'matchover'); continue; }
+    assert(g.state().flag.g && g.phase === 'playing');
+    if (how === 'golden') { put(1, red); put(1, blue); assert(g.phase === 'matchover' && g.teamScore[1] === 1); } else { run(g, 121); assert(g.phase === 'matchover' && g.teamScore.join() === '0,0'); }
+  }
+});
+test('capture the flag: bots take flags, bring them home and score', () => {
+  let caps = 0, takes = 0;
+  for (const [bots, map] of [[3, 0], [7, 1]]) for (const seed of [1, 2]) {
+    const { g } = flagGame({ map, flagGoal: 20, flagTime: 180 }, bots, seed); g.bots[0] = new Bot(0, 1, g.rng); let id = 0;
+    run(g, 170, () => { for (const e of g.events) if (e.id > id) { id = e.id; if (e.kind === 'take') takes++; if (e.kind === 'cap') caps++; } return false; });
+    for (const t of g.tanks) if (t.alive) assert(t.x > 0 && t.y > 0 && t.x < g.M.cols * 40 && t.y < g.M.rows * 40);
+  }
+  console.log(`   4 matches of 170 s: ${takes} flags taken, ${caps} scored`); assert(caps > 0 && takes > 5);
 });
 test('long matches: numbers stay sane and rounds end by hits', () => {
   for (const [map, n, team] of [[0, 2, false], [1, 4, false], [1, 2, false], [2, 8, false], [2, 6, true], [2, 2, false]]) {

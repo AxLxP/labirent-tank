@@ -42,6 +42,7 @@ export function synth(rate) {
     mine: make(0.16, 0.8, one(noise(600), sweep(260, 120, 0.07), (t, n, s) => warm(s * fade(t, 0.04) + n * 0.4 * fade(t, 0.02), 1.6))),
     shield: make(0.4, 0.7, one(null, sweep(720, 300, 0.3), (t, n, s) => (s + Math.sin(TAU * 905 * t) * 0.4) * fade(t, 0.11))),
     pick: make(0.4, 0.6, notes([392, 587], 0.1, 0.09)),
+    alarm: make(0.7, 0.75, notes([392, 294, 392, 294], 0.09, 0.13)),
     win: make(1.1, 0.7, notes([262, 330, 392, 523], 0.2, 0.13)),
     lose: make(1, 0.7, notes([262, 220, 175], 0.22, 0.18)),
     draw: make(0.7, 0.7, notes([262, 262], 0.16, 0.2)),

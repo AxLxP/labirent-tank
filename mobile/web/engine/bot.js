@@ -34,6 +34,7 @@ export class Bot {
     this.visible = false; this.last = null; this.prev = null; this.pvx = this.pvy = 0;
     this.seenMines = new Set(); this.wander = null; this.goalIsPlayer = false;
     this.target = -1; this.targetT = 0; this.laserFrom = -1;
+    this.job = null; this.lane = null; this.post = null; this.postT = 0; // capture the flag: where a guard goes next
     this.looked = null; this.lookT = 0; // phone version: when each cell was last seen
     // path
     this.path = []; this.pathFor = null; this.pathAge = 0;
@@ -84,7 +85,9 @@ export class Bot {
     let best = -1, bd = 1 << 30;
     g.tanks.forEach((t, k) => {
       if (!t.alive || !g.isEnemy(this.id, k) || !this.sees(g, me, t)) return;
-      const e = g.cellOf(t.x, t.y), dd = d[e[1] * g.M.cols + e[0]];
+      const e = g.cellOf(t.x, t.y);
+      let dd = d[e[1] * g.M.cols + e[0]];
+      if (dd > 0 && g.flags && g.flags.carries(k)) dd /= 4; // rather the one with the flag
       if (dd >= 0 && dd < bd) { best = k; bd = dd; }
     });
     if (best < 0) {
@@ -112,6 +115,7 @@ export class Bot {
 
   /** Returns [input, fire]. */
   decide(g, me, pl, dt) {
+    this.job = g.flags ? g.flags.job(this, me) : null;
     if (me.weapon !== PW_NONE) {
       const r = this.useWeapon(g, me, pl, dt);
       if (r) return r;
@@ -121,6 +125,13 @@ export class Bot {
         if (!idle(inp)) return [inp, false];
         if (me.weapon === PW_MINE || g.barrelClear(me, 4)) return [input(), true];
       }
+    }
+    if (this.job && this.job.urgent && this.visible && me.weapon === PW_NONE && dist(me, pl) > 1.2 * C.cell_size) { // on the way with the flag: fires while driving
+      this.aiming = false; this.solSince = -1;
+      const ok = me.cooldown <= 0 && this.t >= this.nextFire && g.countNormal(this.id) < C.max_bullets - 1
+        && F.simShot(g.W, this.shotArgs(g, me, pl, { speed: C.bullet_speed, r: C.bullet_r, life: C.bullet_life, tol: 0 }), me.x, me.y, me.a) >= 0;
+      if (ok) this.nextFire = this.t + C.fire_cooldown + this.lvl.gap + this.lvl.react;
+      return [this.move(g, me, pl, dt), ok];
     }
     if (this.visible && me.weapon === PW_NONE) {
       const r = this.shoot(g, me, pl, { speed: C.bullet_speed, r: C.bullet_r, life: C.bullet_life, tol: 0 }, false);
@@ -261,15 +272,18 @@ export class Bot {
   /** A nearby power-up if there is one, otherwise the target (or where it was last seen, or searching). */
   chooseGoal(g, me, pl) {
     const cell = g.cellOf(me.x, me.y), blocked = this.blockedCells(g);
-    let best = this.lvl.itemRange + 1, goal = null, plD = 1 << 30;
+    const { job } = this;
+    let best = (job && job.urgent ? 2 : this.lvl.itemRange) + 1, goal = null, plD = 1 << 30;
     if (this.visible) plD = F.findPath(g.M, g.cellOf(pl.x, pl.y), cell).length || plD;
     for (const it of g.items) {
       if ((isWeapon(it.kind) ? me.weapon : me.passive) !== PW_NONE || !g.inView(me, it.x, it.y)) continue;
+      if (it.kind === PW_INVIS && g.flags && g.flags.carries(this.id)) continue;
       const d = F.findPath(g.M, cell, g.cellOf(it.x, it.y), blocked).length;
       if (d && d < best && (d <= 2 || plD > 3)) { best = d; goal = [it.x, it.y]; } // no detours when the target is close
     }
     this.goalIsPlayer = false;
     if (goal) return goal;
+    if (job && (job.urgent || !this.visible || plD > 3)) { this.goalIsPlayer = job.tank; return [job.x, job.y]; }
     if (this.visible) { this.goalIsPlayer = true; return [pl.x, pl.y]; }
     if (this.last && !this.wander && dist(me, this.last) > C.cell_size * 0.5) return [this.last.x, this.last.y];
     if (g.vision) this.last = null; // looked there: from now on search the maze

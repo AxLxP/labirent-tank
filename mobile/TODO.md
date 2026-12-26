@@ -26,13 +26,6 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
 
 ## 4. Later
 - [x] Tournament 1v1 and 2v2 (0.13), alone or in a room; the decisions are in AGENTS.md
-- [ ] Capture the flag (planned, wait for the owner's go). Decided by the owner:
-  - who is hit comes back at the own base after a few seconds; the match goes on without rounds
-  - a flag whose carrier is hit stays on the ground: opponents can pick it up again, a touch of its own team sends it
-    home, and so does about 15 s without a touch
-  - does the own flag have to be at home to score? Both rules exist, whoever sets up the match chooses
-  - the carrier drives and fires normally, but both teams see where he is: on the overview map (exception from "never
-    opponents"), and by a small arrow on the screen pointing towards him, which must not take much space or disturb;
-    invisibility does not help while carrying
+- [x] Capture the flag (0.14), alone or in a room; the decisions are in AGENTS.md
 - [ ] Holding an area (after capture the flag)
 - [ ] (postponed by the owner) Reconnect after a lost connection, see section 3
