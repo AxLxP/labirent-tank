@@ -320,6 +320,7 @@ A separate, self-contained version for phones; the Python version does not chang
 - Single player: 1-15 bots, number and difficulty chosen by the player.
 - Up to 32 tanks in a match, bots included (`SLOTS`; the PC version stays at 8). Above 8 the page shows a warning about
   performance, and about the space where it is crowded. It never forbids adding more.
+  In a room a row with -5 / - / number / + / +5 stays at the top of the player list (owner: no scrolling to add bots); a new player scrolls into view.
 - Overview map in the corner (on big maps the part around you, at most 28x18 cells; touched: the whole map, larger) with the maze, yourself and teammates, never opponents. Nearly transparent, so a tank behind it
   stays visible; touching it makes it opaque for a few seconds.
 - After being hit: watch the other players in the close view (arrows switch between them) or see the whole map; a button next

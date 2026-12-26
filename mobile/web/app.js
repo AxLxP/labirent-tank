@@ -369,6 +369,7 @@ function onRoster(m) {
 
 // ---------------------------------------------------------------- room screen
 const isHost = () => roster && roster.host === myId;
+let listed = []; // slots in the list, to show whoever is new
 function drawRoom() {
   const { opt, players } = roster, host = isHost(), teams = hasTeams(opt.mode), cupOn = isCup(opt.mode), pairs = opt.mode === CUP2;
   let info = '';
@@ -380,15 +381,21 @@ function drawRoom() {
   $('roomInfo').innerHTML = [info, cupOn ? T('cupFill', cupSize(players.length), cupSize(players.length) - players.length) : '', why ? T(why) : host ? '' : esc(T('waitHost', hostName))].filter(Boolean).join('<br>');
   $('bStart').style.display = host ? '' : 'none';
   $('bStart').disabled = !!why;
-  $('roomPlayers').innerHTML = `<h3>${T('players')} ${players.length}/${SLOTS}</h3>` + manyWarning(players.length, cupOn ? null : opt) + players.map(p => {
+  const bots = players.filter(p => p.bot >= 0).length, step = (n) => `<button data-act="addBots" data-v="${n}"${(n < 0 ? bots : players.length < SLOTS) ? '' : ' disabled'}>${n < 0 ? '&minus;' : '+'}${Math.abs(n) > 1 ? Math.abs(n) : ''}</button>`;
+  // the row for the bots stays at the top while the list scrolls
+  $('roomPlayers').innerHTML = `<div class="top"><h3>${T('players')} ${players.length}/${SLOTS}</h3>` + (host ? `<div class="bots"><span>${T('bots')}</span>${step(-5)}${step(-1)}<b>${bots}</b>${step(1)}${step(5)}</div>` : '') + '</div>' +
+    manyWarning(players.length, cupOn ? null : opt) + players.map(p => {
     const bot = p.bot >= 0, tag = p.s === myId ? T('you') : p.s === roster.host ? T('hostTag') : '';
     const canTeam = teams && opt.pick === 0 && (host || p.s === myId);
-    return `<div class="pl"><i style="background:${esc(p.c)}"></i><span>${esc(p.n)} <small>${tag}</small></span>` +
+    return `<div class="pl" data-slot="${p.s}"><i style="background:${esc(p.c)}"></i><span>${esc(p.n)} <small>${tag}</small></span>` +
       (pairs ? `<button data-act="cupTeam" data-v="${p.s}"${host ? '' : ' disabled'}>${T('cupTeam', p.ct)}</button>` : '') +
       (canTeam ? `<button data-act="team" data-v="${p.s}">&#8644;</button>` : '') +
       (bot ? `<button data-act="botLevel" data-v="${p.s}"${host ? '' : ' disabled'}>${T('levels')[p.bot]}</button>` : '') +
       (bot && host ? `<button data-act="rmBot" data-v="${p.s}">&#10005;</button>` : '') + '</div>';
-  }).join('') + (host && players.length < SLOTS ? `<button data-act="addBot">+ ${T('addBot')}</button>` : '') + (host && pairs && players.some(p => p.ct) ? `<button data-act="allLots">${T('allLots')}</button>` : '');
+  }).join('') + (host && pairs && players.some(p => p.ct) ? `<button data-act="allLots">${T('allLots')}</button>` : '');
+  const slots = players.map(p => p.s), added = slots.filter(s => !listed.includes(s));
+  if (listed.length && added.length) document.querySelector(`.pl[data-slot="${added[added.length - 1]}"]`).scrollIntoView({ block: 'nearest' });
+  listed = slots;
   const st = (label, key, options) => stepper(T(label), 'opt_' + key, options, opt[key], host);
   $('roomOpts').innerHTML = st('kind', 'mode', named(T('kinds'))) + mapPicker((k) => 'opt_' + k, opt, host) + themeStepper('opt_theme', opt.theme, host) + weatherStepper('opt_weather', opt.weather, host) +
     (teams ? st('split', 'pick', [[0, T('splitPick')], [1, T('splitAuto')]]) : '') + (teams || pairs ? st('ff', 'ff', [[false, T('off')], [true, T('on')]]) : '') +
@@ -405,7 +412,10 @@ for (const key of ['map', 'cols', 'rows', 'theme', 'weather', 'mode', 'pick', 'f
   };
 }
 let addLevel = 1; // a new bot gets the level that was set last
-handlers.addBot = () => link.send({ t: 'addbot', v: addLevel });
+handlers.addBots = (v) => { // more, or the last ones away
+  if (+v > 0) for (let k = 0; k < +v; k++) link.send({ t: 'addbot', v: addLevel }); // the game ignores what does not fit
+  else for (const p of roster.players.filter(p => p.bot >= 0).slice(+v)) link.send({ t: 'rmbot', s: p.s });
+};
 handlers.rmBot = (s) => link.send({ t: 'rmbot', s: +s });
 handlers.botLevel = (s) => { addLevel = (bySlot[s].bot + 1) % 4; link.send({ t: 'botlevel', s: +s, v: addLevel }); };
 handlers.team = (s) => { const v = 1 - bySlot[s].tm; link.send(+s === myId ? { t: 'team', v } : { t: 'setteam', s: +s, v }); };

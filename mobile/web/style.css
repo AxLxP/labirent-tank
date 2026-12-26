@@ -45,6 +45,8 @@ header .go { min-width: 130px; }
 .sizes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } .sizes button { padding: 3px 2px; font-size: 13px; line-height: 1.25; } .sizes small { display: block; opacity: .6; font-size: 11px; }
 .sizes button.sel { border-color: #6fb1f5; background: #29405a; } .sizes button:disabled { opacity: 1; }
 #singleBody .wide > * + * { margin-top: 8px; }
+#roomPlayers .top { position: sticky; top: 0; z-index: 1; background: #1d2128; padding-bottom: 6px; } #roomPlayers .pl { scroll-margin-top: 90px; }
+.bots { display: flex; align-items: center; gap: 5px; margin-top: 6px; } .bots span { flex: 1; } .bots button { width: 44px; padding: 0; } .bots b { min-width: 26px; text-align: center; }
 /* settings: categories that open one at a time, rules with steps */
 #settings.rules #powers { flex: .8; }
 .cat { display: flex; align-items: center; gap: 8px; text-align: left; } .cat::before { content: '\25B8'; opacity: .6; } .cat.open::before { content: '\25BE'; } .cat b { flex: 1; font-weight: 600; } .cat i { font-style: normal; font-size: 12px; color: #ffd27a; white-space: nowrap; }
