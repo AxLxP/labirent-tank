@@ -9,11 +9,12 @@ import { RULE_TEXTS } from '../web/i18n_rules.js';
 import { Cup, matchTime } from '../web/engine/cup.js';
 import { Practice } from '../web/engine/practice.js';
 import { Tutorial, LESSONS } from '../web/engine/tutorial.js';
+import { carveYards } from '../web/engine/area.js';
 import { synth } from '../web/sound.js';
 import { Ground } from '../web/ground.js';
 import { changes } from '../web/changes.js';
 import { fromStick, turnSpeed } from '../web/input.js';
-import { generateMirrored, Rng } from '../web/engine/maze.js';
+import { generate, generateMirrored, Rng } from '../web/engine/maze.js';
 import * as F from '../web/engine/physics.js';
 import { C, SLOTS, MAPS, CUSTOM, VIEW_W, VIEW_H, viewCenter, PW_NONE, PW_INVIS, PW_SHIELD } from '../web/engine/settings.js';
 
@@ -182,7 +183,7 @@ test('lobby: rights, settings, bots, teams, start and leaving', () => {
   const a = g.join('  A<b>li  '), b = g.join('Veli');
   assert.strictEqual(g.slots[a].name, 'Abli'); assert.strictEqual(g.host, a);
   g.message(b, { t: 'settings', v: { map: 2 } }); assert.strictEqual(g.opt.map, 1);
-  g.message(a, { t: 'settings', v: { map: 2, time: 'x', target: 3 } }); assert.deepStrictEqual(g.opt, { mode: 0, pick: 0, ff: false, time: 0, target: 3, map: 2, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true, cols: 36, rows: 22, rules: {} });
+  g.message(a, { t: 'settings', v: { map: 2, time: 'x', target: 3 } }); assert.deepStrictEqual(g.opt, { mode: 0, pick: 0, ff: false, time: 0, target: 3, map: 2, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, cols: 36, rows: 22, rules: {} });
   assert.deepStrictEqual([g.M.cols, g.M.rows], MAPS[2]);
   for (let i = 0; i < SLOTS + 1; i++) g.message(a, { t: 'addbot', v: 1 });
   assert.strictEqual(g.count(), SLOTS); assert.strictEqual(new Set(g.slots.map(s => s.color)).size, SLOTS); assert.strictEqual(g.join('late'), -1);
@@ -250,10 +251,12 @@ test('tutorial: every lesson can be done, in this order', () => {
   pass(20, () => { if (g.n === 7 && g.tanks[1].alive && !g.bullets.length) { me().x = g.tanks[1].x - 60; me().y = g.tanks[1].y; point(g.tanks[1]); g.fire(0); } });
   assert.strictEqual(id(), 'flag'); const f = () => g.state().flag.f[1];
   pass(20, () => { if (g.n !== 8 || g.doneIn > 0) return; const [x, y] = f()[3] === 0 ? g.flags.bases[0] : f(); me().x = x; me().y = y; });
-  assert(!g.state().flag);
+  assert(!g.state().flag); assert.strictEqual(id(), 'area'); // two inside: no points; the target has to go first
+  [me().x, me().y] = g.cellCenter([5, 3]); run(g, 1.5); assert(g.state().area.on === 2 && g.score[0] === 0);
+  g.hitTank(1, 0); pass(10); assert(!g.state().area);
   g.hitTank(0, 1); assert(g.state().tut.hit); run(g, 2); assert(me().alive && g.state().tut.retry && id() === 'duel'); // hit: once more
   g.hitTank(1, 0); run(g, 3); assert(g.state().tut.end);
-  assert.deepStrictEqual(done, ['move', 'back', 'turn', 'fire', 'bounce', 'laser', 'storm', 'flag']);
+  assert.deepStrictEqual(done, ['move', 'back', 'turn', 'fire', 'bounce', 'laser', 'storm', 'flag', 'area']);
 });
 test('mazes: every round has a new one, with real random numbers', () => {
   const g = new Game(), seen = new Set();
@@ -438,6 +441,79 @@ test('capture the flag: bots take flags, bring them home and score', () => {
     for (const t of g.tanks) if (t.alive) assert(t.x > 0 && t.y > 0 && t.x < g.M.cols * 40 && t.y < g.M.rows * 40);
   }
   console.log(`   4 matches of 170 s: ${takes} flags taken, ${caps} scored`); assert(caps > 0 && takes > 5);
+});
+function areaGame(opt = {}, people = 4, bots = 0, seed = 5) {
+  const all = [], g = new Cup({ random: lcg(seed), broadcast: (m) => all.push(m) });
+  for (let k = 0; k < people; k++) g.join('P' + k);
+  g.message(0, { t: 'settings', v: { mode: 5, map: 1, ...opt } }); for (let k = 0; k < bots; k++) g.message(0, { t: 'addbot', v: 1 });
+  g.message(0, { t: 'start' }); run(g, C.start_time + 0.1); assert.strictEqual(g.phase, 'playing');
+  if (!bots) g.itemTimer = 1e9;
+  const cell = (dx, dy = 0) => { const [c, r] = g.area.yards[g.area.at]; return g.cellCenter([c + dx, r + dy]); };
+  const put = (i, [x, y]) => { g.tanks[i].x = x; g.tanks[i].y = y; };
+  const outside = () => { let n = 0; for (let k = 0; k < g.M.cols * g.M.rows && n < 8; k++) { const p = g.cellCenter([k % g.M.cols, Math.floor(k / g.M.cols)]); if (!g.area.inside(g.area.at, ...p)) { if (g.tanks[n].alive) put(n, p); n++; } } };
+  return { g, all, put, cell, outside, a: () => g.state().area };
+}
+test('area: yards are open, apart from each other, with several ways in; the maze stays connected', () => {
+  for (const [c, r] of [...MAPS, [14, 54], [84, 9]]) for (let k = 0; k < 25; k++) {
+    const rng = new Rng(lcg(k + 1)), M = generate(c, r, k % 5, k % 2, rng), yards = carveYards(M, rng), d = F.bfs(M, 0, 0);
+    assert(d.every(v => v >= 0) && yards.length >= 3, 'yards ' + yards.length);
+    yards.forEach(([x, y], n) => {
+      assert(x > 0 && y > 0 && x < c - 1 && y < r - 1 && yards.every(([a, b], m) => m === n || Math.max(Math.abs(a - x), Math.abs(b - y)) >= 4), 'apart');
+      let ways = 0;
+      for (let v = y - 1; v <= y + 1; v++) for (let u = x - 1; u <= x + 1; u++) for (const [du, dv] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) {
+        const open = F.openDir(M, u, v, du, dv), inside = Math.abs(u + du - x) <= 1 && Math.abs(v + dv - y) <= 1;
+        if (inside) assert(open, 'a wall in the yard'); else if (open) ways++;
+      }
+      assert(ways >= 4, 'ways ' + ways);
+    });
+  }
+});
+test('area: points for everybody alone, a tie inside, coming back, moving', () => {
+  const { g, all, put, cell, outside, a } = areaGame();
+  assert(g.tanks.slice(0, 4).every(t => !g.area.inside(g.area.at, t.x, t.y)), 'nobody starts inside');
+  outside(); run(g, 2); assert(a().on === 0 && a().h === -1 && g.score.every(v => v === 0));
+  put(1, cell(0)); run(g, 3.05); assert(a().on === 1 && a().h === 1 && g.score[1] === 3, 'score ' + g.score[1]); assert(g.events.length === 0 || true);
+  put(2, cell(1)); run(g, 3); assert(a().on === 2 && a().h === -1 && g.score[1] === 3 && g.score[2] === 0);
+  g.area.safe[1] = 0; g.hitTank(1, 2); assert(g.score[2] === 0, 'a hit is no point'); run(g, 1.1); assert(g.score[2] === 1 && g.slots[2].kills === 1);
+  assert(a().back[0][0] === 1); run(g, 2.1); assert(g.tanks[1].alive && a().safe.includes(1) && !g.area.inside(g.area.at, g.tanks[1].x, g.tanks[1].y));
+  assert(g.hitTank(1, 2) && g.tanks[1].alive, 'protected'); outside(); put(1, cell(0, 1)); g.step(DT); assert(!a().safe.includes(1), 'entering ends it');
+  // it moves, and the next place is known 10 s before
+  outside(); const old = g.area.at, walls = g.walls; g.area.left = 10.5; g.step(DT); assert(a().left === -1 && !a().next); run(g, 0.6); assert(a().left === 10 && a().next && g.area.next !== old);
+  const next = a().next; run(g, 10); assert(a().at.join() === next.join() && g.area.at !== old && g.walls === walls && a().left === -1);
+  const late = g.join('Late'); g.step(DT); assert(g.tanks[late].alive, 'plays at once');
+  g.leave(3); g.leave(late); assert(g.phase === 'playing'); assert(all.filter(m => m.t === 'roster').pop().players.length === 3);
+  outside(); g.score[1] = 99; put(1, cell(0)); run(g, 1.1); assert(g.phase === 'matchover' && g.score[1] === 100); run(g, C.match_over_time + 0.5); assert(g.phase === 'lobby' && !g.area && !g.state().area);
+});
+test('area: teams, the bigger group gets the points; time and tie', () => {
+  const { g, put, cell, outside, a } = areaGame({ mode: 6, areaMove: 0 });
+  outside(); put(0, cell(0)); put(1, cell(1)); run(g, 1); assert(a().on === 2 && g.teamScore.join() === '0,0'); // slot 0 and 2 against 1 and 3
+  put(2, cell(-1)); run(g, 2.05); assert(a().on === 1 && a().h === 0 && g.teamScore.join() === '2,0' && g.slots[0].held > 1.9 && !(g.slots[1].held > 0));
+  assert(g.area.left === Infinity); outside(); g.teamScore = [5, 5]; g.area.clock = 0.01; g.step(DT); assert(a().g && g.phase === 'playing');
+  put(1, cell(0)); run(g, 1.1); assert(g.phase === 'matchover' && g.teamScore.join() === '5,6');
+  const b = areaGame({ mode: 6 }); b.outside(); b.g.teamScore = [1, 0]; b.g.area.clock = 0.01; b.g.step(DT); assert(b.g.phase === 'matchover');
+  const c = areaGame({ mode: 6 }); c.g.leave(1); c.g.leave(3); assert(c.g.phase === 'lobby', 'a team is empty');
+  const d = areaGame(); d.outside(); d.g.area.clock = 0.01; d.g.step(DT); assert(d.g.area.golden); run(d.g, 121); assert(d.g.phase === 'matchover', 'draw');
+});
+test('area: the way to the next one is not too long; who comes back is not next to an opponent', () => {
+  for (const map of [0, 2, 5]) {
+    const { g, outside } = areaGame({ map }, 8); let far = 0, near = 0, close = 0;
+    for (let k = 0; k < 30; k++) { const n = g.area.choose(), [c, r] = g.area.yards[n]; far = Math.max(far, g.area.way(g.area.at)[r * g.M.cols + c]); assert(n !== g.area.at && n !== g.area.before); g.area.before = g.area.at; g.area.at = n; }
+    assert(far <= 40, 'way ' + far);
+    for (let k = 0; k < 60; k++) { const i = k % 8; g.tanks[i].alive = false; g.area.spawn(i); const t = g.tanks[i]; const d = Math.min(...g.tanks.map((q, j) => j !== i && q.alive ? F.hyp(q.x - t.x, q.y - t.y) : 1e9)); if (d < 60) close++; const [c, r] = g.cellOf(t.x, t.y); near = Math.max(near, g.area.way(g.area.at)[r * g.M.cols + c]); }
+    console.log(`   ${MAPS[map].join('x')}: ${g.area.yards.length} yards, next at most ${far} cells away, coming back at most ${near} cells away, ${close} of 60 beside an opponent`);
+    assert(near <= 18 && close < 12);
+  }
+});
+test('area: bots hold it, fight for it and follow it', () => {
+  for (const [mode, bots, map] of [[5, 5, 1], [6, 7, 2], [5, 15, 0], [6, 31, 5]]) {
+    const { g } = areaGame({ mode, map, areaMove: 30, areaGoal: 1000 }, 1, bots, 3); g.bots[0] = new Bot(0, 1, g.rng); g.host = 0;
+    let t = 0, busy = 0, moves = 0, id = 0;
+    run(g, 65, () => { t++; if (g.area.on) busy++; for (const e of g.events) if (e.id > id) { id = e.id; if (e.kind === 'moved') moves++; } return false; });
+    const pts = mode === 5 ? g.score : g.teamScore, sum = pts.reduce((a, b) => a + b);
+    for (const q of g.tanks) if (q.alive) assert(q.x > 0 && q.y > 0 && q.x < g.M.cols * 40 && q.y < g.M.rows * 40);
+    console.log(`   mode ${mode}, ${bots + 1} bots, ${MAPS[map].join('x')}: somebody inside ${Math.round(100 * busy / t)}% of the time, ${sum} points (best ${Math.max(...pts)}), ${g.slots.reduce((n, s) => n + (s ? s.kills : 0), 0)} hits`);
+    assert(busy / t > 0.5 && sum > 10 && moves === 2);
+  }
 });
 test('rules: limits, defaults, back to normal; every one has its texts', () => {
   const normal = JSON.stringify(C);

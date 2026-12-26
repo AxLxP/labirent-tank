@@ -3,6 +3,7 @@
 import { C, SLOTS, THEME_RANDOM, PW_AIM, PW_LASER, PW_NONE, PW_COUNT, isWeapon } from './settings.js';
 import { hyp, normAngle } from './physics.js';
 import { Flags } from './flags.js';
+import { Area } from './area.js';
 import { Game, newTank } from './game.js';
 
 const row = (c, r0, r1) => Array.from({ length: r1 - r0 + 1 }, (_, i) => [c, r0 + i, 'e']); // a wall east of column c
@@ -12,7 +13,7 @@ const cage = (c, r) => [[c, r, 'e'], [c - 1, r, 'e'], [c, r, 's'], [c, r - 1, 's
  *  size, walls ([column, row, 'e'ast or 's'outh side]), at: start cell, face: start angle (degrees).
  *  marks: places to drive to; targets: tanks that stand still (oneByOne: the next appears when the last is hit).
  *  still: the tank cannot drive, only turn; turn: the task is to point at the targets; aim: aim line always on;
- *  flags: cells of the two bases, the task is to bring the other flag home;
+ *  flags: cells of the two bases, the task is to bring the other flag home; area: center cell of an area, the task is to get points;
  *  items: [kind, column, row], they come back; free: no task, ends with the button; duel: an easy bot in a real maze. */
 export const LESSONS = [
   { id: 'move', theme: 0, size: [10, 5], walls: [...row(4, 0, 2)], at: [1, 2], face: 0, marks: [[3, 3], [7, 3], [7, 1]] },
@@ -25,6 +26,7 @@ export const LESSONS = [
     items: Array.from({ length: PW_COUNT - 1 }, (_, i) => [i + 1, 2 + i, [6, 1, 5, 1, 3, 1, 5, 1, 6][i]]) },
   { id: 'storm', theme: 2, size: [14, 9], walls: [...row(4, 0, 5), ...row(8, 3, 8)], at: [1, 1], face: 90, targets: [[12, 6]], storm: true },
   { id: 'flag', theme: 3, size: [13, 6], walls: [...row(3, 0, 1), ...row(3, 4, 5), ...row(8, 0, 1), ...row(8, 4, 5), [5, 2, 's'], [6, 2, 's'], [7, 2, 's']], at: [2, 3], face: 0, targets: [[10, 2]], flags: [[1, 3], [11, 3]] },
+  { id: 'area', theme: 1, size: [13, 7], walls: [...row(4, 1, 1), ...row(4, 5, 5), ...row(7, 1, 1), ...row(7, 5, 6), [5, 5, 's'], [7, 5, 's']], at: [1, 3], face: 0, targets: [[7, 3]], area: [6, 3] },
   { id: 'duel', theme: THEME_RANDOM, duel: true },
 ];
 const DONE_TIME = 1.6, RETRY_TIME = 1.4;
@@ -44,7 +46,7 @@ export class Tutorial extends Game {
   /** Starts lesson n, or starts it again (after the player was hit). */
   load(n, retry = false) {
     this.n = n; this.retry = retry;
-    this.hits = this.reached = 0; this.teamScore = [0, 0]; this.flags = null; this.doneIn = this.retryIn = this.held = 0;
+    this.hits = this.reached = 0; this.teamScore = [0, 0]; this.score.fill(0); this.flags = this.area = null; this.doneIn = this.retryIn = this.held = 0;
     const L = this.lesson;
     for (let i = 1; i < SLOTS; i++) { this.slots[i] = null; this.bots[i] = null; this.part[i] = false; this.tanks[i] = newTank(); }
     this.opt.theme = L.theme;
@@ -54,7 +56,7 @@ export class Tutorial extends Game {
     } else {
       const [cols, rows] = L.size, M = { cols, rows, east: new Uint8Array(cols * rows), south: new Uint8Array(cols * rows) };
       for (const [c, r, side] of L.walls) (side === 'e' ? M.east : M.south)[r * cols + c] = 1;
-      this.theme = L.theme; this.setMaze(M); this.flags = null;
+      this.theme = L.theme; this.setMaze(M);
       this.part[0] = true; this.tanks[0] = this.place(L.at, L.face * Math.PI / 180);
       (L.targets || []).forEach((cell, k) => {
         const i = this.addSlot(this.names.target, 0);
@@ -63,6 +65,7 @@ export class Tutorial extends Game {
       });
     }
     if (L.flags) this.flags = new Flags(this, L.flags);
+    if (L.area) this.area = new Area(this, [L.area]);
     this.clearRoundObjects(); this.itemsBack = (L.items || []).map(() => 0);
     this.phase = 'playing';
     this.broadcast(this.mazeMsg()); this.sendRoster();
@@ -94,7 +97,7 @@ export class Tutorial extends Game {
       this.itemsBack[k] -= dt;
       if (this.itemsBack[k] <= 0 && hyp(me.x - x, me.y - y) > C.cell_size) this.items.push({ x, y, kind, life: 1e9 });
     });
-    if (L.flags) { this.flags.safe.fill(0); this.flags.back.fill(1e9); } // the target does not come back
+    if (this.live) { this.live.safe.fill(0); this.live.back.fill(1e9); } // the target does not come back
     if (L.free) { // targets come back
       this.tanks.forEach((t, i) => { if (i && this.part[i] && !t.alive && (t.back = (t.back || 0) + dt) > 2.5) this.tanks[i] = this.place(L.targets[i - 1], Math.PI / 2); });
     } else if (this.done(dt)) this.doneIn = DONE_TIME;
@@ -102,6 +105,7 @@ export class Tutorial extends Game {
   done(dt) {
     const L = this.lesson, me = this.tanks[0];
     if (L.flags) return this.teamScore[0] > 0;
+    if (L.area) return this.score[0] >= 3;
     if (L.marks || L.turn) {
       const [x, y] = this.mark(), there = L.turn ? Math.abs(normAngle(Math.atan2(y - me.y, x - me.x) - me.a)) < 0.07 : hyp(x - me.x, y - me.y) < 15;
       this.held = there ? this.held + dt : 0;

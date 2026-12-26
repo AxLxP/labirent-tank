@@ -90,6 +90,7 @@ ul.note { margin: 0; padding-left: 18px; opacity: .8; } ul.note li { margin-bott
 #top .fl { width: 15px; height: 17px; vertical-align: -3px; margin: 0 4px; } #top .down { transform: rotate(35deg); opacity: .85; }
 @keyframes gone { 50% { opacity: .15; } } #top .taken { animation: gone 1s infinite; }
 .arrowShow { float: right; height: 40px; width: 60px; }
+#top .ar { display: inline-block; min-width: 18px; height: 18px; margin: 0 8px; vertical-align: middle; border: 2px solid #fff; border-radius: 4px; font: 700 11px/14px system-ui; text-align: center; color: #fff; } #top .both { animation: gone .7s infinite; } #top small { margin-left: 10px; font-size: 12px; opacity: .9; }
 /* tutorial */
 #tutBox { top: 8px; left: 50%; transform: translateX(-50%); width: min(430px, 50%); padding: 8px 12px; border-radius: 12px; background: rgba(12,14,18,.82); font-size: 14px; line-height: 1.35; }
 #tutBox:empty { display: none; } #tutBox h3 { opacity: 1; color: #8cc4ff; } #tutBox p { margin: 3px 0 0; }

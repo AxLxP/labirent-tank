@@ -1,5 +1,5 @@
 // The app on every phone: menus, connection to the game (host.js), and the game screen (camera, HUD, spectating).
-import { FLAG, hasTeams, THEME_RANDOM, SLOTS, MANY, C, MAPS, CUSTOM, mapCells, VIEW_W, VIEW_H, viewCenter } from './engine/settings.js';
+import { FLAG, AREA, AREA_TEAMS, isArea, hasTeams, THEME_RANDOM, SLOTS, MANY, C, MAPS, CUSTOM, mapCells, VIEW_W, VIEW_H, viewCenter } from './engine/settings.js';
 import { RULES, ruleOf, applyRules, cleanRules } from './engine/rules.js';
 import { generate, buildWalls, Rng } from './engine/maze.js';
 import { normAngle } from './engine/physics.js';
@@ -75,7 +75,7 @@ function mapPicker(act, opt, enabled = true) {
 }
 
 // ---------------------------------------------------------------- menu and settings
-const savedSingle = { cols: 36, rows: 22, flagGoal: 3, flagTime: 300, flagHome: true, team: 3, ff: false, mode: 0, size: 8, wins: 3, bots: 1, level: 1, map: 0, target: 5, time: 90, theme: THEME_RANDOM, weather: false, ...prefs.get('single', {}) };
+const savedSingle = { cols: 36, rows: 22, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, team: 3, ff: false, mode: 0, size: 8, wins: 3, bots: 1, level: 1, map: 0, target: 5, time: 90, theme: THEME_RANDOM, weather: false, ...prefs.get('single', {}) };
 const savedRoom = { theme: THEME_RANDOM, ...prefs.get('roomOpt', {}) };
 const saved = { rules: cleanRules(prefs.get('rules', {})) }; // the rules of this phone
 applyRules(saved.rules);
@@ -224,7 +224,7 @@ const rulesList = (rules) => { const keys = Object.keys(rules); return keys.leng
 function showArrow() {
   const cv = $('arrowShow'), d = Math.min(3, devicePixelRatio || 1), c = cv.getContext('2d');
   cv.width = 60 * d; cv.height = 40 * d; c.scale(d, d);
-  if (feel.arrow) R.drawArrow(c, 30, 20, -0.5, ARROW[feel.arrow], 1, ARROW_ALPHA);
+  if (feel.arrow) R.drawArrow(c, 30, 20, -0.5, ARROW[feel.arrow], R.FLAG_COLOR[1], ARROW_ALPHA);
 }
 for (const key of ['volume', 'vibrate', 'themes', 'depth', 'slides', 'arrow', ...EFFECTS]) {
   handlers['feel_' + key] = (v) => {
@@ -250,29 +250,36 @@ const weatherStepper = (act, v, enabled) => stepper(T('weather'), act, [[false, 
 const WINS = () => [1, 2, 3, 5].map(n => [n, T('nRounds', n)]);
 const cupNote = (wins) => `<div class="note">${T('cupNote', wins, matchTime(wins))}</div>`;
 
-const flagRows = (act, o, enabled = true) => stepper(T('flagGoal'), act('flagGoal'), [1, 3, 5].map(n => [n, T('nFlags', n)]), o.flagGoal, enabled) +
-  stepper(T('flagTime'), act('flagTime'), [180, 300, 480, 900, 1800].map(n => [n, T('mins', n / 60)]), o.flagTime, enabled) +
+/** The settings of the modes without rounds and what they are about. */
+const MINUTES = () => [180, 300, 480, 900, 1800].map(n => [n, T('mins', n / 60)]);
+const endlessRows = (act, o, enabled = true) => isArea(o.mode) ? stepper(T('areaGoal'), act('areaGoal'), [30, 50, 100, 200, 300, 500].map(n => [n, T('nPoints', n)]), o.areaGoal, enabled) +
+  stepper(T('flagTime'), act('areaTime'), MINUTES(), o.areaTime, enabled) + stepper(T('areaMove'), act('areaMove'), [30, 45, 60, 90, 120, 0].map(n => [n, n ? T('secs', n) : T('never')]), o.areaMove, enabled) +
+  stepper(T('areaArrow'), act('areaArrow'), [[false, T('off')], [true, T('on')]], o.areaArrow, enabled) : flagRows(act, o, enabled);
+const endlessNote = (mode) => `<div class="note">${isArea(mode) ? T('areaNote') + ' ' + T(mode === AREA ? 'areaAlone' : 'areaTeams') : T('flagNote')}</div>`;
+const endless = (mode) => mode === FLAG || isArea(mode);
+const flagRows = (act, o, enabled) => stepper(T('flagGoal'), act('flagGoal'), [1, 3, 5].map(n => [n, T('nFlags', n)]), o.flagGoal, enabled) +
+  stepper(T('flagTime'), act('flagTime'), MINUTES(), o.flagTime, enabled) +
   stepper(T('flagRule'), act('flagHome'), [[true, T('flagRules').true], [false, T('flagRules').false]], o.flagHome, enabled);
 
 // ---------------------------------------------------------------- single player
 function drawSingle() {
-  const o = savedSingle, kind = stepper(T('kind'), 'sMode', [0, FLAG, CUP1, CUP2].map(n => [n, T('kinds')[n]]), o.mode);
-  const act = (k) => 's' + k[0].toUpperCase() + k.slice(1), flag = o.mode === FLAG;
-  $('singleBody').innerHTML = `<div class="cols"><div>` + kind + (flag ? stepper(T('teamSize'), 'sTeam', Array.from({ length: SLOTS / 2 }, (_, i) => [i + 1, `${i + 1}v${i + 1}`]), o.team) + manyWarning(o.team * 2, o) +
-    stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) + flagRows(act, o) + stepper(T('ff'), 'sFf', [[false, T('off')], [true, T('on')]], o.ff) +
-    themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather) + `<div class="note">${T('flagNote')}</div>` : o.mode ? stepper(T('entrants'), 'sSize', [4, 8, 16, 32].map(n => [n, String(n)]), o.size) + manyWarning(o.size) +
-    stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) + stepper(T('winsLabel'), 'sWins', WINS(), o.wins) + cupNote(o.wins) + themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather) : stepper('Bot', 'sBots', Array.from({ length: SLOTS - 1 }, (_, i) => [i + 1, String(i + 1)]), o.bots) + manyWarning(o.bots + 1, o) +
+  const o = savedSingle, kind = stepper(T('kind'), 'sMode', [0, FLAG, AREA_TEAMS, AREA, CUP1, CUP2].map(n => [n, T('kinds')[n]]), o.mode);
+  const act = (k) => 's' + k[0].toUpperCase() + k.slice(1), twoTeams = hasTeams(o.mode), bots = stepper('Bot', 'sBots', Array.from({ length: SLOTS - 1 }, (_, i) => [i + 1, String(i + 1)]), o.bots) + manyWarning(o.bots + 1, o);
+  $('singleBody').innerHTML = `<div class="cols"><div>` + kind + (endless(o.mode) ? (twoTeams ? stepper(T('teamSize'), 'sTeam', Array.from({ length: SLOTS / 2 }, (_, i) => [i + 1, `${i + 1}v${i + 1}`]), o.team) + manyWarning(o.team * 2, o) : bots) +
+    stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) + endlessRows(act, o) + (twoTeams ? stepper(T('ff'), 'sFf', [[false, T('off')], [true, T('on')]], o.ff) : '') +
+    themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather) + endlessNote(o.mode) : o.mode ? stepper(T('entrants'), 'sSize', [4, 8, 16, 32].map(n => [n, String(n)]), o.size) + manyWarning(o.size) +
+    stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) + stepper(T('winsLabel'), 'sWins', WINS(), o.wins) + cupNote(o.wins) + themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather) : bots +
     stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) +
     stepper(T('target'), 'sTarget', TARGETS.map(n => [n, targetText(n, o.bots === 1)]), o.target) +
     stepper(T('time'), 'sTime', TIME_OPTIONS(), o.time) + themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather)) + `</div><div class="wide">` + mapPicker(act, o) + rulesButton() + '</div></div>';
   drawPreview($('singleBody').querySelector('.maps'), o);
 }
-for (const [act, key] of [['sMode', 'mode'], ['sTeam', 'team'], ['sFlagGoal', 'flagGoal'], ['sFlagTime', 'flagTime'], ['sFlagHome', 'flagHome'], ['sFf', 'ff'], ['sSize', 'size'], ['sWins', 'wins'], ['sBots', 'bots'], ['sLevel', 'level'], ['sTarget', 'target'], ['sMap', 'map'], ['sCols', 'cols'], ['sRows', 'rows'], ['sTime', 'time'], ['sTheme', 'theme'], ['sWeather', 'weather']]) {
+for (const [act, key] of [['sMode', 'mode'], ['sTeam', 'team'], ['sFlagGoal', 'flagGoal'], ['sFlagTime', 'flagTime'], ['sFlagHome', 'flagHome'], ['sAreaGoal', 'areaGoal'], ['sAreaTime', 'areaTime'], ['sAreaMove', 'areaMove'], ['sAreaArrow', 'areaArrow'], ['sFf', 'ff'], ['sSize', 'size'], ['sWins', 'wins'], ['sBots', 'bots'], ['sLevel', 'level'], ['sTarget', 'target'], ['sMap', 'map'], ['sCols', 'cols'], ['sRows', 'rows'], ['sTime', 'time'], ['sTheme', 'theme'], ['sWeather', 'weather']]) {
   handlers[act] = (v) => { savedSingle[key] = JSON.parse(v); prefs.set('single', savedSingle); drawSingle(); };
 }
 handlers.startSingle = () => {
   const o = savedSingle;
-  startWorker({ bots: Array(o.mode === FLAG ? o.team * 2 - 1 : o.mode ? o.size - 1 : o.bots).fill(o.level), opt: { mode: o.mode, wins: o.wins, level: o.level, ff: o.mode === FLAG && o.ff, flagGoal: o.flagGoal, flagTime: o.flagTime, flagHome: o.flagHome, time: o.time, target: o.target, map: o.map, cols: o.cols, rows: o.rows, rules: saved.rules, theme: o.theme, weather: o.weather } }, 'single');
+  startWorker({ bots: Array(hasTeams(o.mode) ? o.team * 2 - 1 : isCup(o.mode) ? o.size - 1 : o.bots).fill(o.level), opt: { mode: o.mode, wins: o.wins, level: o.level, ff: hasTeams(o.mode) && o.ff, flagGoal: o.flagGoal, flagTime: o.flagTime, flagHome: o.flagHome, areaGoal: o.areaGoal, areaTime: o.areaTime, areaMove: o.areaMove, areaArrow: o.areaArrow, time: o.time, target: o.target, map: o.map, cols: o.cols, rows: o.rows, rules: saved.rules, theme: o.theme, weather: o.weather } }, 'single');
 };
 
 // ---------------------------------------------------------------- rooms: open, find, connect
@@ -399,12 +406,12 @@ function drawRoom() {
   const st = (label, key, options) => stepper(T(label), 'opt_' + key, options, opt[key], host);
   $('roomOpts').innerHTML = st('kind', 'mode', named(T('kinds'))) + mapPicker((k) => 'opt_' + k, opt, host) + themeStepper('opt_theme', opt.theme, host) + weatherStepper('opt_weather', opt.weather, host) +
     (teams ? st('split', 'pick', [[0, T('splitPick')], [1, T('splitAuto')]]) : '') + (teams || pairs ? st('ff', 'ff', [[false, T('off')], [true, T('on')]]) : '') +
-    (opt.mode === FLAG ? flagRows((k) => 'opt_' + k, opt, host) + `<div class="note">${T('flagNote')}</div>` : cupOn ? st('winsLabel', 'wins', WINS()) + st('fillLevel', 'level', named(T('levels'))) + cupNote(opt.wins) : st('time', 'time', TIME_OPTIONS()) +
+    (endless(opt.mode) ? endlessRows((k) => 'opt_' + k, opt, host) + endlessNote(opt.mode) : cupOn ? st('winsLabel', 'wins', WINS()) + st('fillLevel', 'level', named(T('levels'))) + cupNote(opt.wins) : st('time', 'time', TIME_OPTIONS()) +
     st('target', 'target', TARGETS.map(n => [n, targetText(n, teams || players.length === 2)])));
   $('roomOpts').insertAdjacentHTML('beforeend', host ? rulesButton() : rulesList(opt.rules));
   drawPreview($('roomOpts').querySelector('.maps'), opt);
 }
-for (const key of ['map', 'cols', 'rows', 'theme', 'weather', 'mode', 'pick', 'ff', 'time', 'target', 'wins', 'level', 'flagGoal', 'flagTime', 'flagHome']) {
+for (const key of ['map', 'cols', 'rows', 'theme', 'weather', 'mode', 'pick', 'ff', 'time', 'target', 'wins', 'level', 'flagGoal', 'flagTime', 'flagHome', 'areaGoal', 'areaTime', 'areaMove', 'areaArrow']) {
   handlers['opt_' + key] = (v) => {
     const value = { [key]: JSON.parse(v) };
     prefs.set('roomOpt', Object.assign(savedRoom, value));
@@ -538,7 +545,7 @@ function happened({ what, x, y, owner, bullet, angle, phase }, st) {
   else if (phase === 'roundover') {
     const team = hasTeams(roster.opt.mode);
     play(st.draw || (st.rw < 0 && st.wt < 0) ? 'draw' : (team ? st.wt === (bySlot[myId] || {}).tm : st.rw === myId) ? 'win' : 'lose');
-  } else if (phase === 'matchover') { const [a, b] = st.ts, me = bySlot[myId]; play(!st.flag || !me ? 'win' : a === b ? 'draw' : (a > b ? 0 : 1) === me.tm ? 'win' : 'lose'); }
+  } else if (phase === 'matchover') { const [a, b] = st.ts, me = bySlot[myId]; play(st.area && !hasTeams(roster.opt.mode) ? (Math.max(...st.score) === st.score[myId] ? 'win' : 'lose') : !(st.flag || st.area) || !me ? 'win' : a === b ? 'draw' : (a > b ? 0 : 1) === me.tm ? 'win' : 'lose'); }
 }
 
 function feedLine(html) {
@@ -559,7 +566,16 @@ function flagEvent(kind, x, y, a, b) {
   else if (kind === 'home') { notice(T('fHome')[other]); if (mine) play('pick', 0.5); }
   else { notice(T('fCap')[other]); play(mine ? 'lose' : 'win', 0.7); R.burst(x, y, [R.FLAG_COLOR[1 - b], '#ffd75e', '#fff'], 36, 120); }
 }
+/** own: side a holds the area now, before that it was side b (-1: nobody); soon: it moves in a moment; moved. */
+function areaEvent(kind, x, y, a, b) {
+  const team = hasTeams(roster.opt.mode), me = team ? (bySlot[myId] || {}).tm : myId;
+  if (kind === 'soon') notice(T('areaSoon'));
+  else if (kind === 'moved') { notice(T('areaMoved')); play('pick', 0.6); }
+  else if (a === me) { notice(T(team ? 'areaOurs' : 'areaMine')); play('pick', 0.6); if (b !== -1) R.burst(x, y, ['#ffd75e', '#fff'], 20, 90); }
+  else if (b === me || (team && b === -1)) { notice(T(team ? 'areaTheirs' : 'areaLost')); play('alarm', 0.45); }
+}
 function effect([, kind, x, y, a, b]) {
+  if (kind === 'own' || kind === 'soon' || kind === 'moved') { if (!special) areaEvent(kind, x, y, a, b); return; }
   if (kind === 'take' || kind === 'drop' || kind === 'home' || kind === 'cap') { if (!special) flagEvent(kind, x, y, a, b); }
   else if (kind === 'kill') {
     R.burst(x, y, [R.colorOf(b), '#f5b041', '#555'], 36, 110);
@@ -648,7 +664,7 @@ function frame(now) {
   const st = sample(performance.now());
   if (!st) return;
   if (!paused) R.updateEffects(dt, st);
-  const me = st.tanks[myId], dead = !st.tut && !st.practice && !st.flag && !(me && me[3]) && now - diedAt > 1000;
+  const me = st.tanks[myId], dead = !st.tut && !st.practice && !st.flag && !st.area && !(me && me[3]) && now - diedAt > 1000;
   if (dead) { const ids = living(st); if (!ids.includes(watching) && ids.length) watching = ids[0]; }
   const cam = camera(st, dead && watching >= 0 ? watching : myId, dt, dead), time = now / 1000;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -661,26 +677,28 @@ function frame(now) {
     const part = placeMini(cam, now < miniUntil);
     miniAlpha += ((now < miniUntil ? 1 : MINI_ALPHA) - miniAlpha) * Math.min(1, dt * 10);
     R.drawMiniMap(ctx, mini, part, st, cam, miniAlpha);
-    if (st.flag && feel.arrow) drawArrows(st, cam);
+    if (feel.arrow && (st.flag || (st.area && st.area.arrow))) drawArrows(st, cam);
     drawStick();
   }
   hud(st, dead);
 }
-// Capture the flag: small arrows towards whoever carries a flag outside the screen, in the color of the flag.
+// Small arrows to what is outside the screen: whoever carries a flag, in the color of the flag; the area, in the color of
+// who holds it, and in its last seconds also the next place (white).
 const ARROW = [0, 10, 14, 19], ARROW_ALPHA = 0.8;
 function drawArrows(st, cam) {
   const s = sw / cam.w, r = ARROW[feel.arrow], me = st.tanks[myId], pad = r + 6;
   const boxes = ['turnL', 'turnR', 'fire', 'mini'].map(id => { const e = $(id); return [e.offsetLeft, e.offsetTop, e.offsetLeft + e.offsetWidth, e.offsetTop + e.offsetHeight]; });
   boxes.push([Math.min(boxes[0][0], boxes[1][0]), boxes[0][1] - 20, Math.max(boxes[0][2], boxes[1][2]), sh]); // the joystick between the turn buttons
-  st.flag.f.forEach(([, , on, by], team) => {
-    if (on !== 1 || by === myId) return;
-    const t = st.tanks[by], x = (t[0] - cam.cx) * s + sw / 2, y = (t[1] - cam.cy) * s + sh / 2;
+  const to = st.flag ? st.flag.f.map(([, , on, by], team) => on === 1 && by !== myId && [st.tanks[by], R.FLAG_COLOR[team]]).filter(Boolean)
+    : [[st.area.at, R.areaColor(st.area)], ...(st.area.next ? [[st.area.next, '#fff']] : [])];
+  to.forEach(([t, color]) => {
+    const x = (t[0] - cam.cx) * s + sw / 2, y = (t[1] - cam.cy) * s + sh / 2;
     if (x > 0 && x < sw && y > 0 && y < sh) return;
     const a = Math.atan2(t[1] - me[1], t[0] - me[0]);
     let px, py, k = 1; // on an oval around the middle; further in where a button is
     do { px = sw / 2 + Math.cos(a) * sw * 0.34 * k; py = sh / 2 + Math.sin(a) * sh * 0.33 * k; k -= 0.06; }
     while (k > 0.3 && boxes.some(([x0, y0, x1, y1]) => px > x0 - pad && px < x1 + pad && py > y0 - pad && py < y1 + pad));
-    R.drawArrow(ctx, px, py, a, r, team, ARROW_ALPHA);
+    R.drawArrow(ctx, px, py, a, r, color, ARROW_ALPHA);
   });
 }
 function drawStick() {
@@ -722,7 +740,10 @@ function hud(st, dead) {
   const me = st.tanks[myId], teams = hasTeams(roster.opt.mode), ps = roster.players;
   const col = (c, v) => `<span style="color:${esc(c)}">${v}</span>`;
   const flag = (t) => st.flag ? `<svg class="fl ${['', 'taken', 'down'][st.flag.f[t][2]]}" viewBox="0 0 15 17"><path d="M2 1v15" stroke="#f2ead8" stroke-width="2"/><path d="M3 1.5h11v8H3z" fill="${R.FLAG_COLOR[t]}"/></svg>` : '';
-  const score = teams ? flag(0) + col('#ff7a70', st.ts[0]) + ' : ' + col('#7db4ff', st.ts[1]) + flag(1)
+  const ar = st.area, area = !ar ? '' : `<i class="ar${ar.on === 2 ? ' both' : ''}" style="background:${ar.on === 1 ? R.areaColor(ar) : 'transparent'}">${ar.left >= 0 ? ar.left : ''}</i>`;
+  const lead = ar && !teams ? ps.reduce((p, q) => st.score[q.s] > st.score[p.s] ? q : p, ps[0]) : null; // free-for-all: also who is ahead
+  const score = lead && ps.length > 2 ? `${T('score')} ${st.score[myId]}${area}` + (st.score[lead.s] > st.score[myId] ? `<small>${col(R.textColor(lead.c), esc(lead.n))} ${st.score[lead.s]}</small>` : '')
+    : ar ? (teams ? col('#ff7a70', st.ts[0]) + area + col('#7db4ff', st.ts[1]) : `${esc(ps[0].n)} ${st.score[ps[0].s]}${area}${st.score[ps[1].s]} ${esc(ps[1].n)}`) : teams ? flag(0) + col('#ff7a70', st.ts[0]) + ' : ' + col('#7db4ff', st.ts[1]) + flag(1)
     : ps.length === 2 ? `${esc(ps[0].n)} ${st.score[ps[0].s]} : ${st.score[ps[1].s]} ${esc(ps[1].n)}` : T('score') + ' ' + st.score[myId];
   const s = Math.ceil(st.rt);
   put('top', `<span>${score}</span>` + (st.rt >= 0 ? `<span>${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</span>` : ''));
@@ -736,13 +757,14 @@ function hud(st, dead) {
     const v = teams ? st.ts : ps.map(p => st.score[p.s]), best = Math.max(...v), first = v.indexOf(best);
     msg = (v.lastIndexOf(best) !== first ? T('draw') : esc(T('matchWon', teams ? T('teamNames')[first] : ps[first].n))) + `<small>${T('backLobby')}</small>`;
   } else if (!st.part[myId]) msg = `<small>${T('late')}</small>`;
-  if (st.flag) flagHud();
-  function flagHud() {
-    const left = st.flag.back.find(([i]) => i === myId), own = bySlot[myId] && bySlot[myId].tm;
-    if (st.phase === 'starting') msg = T('getReady') + `<small>${T('flagStart')}</small>`;
+  if (st.flag || st.area) endlessHud(st.flag || st.area);
+  function endlessHud(live) {
+    const left = live.back.find(([i]) => i === myId), own = bySlot[myId] && bySlot[myId].tm;
+    if (st.phase === 'starting') msg = T('getReady') + `<small>${T(st.flag ? 'flagStart' : 'areaStart')}</small>`;
     else if (st.phase === 'playing') msg = !me[3] && left ? `<small>${T('backIn', left[1])}</small>` : '';
-    if (st.flag.g && !goldenSeen) notice(T('goldenFlag'));
-    goldenSeen = st.flag.g;
+    if (live.g && !goldenSeen) notice(T(st.flag ? 'goldenFlag' : 'goldenPoint'));
+    goldenSeen = live.g;
+    if (!st.flag) return;
     const other = st.flag.f[1 - own], home = R.bases()[own];
     if (other && other[3] === myId && st.flag.need && st.flag.f[own][2] && Math.hypot(me[0] - home[0], me[1] - home[1]) < 30) notice(T('needOwn'));
   }
@@ -779,13 +801,13 @@ function hud(st, dead) {
 }
 
 function drawList() {
-  const st = snaps[snaps.length - 1], { opt, players, teamScore } = roster, teams = hasTeams(opt.mode), flags = opt.mode === FLAG;
+  const st = snaps[snaps.length - 1], { opt, players, teamScore } = roster, teams = hasTeams(opt.mode), flags = opt.mode === FLAG, area = isArea(opt.mode);
   const score = (p) => st ? st.score[p.s] : 0;
-  const row = (p) => `<tr class="${p.s === myId ? 'me' : ''} ${st && !st.tanks[p.s][3] ? 'out' : ''}"><td><b style="color:${R.textColor(p.c)}">${esc(p.n)}</b>${p.bot >= 0 ? ` <small>${T('levels')[p.bot]}</small>` : ''}</td><td>${p.k} / ${p.d}</td><td>${flags ? p.fc + ' / ' + p.fr : teams ? '' : score(p)}</td></tr>`;
+  const row = (p) => `<tr class="${p.s === myId ? 'me' : ''} ${st && !st.tanks[p.s][3] ? 'out' : ''}"><td><b style="color:${R.textColor(p.c)}">${esc(p.n)}</b>${p.bot >= 0 ? ` <small>${T('levels')[p.bot]}</small>` : ''}</td><td>${p.k} / ${p.d}</td><td>${flags ? p.fc + ' / ' + p.fr : teams && area ? T('secs', p.ah) : teams ? '' : score(p)}</td></tr>`;
   const head = (a, b) => `<tr><th>${a}</th><th>${T('kd')}</th><th>${b}</th></tr>`;
-  const body = teams ? [0, 1].map(t => head(T('teamNames')[t] + (flags ? ': ' + teamScore[t] : ''), flags ? T('flagsShort') : teamScore[t]) + players.filter(p => p.tm === t).map(row).join('')).join('')
+  const body = teams ? [0, 1].map(t => head(T('teamNames')[t] + (flags || area ? ': ' + (st ? st.ts : teamScore)[t] : ''), flags ? T('flagsShort') : area ? T('areaShort') : teamScore[t]) + players.filter(p => p.tm === t).map(row).join('')).join('')
     : head(T('players'), T('score')) + players.slice().sort((a, b) => score(b) - score(a)).map(row).join('');
-  $('list').innerHTML = `<table>${body}</table><div class="note">${T('targetTag', flags ? T('nFlags', opt.flagGoal) : targetText(opt.target, teams || players.length === 2))} · ${T('net')}: ${ping.toFixed(0)} ms · ${T('fps')}: ${fps.toFixed(0)}</div>`;
+  $('list').innerHTML = `<table>${body}</table><div class="note">${T('targetTag', flags ? T('nFlags', opt.flagGoal) : area ? T('nPoints', opt.areaGoal) : targetText(opt.target, teams || players.length === 2))} · ${T('net')}: ${ping.toFixed(0)} ms · ${T('fps')}: ${fps.toFixed(0)}</div>`;
 }
 setInterval(() => { if ($('list').classList.contains('on') && roster) drawList(); }, 500);
 handlers.list = () => {

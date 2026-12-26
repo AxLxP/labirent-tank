@@ -2,7 +2,7 @@
 // Units: s seconds, u/s map units per second (a cell is 40 units at first), % a share, x times, deg degrees, on switch.
 export const RULE_TEXTS = {
   en: {
-    cats: { tank: 'Tank and round', bullet: 'Normal bullet', maze: 'Maze', items: 'Power-ups: how many', weights: 'Power-ups: which ones', laser: 'Laser', gatling: 'Gatling', bomb: 'Frag bomb', missile: 'Homing missile', mine: 'Mine', passive: 'Shield, speed, invisibility, aim line', bots: 'Bots', flag: 'Capture the flag' },
+    cats: { tank: 'Tank and round', bullet: 'Normal bullet', maze: 'Maze', items: 'Power-ups: how many', weights: 'Power-ups: which ones', laser: 'Laser', gatling: 'Gatling', bomb: 'Frag bomb', missile: 'Homing missile', mine: 'Mine', passive: 'Shield, speed, invisibility, aim line', bots: 'Bots', flag: 'Capture the flag, hold the area' },
     units: { s: ' s', 'u/s': '', '%': '%', x: '×', deg: '°', 'deg/s': '°/s' },
     weights: ['How often it appears compared with the others', 'Off'],
     rules: {
@@ -18,11 +18,11 @@ export const RULE_TEXTS = {
       mine_count: ['Mines', ''], mine_arm: ['Armed after', 's'], mine_hide: ['Hidden after', 's'],
       shield_time: ['Shield', 's'], speed_time: ['Speed: time', 's'], speed_mul: ['Speed: factor', 'x'], invis_time: ['Invisibility', 's'], aim_time: ['Aim line', 's'],
       bot_hint: ['Goes looking for opponents after', 's', 'Only on maps bigger than "Large": a bot that has seen nobody for so long goes near the nearest opponent, without knowing the exact place'],
-      flag_back: ['Back after a hit', 's'], flag_safe: ['Protected after coming back', 's', 'Firing or taking a flag ends it'], flag_lie: ['Flag on the ground goes home after', 's'],
+      flag_back: ['Back after a hit', 's'], flag_safe: ['Protected after coming back', 's', 'Firing, taking a flag or entering the area ends it'], flag_lie: ['Flag on the ground goes home after', 's'],
     },
   },
   tr: {
-    cats: { tank: 'Tank ve round', bullet: 'Normal mermi', maze: 'Labirent', items: 'Güçler: ne kadar çıksın', weights: 'Güçler: hangileri çıksın', laser: 'Lazer', gatling: 'Makineli', bomb: 'Parça bombası', missile: 'Güdümlü füze', mine: 'Mayın', passive: 'Kalkan, hız, görünmezlik, nişan', bots: 'Botlar', flag: 'Bayrak kapma' },
+    cats: { tank: 'Tank ve round', bullet: 'Normal mermi', maze: 'Labirent', items: 'Güçler: ne kadar çıksın', weights: 'Güçler: hangileri çıksın', laser: 'Lazer', gatling: 'Makineli', bomb: 'Parça bombası', missile: 'Güdümlü füze', mine: 'Mayın', passive: 'Kalkan, hız, görünmezlik, nişan', bots: 'Botlar', flag: 'Bayrak kapma ve alan tutma' },
     units: { s: ' sn', 'u/s': '', '%': '%', x: '×', deg: '°', 'deg/s': '°/sn' },
     weights: ['Diğerlerine göre ne sıklıkta çıkacağı', 'Kapalı'],
     rules: {
@@ -38,7 +38,7 @@ export const RULE_TEXTS = {
       mine_count: ['Mayın sayısı', ''], mine_arm: ['Kurulma süresi', 's'], mine_hide: ['Gizlenme süresi', 's'],
       shield_time: ['Kalkan', 's'], speed_time: ['Hız: süre', 's'], speed_mul: ['Hız: kaç kat', 'x'], invis_time: ['Görünmezlik', 's'], aim_time: ['Nişan çizgisi', 's'],
       bot_hint: ['Rakip aramaya çıkma', 's', 'Yalnızca “Büyük”ten büyük haritalarda: bu kadar süre kimseyi görmeyen bot en yakın rakibin bölgesine gider, tam yerini bilmez'],
-      flag_back: ['Vurulunca dönüş', 's'], flag_safe: ['Dönünce koruma', 's', 'Ateş etmek veya bayrak almak bitirir'], flag_lie: ['Yerdeki bayrak üsse döner', 's'],
+      flag_back: ['Vurulunca dönüş', 's'], flag_safe: ['Dönünce koruma', 's', 'Ateş etmek, bayrak almak veya alana girmek bitirir'], flag_lie: ['Yerdeki bayrak üsse döner', 's'],
     },
   },
 };

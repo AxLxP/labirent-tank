@@ -300,6 +300,13 @@ A separate, self-contained version for phones; the Python version does not chang
   `[x, y, 0 home / 1 taken / 2 down, carrier, seconds]`, `g` golden flag, `need`, `back`, `safe`), players in the roster have `fc`/`fr`
   (brought/saved flags), fx kinds `take drop home cap` (`a` who, -1 nobody; `b` team of the flag). `Flags.job` tells every bot what to
   do; everybody knows where the flags are, so bots may too. Attackers and carriers fire while driving instead of stopping.
+- **Modes without rounds:** `engine/endless.js` (`Endless`) has what capture the flag and holding an area share: coming back, protection,
+  match clock, golden point; `game.live` is the one that runs (`game.flags` or `game.area`), null in the modes with rounds.
+- **Holding an area:** `opt.mode` 5 (`AREA`, everybody for himself) and 6 (`AREA_TEAMS`), options `areaGoal`, `areaTime`, `areaMove` (0 never),
+  `areaArrow`. `engine/area.js`: `carveYards` opens 3-24 yards of 3 x 3 cells in a normal maze before the match; the area moves between
+  them, the maze never changes. Points are in `score` (alone) or `teamScore`; hits give none. The state has `area` (`at`, `on` 0 empty /
+  1 held / 2 contested, `h` side that holds it, `left` seconds and `next` in the last 10 s, `arrow`, `g`, `back`, `safe`), the roster `ah`
+  (seconds inside), fx kinds `own` (`a` new side, `b` the one before, -1 nobody), `soon`, `moved`. `Area.job` tells the bots what to do.
 - **Done:** connection test, engine, single player, rooms; the owner played both modes on a Redmi Note 13 (host) and a Galaxy
   Tab S6 Lite without any stutter, and is happy with the controls. **Next:** `mobile/TODO.md`, which records the
   owner's wishes: start an item only when the owner asks for it.
@@ -347,6 +354,10 @@ A separate, self-contained version for phones; the Python version does not chang
   exception from "never opponents") and by a small arrow at the edge of the view, only while he is outside of it; its size is in the
   settings. Invisibility does not work while carrying. When a flag is taken, dropped, back or scored: a short small text below the
   score for 2.6 s, and as long as the flag is away its small icon in the score line blinks. No large or permanent texts.
+- Holding an area: one area that moves to another yard; two teams or everybody for himself, chosen at the setup. The side with more tanks
+  inside gets 1 point per second whatever the difference, nobody when it is equal. The walls never change during a match. A small arrow
+  to the area can be switched on or off at the setup, for all players; the overview map always shows it. Color of the holder, white when
+  empty, blinking when contested; the next place is shown 10 s before. Only short small texts.
 - Settings: everything that `settings.txt` offers can be changed in the app; categories open and close one at a time. In a room the host's
   rules count for everybody and guests see what was changed. Bots searching for opponents on big maps is a setting, on by default.
 - Behind the menu: pictures of the game that fade into each other, a new one every 2.5 s, not a live game.

@@ -117,7 +117,7 @@ export class Bot {
 
   /** Returns [input, fire]. */
   decide(g, me, pl, dt) {
-    this.job = g.flags ? g.flags.job(this, me) : null;
+    this.job = g.live ? g.live.job(this, me) : null;
     if (me.weapon !== PW_NONE) {
       const r = this.useWeapon(g, me, pl, dt);
       if (r) return r;
@@ -277,7 +277,7 @@ export class Bot {
   chooseGoal(g, me, pl) {
     const cell = g.cellOf(me.x, me.y), blocked = this.blockedCells(g);
     const { job } = this;
-    let best = (job && job.urgent ? 2 : this.lvl.itemRange) + 1, goal = null, plD = 1 << 30;
+    let best = (job && (job.urgent || job.stay) ? 2 : this.lvl.itemRange) + 1, goal = null, plD = 1 << 30;
     if (this.visible) plD = F.findPath(g.M, g.cellOf(pl.x, pl.y), cell).length || plD;
     for (const it of g.items) {
       if ((isWeapon(it.kind) ? me.weapon : me.passive) !== PW_NONE || !g.inView(me, it.x, it.y)) continue;
@@ -287,7 +287,7 @@ export class Bot {
     }
     this.goalIsPlayer = false;
     if (goal) return goal;
-    if (job && (job.urgent || !this.visible || plD > 3)) { this.goalIsPlayer = job.tank; return [job.x, job.y]; }
+    if (job && (job.urgent || job.stay || !this.visible || plD > 3)) { this.goalIsPlayer = job.tank; return [job.x, job.y]; }
     if (this.visible) { this.goalIsPlayer = true; return [pl.x, pl.y]; }
     if (this.last && !this.wander && dist(me, this.last) > C.cell_size * 0.5) return [this.last.x, this.last.y];
     if (g.vision) this.last = null; // looked there: from now on search the maze

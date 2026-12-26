@@ -28,9 +28,5 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
 - [x] Tournament 1v1 and 2v2 (0.13), alone or in a room; the decisions are in AGENTS.md
 - [x] Capture the flag (0.14), alone or in a room; the decisions are in AGENTS.md
 - [x] Game rules in the settings, own and mega map sizes, 32 tanks, tournament for 32 (0.15); the owner likes it
-- [ ] Holding an area, planned for 0.16. Decided by the owner: one area that moves; two teams or everybody for himself, chosen at the
-  setup; the side with more tanks inside gets the points, nobody when it is equal. Proposed, waiting for the owner's go-ahead: yard of
-  3 x 3 cells, 1 point per second, moves every 60 s (new place shown 10 s before, not too far away on big maps), 100 points or 5 minutes,
-  back 3 s after a hit at a place away from opponents, overview map shows the area, bots play it, a tutorial lesson. The arrow to the area can be switched on or off at the setup (owner).
-  The maze does not change during a match: several yards are part of it from the start, the area moves from one to another
+- [x] Holding an area (0.16), alone or in a room; the decisions are in AGENTS.md; not yet tried on the owner's phone
 - [ ] (postponed by the owner) Reconnect after a lost connection, see section 3

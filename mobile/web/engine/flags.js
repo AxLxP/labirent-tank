@@ -1,25 +1,21 @@
 // Capture the flag (phone version only): what the normal game gets in addition when opt.mode is FLAG. Two bases in a
-// mirrored maze, no rounds: who is hit comes back at the own base. Game calls the methods below (game.flags).
+// mirrored maze, no rounds: who is hit comes back at the own base. Game calls the methods below (game.flags and game.live).
 import { C } from './settings.js';
 import { hyp, bfs } from './physics.js';
+import { Endless } from './endless.js';
 
-// seconds until a hit tank is back, how long it is protected then (firing ends it), and until a flag on the ground goes
-// home by itself: flag_back, flag_safe, flag_lie in C
-export const GOLDEN_FLAG = 120;            // a tie when the time is up: the next flag wins; none in that time: a draw
 export const HOME = 0, TAKEN = 1, DOWN = 2;
 const BASE_R = 20;
-export const MINE_LIFE = 60;               // there are no rounds that clear them away
 
-export class Flags {
+export class Flags extends Endless {
   /** bases: cells of the red and the blue base. goal: flags to win; time: seconds; needHome: scoring needs the own flag at home. */
   constructor(g, bases, { goal = Infinity, time = Infinity, needHome = true } = {}) {
-    this.g = g; this.goal = goal; this.clock = time; this.needHome = needHome; this.golden = false;
+    super(g, time);
+    this.goal = goal; this.needHome = needHome;
     this.bases = bases.map(b => g.cellCenter(b)); this.cells = bases;
     this.list = this.bases.map(([x, y]) => ({ x, y, on: HOME, by: -1, t: 0 })); // by team
-    this.back = g.slots.map(() => 0); this.safe = g.slots.map(() => 0);
     this.near = bases.map(([c, r]) => bfs(g.M, c, r));
   }
-  team(i) { return this.g.slots[i].team; }
   carries(i) { return this.list.some(f => f.by === i); }
 
   /** Puts tank i on a free cell near its base, away from living tanks. */
@@ -32,10 +28,7 @@ export class Flags {
         if (v > 0 && v <= r && !g.tanks.some(t => t.alive && hyp(t.x - x, t.y - y) < C.cell_size * 0.9)) cells.push(k);
       });
     }
-    const k = cells[g.rng.range(cells.length)] || 0;
-    g.placeTank(i, [k % g.M.cols, Math.floor(k / g.M.cols)]);
-    this.back[i] = 0; this.safe[i] = C.flag_safe;
-    if (g.bots[i]) g.bots[i].reset();
+    this.putAt(i, cells[g.rng.range(cells.length)] || 0);
   }
   /** Tank i was hit or its player left. */
   drop(i) {
@@ -52,12 +45,7 @@ export class Flags {
 
   step(dt) {
     const g = this.g;
-    g.slots.forEach((s, i) => {
-      if (!s) return;
-      if (!g.part[i]) { g.part[i] = true; this.spawn(i); g.sendRoster(); return; } // joined during the match
-      if (this.safe[i] > 0) this.safe[i] -= dt;
-      if (!g.tanks[i].alive && (this.back[i] -= dt) <= 0) this.spawn(i);
-    });
+    this.comeBack(dt);
     this.list.forEach((f, team) => {
       if (f.by >= 0) { f.x = g.tanks[f.by].x; f.y = g.tanks[f.by].y; return; }
       if (f.on === DOWN && (f.t -= dt) <= 0) this.goHome(team, -1);
@@ -77,19 +65,15 @@ export class Flags {
       s.caps = (s.caps || 0) + 1; g.teamScore[own]++;
       g.addEvent('cap', x, y, f.by, team);
       this.goHome(team, null);
-      if (this.golden || g.teamScore[own] >= this.goal) this.finish();
+      if (this.golden || g.teamScore[own] >= this.goal) g.endMatch();
       g.sendRoster();
     });
-    if (g.phase === 'playing' && (this.clock -= dt) <= 0) {
-      if (this.golden || g.teamScore[0] !== g.teamScore[1]) this.finish();
-      else { this.golden = true; this.clock = GOLDEN_FLAG; }
-    }
+    this.tick(dt, g.teamScore[0] === g.teamScore[1]);
   }
-  finish() { this.g.endMatch(); }
 
   state() {
-    const r = (v) => Math.round(v * 10) / 10, some = (a) => a.map((v, i) => [i, Math.ceil(v)]).filter(([i, v]) => v > 0 && this.g.slots[i]);
-    return { f: this.list.map(f => [r(f.x), r(f.y), f.on, f.by, Math.ceil(f.t)]), g: this.golden, need: this.needHome, back: some(this.back), safe: some(this.safe).map(([i]) => i) };
+    const r = (v) => Math.round(v * 10) / 10;
+    return { ...this.common(), f: this.list.map(f => [r(f.x), r(f.y), f.on, f.by, Math.ceil(f.t)]), need: this.needHome };
   }
 
   // ---------------------------------------------------------------- bots

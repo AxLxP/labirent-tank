@@ -431,18 +431,36 @@ function drawFlags(st, time, carried) {
   });
 }
 /** Just back at the base: protected for a moment. */
-function drawSafe(st, time) {
-  for (const i of st.flag.safe) {
+function drawSafe(list, st, time) {
+  for (const i of list) {
     const t = st.tanks[i]; if (!t[3]) continue;
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.globalAlpha = 0.55 + 0.35 * Math.sin(time * 12); ctx.setLineDash([5, 4]); ctx.lineDashOffset = time * 20;
     ctx.beginPath(); ctx.arc(t[0], t[1], C.tank_r * 1.6, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0; ctx.globalAlpha = 1;
   }
 }
 /** Small arrow on the screen; r: size in pixels. */
-export function drawArrow(c, x, y, angle, r, team, alpha) {
+export function drawArrow(c, x, y, angle, r, color, alpha) {
   c.save(); c.translate(x, y); c.rotate(angle); c.globalAlpha = alpha;
   c.beginPath(); c.moveTo(r, 0); c.lineTo(-r * 0.75, -r * 0.72); c.lineTo(-r * 0.35, 0); c.lineTo(-r * 0.75, r * 0.72); c.closePath();
-  c.lineJoin = 'round'; c.fillStyle = FLAG_COLOR[team]; c.strokeStyle = '#fff'; c.lineWidth = Math.max(1.2, r * 0.13); c.fill(); c.stroke();
+  c.lineJoin = 'round'; c.fillStyle = color; c.strokeStyle = color === '#fff' ? '#1d2128' : '#fff'; c.lineWidth = Math.max(1.2, r * 0.13); c.fill(); c.stroke();
+  c.restore();
+}
+
+// ---------------- Holding an area ----------------
+/** Color of the side that holds the area; white: nobody. */
+export const areaColor = (a) => a.on !== 1 ? '#fff' : teamMode ? FLAG_COLOR[a.h] : colorOf(a.h);
+/** The open yard on the floor; the next place is only outlined. time: null in the overview map (does not blink). */
+function drawArea(c, a, time, line = 2) {
+  const h = 1.5 * C.cell_size - C.wall_t, box = ([x, y]) => [x - h, y - h, 2 * h, 2 * h], blink = a.on === 2 && time !== null ? 0.5 + 0.5 * Math.sin(time * 9) : 1;
+  c.save();
+  c.fillStyle = c.strokeStyle = areaColor(a);
+  c.globalAlpha *= (a.on === 1 ? 0.3 : 0.24) * blink; c.fillRect(...box(a.at));
+  c.globalAlpha /= (a.on === 1 ? 0.3 : 0.24);
+  const frame = (at, color) => { // with a dark edge: white must be visible on snow too
+    c.strokeStyle = '#1d2128'; c.lineWidth = line * 2.2; c.strokeRect(...box(at)); c.strokeStyle = color; c.lineWidth = line; c.strokeRect(...box(at));
+  };
+  frame(a.at, areaColor(a));
+  if (a.next) { c.globalAlpha = time === null ? 0.9 : 0.6 + 0.3 * Math.sin(time * 5); c.setLineDash([line * 5, line * 4]); frame(a.next, '#fff'); }
   c.restore();
 }
 
@@ -466,6 +484,7 @@ export function drawScene(c, r, cx, cy, s, st, time, sight = null) {
 
   if (st) {
     if (maze.bases) maze.bases.forEach(drawBase);
+    if (st.area) drawArea(ctx, st.area, time);
     if (st.tut && st.tut.mark && !st.tut.ok) drawMark(st.tut.mark, time);
     for (const [x, y, owner, armed, hidden] of st.mines) {
       if ((hidden && !friend(owner)) || !seen(x, y)) continue;
@@ -488,7 +507,7 @@ export function drawScene(c, r, cx, cy, s, st, time, sight = null) {
     }
     if (st.flag) drawFlags(st, time, false);
     st.tanks.forEach((t, i) => { if (t[3] && seen(t[0], t[1])) drawTank(t, i, time, st.phase === 'starting'); });
-    if (st.flag) drawSafe(st, time);
+    if (st.flag || st.area) drawSafe((st.flag || st.area).safe, st, time);
   }
 
   // the walls again, above barrels and marks: copied from the same picture
@@ -558,6 +577,12 @@ export function drawMiniMap(c, r, part, st, view, alpha) {
   c.fillStyle = 'rgba(47,127,214,.16)'; c.strokeStyle = '#2f7fd6'; c.lineWidth = 1.2;
   const x = (view.cx - view.w / 2 - px) * s, y = (view.cy - view.h / 2 - py) * s;
   c.fillRect(x, y, view.w * s, view.h * s); c.strokeRect(x, y, view.w * s, view.h * s);
+  if (st && st.area) {
+    c.save(); c.globalAlpha = Math.max(alpha, 0.85); c.scale(s, s); c.translate(-px, -py);
+    const at = ([x, y]) => [Math.max(px, Math.min(px + pw, x)), Math.max(py, Math.min(py + ph, y))]; // outside of the shown part: at its edge
+    drawArea(c, { ...st.area, at: at(st.area.at), next: st.area.next && at(st.area.next) }, null, 1.5 / s);
+    c.restore();
+  }
   c.globalAlpha = Math.max(alpha, 0.7);
   const dot = (tx, ty, i, size, line) => { c.fillStyle = colorOf(i); c.strokeStyle = '#fff'; c.lineWidth = line; c.beginPath(); c.arc((tx - px) * s, (ty - py) * s, size, 0, Math.PI * 2); c.fill(); c.stroke(); };
   if (st) st.tanks.forEach((t, i) => { if (t[3] && friend(i)) dot(t[0], t[1], i, i === myId ? 3.6 : 2.8, i === myId ? 1.4 : 0.6); });
