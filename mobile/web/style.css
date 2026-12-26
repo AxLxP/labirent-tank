@@ -46,6 +46,9 @@ header .go { min-width: 130px; }
 .pw { display: grid; grid-template-columns: 30px 1fr; gap: 2px 10px; align-items: center; font-size: 14px; }
 .pw img { width: 28px; height: 28px; } .pw small { opacity: .65; }
 
+#demo { width: 100%; height: 150px; border-radius: 10px; }
+ul.note { margin: 0; padding-left: 18px; opacity: .8; } ul.note li { margin-bottom: 3px; }
+
 /* game screen: lets touches through to the canvas except on its buttons */
 #game { padding: 0; pointer-events: none; }
 #game button, #game .panel, #mini { pointer-events: auto; }

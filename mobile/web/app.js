@@ -3,6 +3,7 @@ import { C, MAPS, VIEW_W, VIEW_H, viewCenter } from './engine/settings.js';
 import { generate, buildWalls, Rng } from './engine/maze.js';
 import { normAngle } from './engine/physics.js';
 import * as R from './render.js';
+import { drawStickAt, drawDemo, restartDemo } from './demo.js';
 import { touch, current, initInput, release, setLayout, stickRadius } from './input.js';
 import { T, esc, lang, setLang, prefs } from './i18n.js';
 
@@ -71,7 +72,7 @@ function mapPicker(act, value, enabled = true) {
 // ---------------------------------------------------------------- menu and settings
 const savedSingle = { bots: 1, level: 1, map: 0, target: 5, time: 90, ...prefs.get('single', {}) };
 const savedRoom = prefs.get('roomOpt', {});
-let layout = { swap: false, k: 1, tank: false, ...prefs.get('layout', {}) };
+let layout = { swap: false, k: 1, tank: false, back: true, zones: true, ...prefs.get('layout', {}) };
 const myName = () => $('name').value.trim() || T('player');
 
 function applyTexts() {
@@ -100,15 +101,19 @@ handlers.go = (v) => {
 };
 function drawSettings() {
   $('settingsBody').innerHTML = stepper(T('language'), 'lang', [['en', 'English'], ['tr', 'Türkçe']], lang) +
-    stepper(T('control'), 'layoutTank', [[false, T('controls')[0]], [true, T('controls')[1]]], layout.tank) + `<div class="note">${T('controlNotes')[+layout.tank]}</div>` +
+    stepper(T('control'), 'layoutTank', [[false, T('controls')[0]], [true, T('controls')[1]]], layout.tank) +
+    (layout.tank ? '' : stepper(T('backLabel'), 'layoutBack', [[true, T('backs')[0]], [false, T('backs')[1]]], layout.back) +
+      stepper(T('speedLabel'), 'layoutZones', [[true, T('speeds')[0]], [false, T('speeds')[1]]], layout.zones)) +
     stepper(T('swap'), 'layoutSwap', [[false, T('right')], [true, T('left')]], layout.swap) +
     stepper(T('size'), 'layoutK', [0.8, 1, 1.25].map((k, i) => [k, T('sizes')[i]]), layout.k);
-  $('powers').innerHTML = `<h3>${T('powers')}</h3>` + T('pw').slice(1).map((n, i) =>
+  const notes = [T('controlNotes')[+layout.tank]];
+  if (!layout.tank) notes.push(T('backNotes')[+!layout.back], T('speedNotes')[+!layout.zones]);
+  $('powers').innerHTML = `<h3>${T('howTo')}</h3><canvas id="demo"></canvas><ul class="note">${notes.map(n => `<li>${n}</li>`).join('')}</ul><h3>${T('powers')}</h3>` + T('pw').slice(1).map((n, i) =>
     `<div class="pw"><img src="${R.iconUrl(i + 1)}" alt=""><div>${n}<br><small>${T('pwDesc')[i + 1]}</small></div></div>`).join('');
 }
 handlers.lang = (v) => { setLang(JSON.parse(v)); applyTexts(); drawSettings(); };
-const setLay = (k) => (v) => { layout[k] = JSON.parse(v); prefs.set('layout', layout); applyLayout(); drawSettings(); };
-handlers.layoutSwap = setLay('swap'); handlers.layoutK = setLay('k'); handlers.layoutTank = setLay('tank');
+const setLay = (k) => (v) => { layout[k] = JSON.parse(v); prefs.set('layout', layout); applyLayout(); restartDemo(); drawSettings(); };
+handlers.layoutSwap = setLay('swap'); handlers.layoutK = setLay('k'); handlers.layoutTank = setLay('tank'); handlers.layoutBack = setLay('back'); handlers.layoutZones = setLay('zones');
 
 const TARGETS = [3, 5, 10, 20, 0];
 const TIME_OPTIONS = () => [60, 90, 120, 180, 0].map(n => [n, n ? T('secs', n) : T('unlimited')]);
@@ -385,6 +390,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
+  if (screen === 'settings') drawDemo($('demo'), layout, dt);
   if (screen !== 'game' || !joined) return;
   if (dt > 0) fps = fps * 0.95 + 0.05 / dt;
   sendInput();
@@ -408,12 +414,7 @@ function frame(now) {
 function drawStick() {
   const s = touch.stick, Rr = stickRadius();
   const x = s ? s.x : layout.swap ? sw - Rr - 40 : Rr + 40, y = s ? s.y : sh - Rr - 22;
-  ctx.globalAlpha = s ? 0.55 : 0.3;
-  ctx.fillStyle = '#14171c'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(x, y, Rr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  ctx.globalAlpha = s ? 0.9 : 0.5; ctx.fillStyle = '#fff';
-  ctx.beginPath(); ctx.arc(x + (s ? s.dx * Rr : 0), y + (s ? s.dy * Rr : 0), Rr * 0.42, 0, Math.PI * 2); ctx.fill();
-  ctx.globalAlpha = 1;
+  drawStickAt(ctx, x, y, Rr, s ? s.dx : 0, s ? s.dy : 0, layout, !!s);
 }
 
 // ---------------------------------------------------------------- HUD

@@ -26,8 +26,9 @@ export const C = {
 };
 
 /** What a player (or bot) wants to do: move and turn are -1..1 (share of the full speed), f = fire held.
- *  With a direction d (map angle) instead, the tank turns there by itself and m (0..1) is only how fast it drives. */
-export const input = (m = 0, t = 0, f = false, d = null) => ({ m, t, f, d });
+ *  With a direction d (map angle) instead, the tank finds its own way there (steer.js) and m (0..1) is how fast it
+ *  drives; back: it may reverse to a direction behind it; soft: with m = 0 it turns slower near the direction. */
+export const input = (m = 0, t = 0, f = false, d = null, back = false, soft = false) => ({ m, t, f, d, back, soft });
 
 // ---- phone version only ----
 export const MAPS = [[14, 9], [20, 13], [28, 18]]; // small, medium, large (columns, rows)
