@@ -17,8 +17,9 @@ const ground = new Ground();
 const kind = () => (fx.themes && THEMES[maze.theme] ? maze.theme : 0);
 let roster = {}, myId = -1, teamMode = false;
 
+let mazeCount = 0; // maze.id starts again with every game, so it must not be the key of a stored picture
 export function setMaze(m) {
-  maze = m; world = buildWorld(m.walls, m.cols, m.rows, C.cell_size);
+  maze = m; mazeCount++; world = buildWorld(m.walls, m.cols, m.rows, C.cell_size);
   W = m.cols * C.cell_size; H = m.rows * C.cell_size;
   particles = []; floaters = []; aimCache = {};
   flashes = []; tracks = []; lastTrack = []; trails = new Map(); shaking = 0; craters = []; dust = [];
@@ -409,7 +410,7 @@ export function drawScene(c, r, cx, cy, s, st, time, sight = null) {
   ctx.fillStyle = '#1d2128'; ctx.fillRect(r.x, r.y, r.w, r.h);
   ctx.translate(r.x + r.w / 2, r.y + r.h / 2); ctx.scale(s, s); ctx.translate(-cx, -cy);
   const x0 = cx - r.w / 2 / s, x1 = cx + r.w / 2 / s, y0 = cy - r.h / 2 / s, y1 = cy + r.h / 2 / s;
-  ground.update(maze, W, H, kind(), fx.depth, closeScale);
+  ground.update(maze, mazeCount, W, H, kind(), fx.depth, closeScale);
   ground.copy(ctx, x0, y0, x1, y1);
   if (tracks.length) drawTracks(x0, y0, x1, y1);
   if (craters.length) drawCraters(x0, y0, x1, y1);
@@ -480,7 +481,7 @@ export function drawScene(c, r, cx, cy, s, st, time, sight = null) {
 let miniWalls = null, miniKey = '';
 export function drawMiniMap(c, r, st, view, dpr, alpha) {
   if (!maze) return;
-  const s = Math.min(r.w / W, r.h / H), th = THEMES[kind()], key = [maze.id, s, dpr, kind()].join();
+  const s = Math.min(r.w / W, r.h / H), th = THEMES[kind()], key = [mazeCount, s, dpr, kind()].join();
   if (key !== miniKey) { // the walls do not change during a round
     miniKey = key;
     miniWalls = document.createElement('canvas');

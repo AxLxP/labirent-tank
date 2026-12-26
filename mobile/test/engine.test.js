@@ -7,6 +7,7 @@ import { Bot } from '../web/engine/bot.js';
 import { Practice } from '../web/engine/practice.js';
 import { Tutorial, LESSONS } from '../web/engine/tutorial.js';
 import { synth } from '../web/sound.js';
+import { Ground } from '../web/ground.js';
 import { changes } from '../web/changes.js';
 import { fromStick, turnSpeed } from '../web/input.js';
 import * as F from '../web/engine/physics.js';
@@ -270,6 +271,17 @@ test('test area: everything comes back, theme and storm change at once', () => {
     g.step(DT);
   }
   assert(g.slots[0].kills > 0 && g.items.length <= 9 && g.phase === 'playing');
+});
+test('map picture: painted again in the next game, although its maze has the same id', () => {
+  let painted = 0; // a canvas that only counts
+  const any = new Proxy(function () {}, { get: (_, k) => k === Symbol.toPrimitive ? () => 0 : k === 'setTransform' ? () => { painted++; } : any, set: () => true, apply: () => any });
+  globalThis.document = { createElement: () => ({ getContext: () => any }) };
+  globalThis.Path2D = class { rect() {} moveTo() {} lineTo() {} closePath() {} addPath() {} };
+  const ground = new Ground(), [a, b] = [new Game(), new Game()].map(g => g.mazeMsg()), W = a.cols * C.cell_size, H = a.rows * C.cell_size;
+  const paints = (m, n) => { const was = painted; ground.update(m, n, W, H, 0, 2, 2); return painted > was; };
+  assert.strictEqual(a.id, b.id);
+  assert(paints(a, 1) && !paints(a, 1) && paints(b, 2));
+  delete globalThis.document; delete globalThis.Path2D;
 });
 test('long matches: numbers stay sane and rounds end by hits', () => {
   for (const [map, n, team] of [[0, 2, false], [1, 4, false], [1, 2, false], [2, 8, false], [2, 6, true], [2, 2, false]]) {

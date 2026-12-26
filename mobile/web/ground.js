@@ -67,9 +67,10 @@ function paintWalls(c, walls, kind, depth, scale) {
 /** The picture of one round. scale: pixels per world unit wanted; less on big maps, to save memory. */
 export class Ground {
   constructor() { this.canvas = null; this.key = ''; }
-  update(maze, W, H, kind, depth, scale) {
+  /** n: a different number for every maze of this page, also in the next game. */
+  update(maze, n, W, H, kind, depth, scale) {
     const s = Math.min(scale, MAX_SIDE / (W + 2 * PAD), MAX_SIDE / (H + 2 * PAD), Math.sqrt(MAX_AREA / ((W + 2 * PAD) * (H + 2 * PAD))));
-    const key = [maze.id, W, kind, depth, s].join();
+    const key = [n, W, kind, depth, s].join();
     if (key === this.key) return;
     this.key = key; this.s = s;
     const w = Math.ceil((W + 2 * PAD) * s), h = Math.ceil((H + 2 * PAD) * s);
@@ -78,7 +79,7 @@ export class Ground {
     const c = this.canvas.getContext('2d');
     c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#1d2128'; c.fillRect(0, 0, w, h);
     c.setTransform(s, 0, 0, s, PAD * s, PAD * s);
-    paintFloor(c, W, H, kind, random(maze.id + 1));
+    paintFloor(c, W, H, kind, random(n + 1));
     paintWalls(c, maze.walls, kind, depth, s);
   }
   /** Copies the part x0..x1, y0..y1 of the map to the same place. */
