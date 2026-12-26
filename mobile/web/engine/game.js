@@ -1,0 +1,686 @@
+// The game itself: tanks, bullets, power-ups, rounds, lobby and scoring. Runs only on the host's phone (host.js).
+// Port of labirent_tank/game.py + party.py; the parts that differ on purpose are marked "phone version".
+import {
+  C, SLOTS, MAPS, input, VIEW_W, VIEW_H, viewCenter, isWeapon, ITEM_R, GATLING_R, BOMB_R, SHARD_R, MISSILE_R, MINE_R,
+  PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM, PW_COUNT,
+  K_NORMAL, K_GATLING, K_SHARD, K_BOMB, K_MISSILE,
+} from './settings.js';
+import * as F from './physics.js';
+import { generate, buildWalls, Rng, ALGO_COUNT } from './maze.js';
+import { Bot, BOT_LEVELS } from './bot.js';
+
+const { hyp, DIRS } = F;
+const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100;
+const TEAM_COLORS = ['#e0483e', '#3d84e0'];
+const FFA_PALETTE = ['#e6194b', '#4363d8', '#2fa84f', '#f58231', '#911eb4', '#1ba3c6', '#f032e6', '#9a6324'];
+
+export const newTank = (x = 0, y = 0, a = 0, alive = false) => ({
+  x, y, a, alive, cooldown: 0, weapon: PW_NONE, ammo: 0, wtime: 0, wstarted: false, charge: 0, passive: PW_NONE, ptime: 0,
+});
+const cleanName = (s) => [...String(s || '')].filter(ch => ch >= ' ' && ch !== '\x7f' && !'<>&"\'`'.includes(ch)).join('').trim().slice(0, 14).trim();
+const int = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.trunc(+v) || 0));
+
+export class Game {
+  /** broadcast(message): sends to every player. random: tests pass their own. */
+  constructor({ broadcast = () => {}, random } = {}) {
+    this.broadcast = broadcast;
+    this.rng = new Rng(random);
+    this.vision = true;      // phone version: bots only see what a player's screen would show
+    this.plansPerTick = 1;   // phone version: at most this many bots plan a shot in the same step
+    this.phase = 'lobby'; this.timer = 0; this.time = 0;
+    this.slots = Array(SLOTS).fill(null); // { name, color, team, bot (level, -1: human), order, kills, deaths }
+    this.inputs = this.slots.map(() => input());
+    this.fireQ = this.slots.map(() => false);
+    this.tanks = this.slots.map(() => newTank());
+    this.part = this.slots.map(() => false);
+    this.score = this.slots.map(() => 0);
+    this.bots = this.slots.map(() => null);
+    this.host = -1; this.joinSeq = 0;
+    this.opt = { mode: 0, pick: 0, ff: false, time: 90, target: 10, map: 1 };
+    this.teamScore = [0, 0]; this.inMatch = false; this.matchOver = false; this.duel = false;
+    this.roundTime = 0; this.roundWinner = -1; this.winnerTeam = -1; this.draw = false;
+    this.eventId = 0; this.bulletId = 0; this.mazeId = 0; this.events = [];
+    this.clearRoundObjects();
+    this.newMaze();
+  }
+
+  // ---------------------------------------------------------------- relations
+  sameTeam(a, b) { return this.opt.mode === 1 && this.slots[a].team === this.slots[b].team; }
+  isEnemy(a, b) { return a !== b && !this.sameTeam(a, b); }
+  canDamage(owner, i) { return owner === i || !this.sameTeam(owner, i) || this.opt.ff; }
+  nearestEnemy(i, x, y) {
+    let best = -1, bd = Infinity;
+    this.tanks.forEach((t, k) => {
+      if (!t.alive || !this.isEnemy(i, k)) return;
+      const d = hyp(t.x - x, t.y - y);
+      if (d < bd) { best = k; bd = d; }
+    });
+    return best;
+  }
+
+  // ---------------------------------------------------------------- maze
+  newMaze() { const [c, r] = MAPS[this.opt.map]; this.generateMaze(c, r, this.rng.range(ALGO_COUNT)); }
+  generateMaze(cols, rows, algo) { this.setMaze(generate(cols, rows, algo, C.braid_chance, this.rng)); }
+  setMaze(M, walls = buildWalls(M, C.cell_size, C.wall_t)) {
+    this.M = M; this.walls = walls;
+    this.W = F.buildWorld(walls, M.cols, M.rows, C.cell_size);
+    this.P = { turn: C.turn_speed, speed: C.tank_speed, back: C.tank_back_speed, r: C.tank_r };
+    this.mazeId++; this.navCache = new Map();
+  }
+  mazeMsg() {
+    return { t: 'maze', id: this.mazeId, cols: this.M.cols, rows: this.M.rows, walls: this.walls };
+  }
+  open(c, r, dc, dr) { return F.openDir(this.M, c, r, dc, dr); }
+  cellOf(x, y) {
+    return [F.clamp(Math.trunc(x / C.cell_size), 0, this.M.cols - 1), F.clamp(Math.trunc(y / C.cell_size), 0, this.M.rows - 1)];
+  }
+  cellCenter([c, r]) { return [(c + 0.5) * C.cell_size, (r + 0.5) * C.cell_size]; }
+  lineClear(x1, y1, x2, y2, r) { return F.lineClear(this.W, x1, y1, x2, y2, r); }
+  barrelClear(t, r) { return F.barrelClear(this.W, t.x, t.y, t.a, C.barrel, r); }
+  /** Phone version: is (x, y) inside what tank t's screen shows? */
+  inView(t, x, y) {
+    if (!this.vision) return true;
+    const [cx, cy] = viewCenter(t.x, t.y, this.M.cols * C.cell_size, this.M.rows * C.cell_size);
+    return Math.abs(x - cx) <= VIEW_W / 2 && Math.abs(y - cy) <= VIEW_H / 2;
+  }
+
+  /** Places the taking-part tanks in different cells, as far from each other as possible. */
+  spawnTanks() {
+    const idx = [];
+    for (let i = 0; i < SLOTS; i++) { this.tanks[i] = newTank(); if (this.part[i]) idx.push(i); }
+    if (!idx.length) return;
+    const { cols, rows } = this.M, min = new Int32Array(cols * rows).fill(1 << 30), spots = [];
+    let c = this.rng.range(cols), pick = [c, this.rng.range(rows)];
+    while (spots.length < idx.length) {
+      spots.push(pick);
+      const d = F.bfs(this.M, pick[0], pick[1]);
+      let max = 0;
+      for (let k = 0; k < d.length; k++) { min[k] = Math.min(min[k], d[k]); max = Math.max(max, min[k]); }
+      const thr = Math.max(Math.ceil(max * 0.6), 1), opts = [];
+      min.forEach((v, k) => { if (v >= thr) opts.push(k); });
+      if (!opts.length) break;
+      const k = opts[this.rng.range(opts.length)];
+      c = k % cols; pick = [c, (k - c) / cols];
+    }
+    this.rng.shuffle(spots);
+    idx.forEach((i, k) => {
+      const s = spots[k % spots.length], [x, y] = this.cellCenter(s);
+      const dirs = DIRS.filter(([dc, dr]) => this.open(s[0], s[1], dc, dr)).map(([dc, dr]) => Math.atan2(dr, dc));
+      this.tanks[i] = newTank(x, y, dirs.length ? dirs[this.rng.range(dirs.length)] : 0, true);
+    });
+  }
+
+  // ---------------------------------------------------------------- main loop step
+  step(dt) {
+    this.time += dt;
+    this.navCache = new Map();
+    for (const e of this.events) e.age += dt;
+    this.events = this.events.filter(e => e.age < 0.6);
+    if (this.matchStep(dt)) return;
+    if (this.phase === 'starting') {
+      this.fireQ.fill(false);
+      this.timer -= dt;
+      if (this.timer <= 0) { this.phase = 'playing'; this.timer = 0; }
+      return;
+    }
+    this.plansLeft = this.plansPerTick;
+    for (const b of this.bots) if (b) b.think(this, dt);
+    for (let i = 0; i < SLOTS; i++) this.updateTank(i, dt);
+    this.separateTanks();
+    this.fireQ.fill(false);
+    this.updateBullets(dt);
+    this.updateMines(dt);
+    for (const b of this.beams) b.t -= dt;
+    this.beams = this.beams.filter(b => b.t > 0);
+    this.updateItems(dt);
+    if (this.phase === 'roundover') {
+      this.timer -= dt;
+      if (this.timer <= 0) this.newRound();
+    }
+  }
+
+  clearRoundObjects() {
+    this.bullets = []; this.pending = []; this.mines = []; this.items = []; this.beams = [];
+    this.itemTimer = (C.item_min_delay + this.rng.random() * (C.item_max_delay - C.item_min_delay)) * 0.5;
+  }
+
+  newRound() {
+    for (let i = 0; i < SLOTS; i++) this.part[i] = !!this.slots[i]; // late joiners too
+    this.duel = this.opt.mode === 0 && this.count() === 2;
+    this.roundTime = 0; this.roundWinner = this.winnerTeam = -1; this.draw = false;
+    this.newMaze();
+    this.spawnTanks();
+    this.clearRoundObjects();
+    this.phase = 'starting'; this.timer = C.start_time;
+    for (const b of this.bots) if (b) b.reset();
+    this.broadcast(this.mazeMsg());
+  }
+
+  /** Applies a hit; a shield breaks instead. True: the bullet/effect was used up. */
+  hitTank(i, owner) {
+    const t = this.tanks[i];
+    if (this.phase !== 'playing' || !t.alive || !this.canDamage(owner, i)) return false;
+    if (t.passive === PW_SHIELD) {
+      t.passive = PW_NONE; t.ptime = 0;
+      this.addEvent('shield', t.x, t.y, i, 0);
+      return true;
+    }
+    t.alive = false;
+    this.scoreHit(i, owner);
+    return true;
+  }
+
+  addEvent(kind, x, y, a, b) { this.events.push({ id: ++this.eventId, kind, x, y, a, b, age: 0 }); }
+
+  // ---------------------------------------------------------------- tanks
+  updateTank(i, dt) {
+    const t = this.tanks[i], inp = this.inputs[i];
+    if (!t.alive) return;
+    if (t.cooldown > 0) t.cooldown -= dt;
+    if (t.passive) {
+      t.ptime -= dt;
+      if (t.ptime <= 0) { t.passive = PW_NONE; t.ptime = 0; }
+    }
+    F.simMove(this.W, this.P, t, inp.m, inp.t, t.passive === PW_SPEED ? C.speed_mul : 1, dt);
+    this.handleFire(i, dt);
+    this.pickupItems(i);
+  }
+
+  separateTanks() {
+    for (let i = 0; i < SLOTS; i++) for (let j = i + 1; j < SLOTS; j++) {
+      const a = this.tanks[i], b = this.tanks[j];
+      if (!a.alive || !b.alive) continue;
+      let dx = b.x - a.x, dy = b.y - a.y, d = hyp(dx, dy);
+      if (d >= 2 * C.tank_r) continue;
+      if (d < 1e-6) { dx = 1; dy = 0; d = 1; }
+      const push = (2 * C.tank_r - d) / 2;
+      a.x -= dx / d * push; a.y -= dy / d * push; b.x += dx / d * push; b.y += dy / d * push;
+      F.resolveCircle(this.W, a, C.tank_r); F.resolveCircle(this.W, b, C.tank_r);
+    }
+  }
+
+  /** Firing ends invisibility. */
+  breakInvis(i) {
+    const t = this.tanks[i];
+    if (t.passive !== PW_INVIS) return;
+    t.passive = PW_NONE; t.ptime = 0;
+    this.addEvent('reveal', t.x, t.y, i, 0);
+  }
+
+  bullet(x, y, vx, vy, life, r, owner, kind) {
+    const b = {
+      x, y, vx, vy, life, r, age: 0, owner, kind, bounces: 0, dead: false, id: ++this.bulletId, armed: false,
+      locked: false, target: -1, lost: 0, wp: null, prev: null, seen: null, // missile: lock and search state
+    };
+    this.pending.push(b);
+    return b;
+  }
+
+  spawnProj(owner, kind, ang, speed, r, life) {
+    const t = this.tanks[owner];
+    this.breakInvis(owner);
+    return this.bullet(t.x + Math.cos(t.a) * C.barrel, t.y + Math.sin(t.a) * C.barrel,
+      Math.cos(ang) * speed, Math.sin(ang) * speed, life, r, owner, kind);
+  }
+
+  clearWeapon(t) { t.weapon = PW_NONE; t.ammo = 0; t.wtime = 0; t.wstarted = false; t.charge = 0; }
+
+  handleFire(i, dt) {
+    const t = this.tanks[i], pressed = this.fireQ[i];
+    switch (t.weapon) {
+      case PW_NONE:
+        if (pressed && t.cooldown <= 0 && this.countNormal(i) < C.max_bullets && this.barrelClear(t, C.bullet_r)) {
+          this.spawnProj(i, K_NORMAL, t.a, C.bullet_speed, C.bullet_r, C.bullet_life);
+          t.cooldown = C.fire_cooldown;
+        }
+        break;
+      case PW_LASER:
+        if (t.charge > 0) {
+          t.charge -= dt;
+          if (t.charge <= 0) { this.fireLaser(i); this.clearWeapon(t); }
+        } else if (pressed) { t.charge = C.laser_charge; this.breakInvis(i); }
+        break;
+      case PW_GATLING:
+        if (t.wstarted) t.wtime -= dt;
+        if ((this.inputs[i].f || pressed) && t.cooldown <= 0 && t.ammo > 0 && this.barrelClear(t, GATLING_R)) {
+          const spread = (this.rng.random() * 2 - 1) * C.gatling_spread;
+          this.spawnProj(i, K_GATLING, t.a + spread, C.gatling_speed, GATLING_R, C.gatling_life);
+          t.ammo--; t.cooldown = C.gatling_rate;
+          if (!t.wstarted) { t.wstarted = true; t.wtime = C.gatling_time; }
+        }
+        if (t.ammo <= 0 || (t.wstarted && t.wtime <= 0)) this.clearWeapon(t);
+        break;
+      case PW_FRAG:
+        if (pressed) {
+          const bomb = this.findBomb(i);
+          if (bomb) this.explodeBomb(bomb);
+          else if (t.ammo > 0 && this.barrelClear(t, BOMB_R)) {
+            this.spawnProj(i, K_BOMB, t.a, C.bomb_speed, BOMB_R, C.bomb_fuse);
+            t.ammo = 0;
+          }
+        }
+        if (t.ammo === 0 && !this.findBomb(i) && !this.pending.some(b => b.kind === K_BOMB && b.owner === i)) this.clearWeapon(t);
+        break;
+      case PW_HOMING:
+        if (pressed && this.barrelClear(t, MISSILE_R)) {
+          const b = this.spawnProj(i, K_MISSILE, t.a, C.missile_speed, MISSILE_R, C.missile_life);
+          b.target = this.nearestEnemy(i, t.x, t.y); // starts locked on an opponent, if there is one
+          b.locked = b.target >= 0;
+          this.clearWeapon(t);
+        }
+        break;
+      case PW_MINE:
+        if (pressed) {
+          this.mines.push({ x: t.x, y: t.y, age: 0, owner: i });
+          if (--t.ammo <= 0) this.clearWeapon(t);
+        }
+    }
+  }
+
+  countNormal(i) {
+    const mine = (b) => b.owner === i && b.kind === K_NORMAL && !b.dead;
+    return this.bullets.filter(mine).length + this.pending.filter(mine).length;
+  }
+  findBomb(owner) { return this.bullets.find(b => b.kind === K_BOMB && b.owner === owner && !b.dead); }
+
+  /** Detonates the bomb, scattering shards in every direction. */
+  explodeBomb(b) {
+    if (b.dead) return;
+    b.dead = true;
+    this.addEvent('boom', b.x, b.y, b.owner, 0);
+    const off = this.rng.random() * 2 * Math.PI, n = C.shard_count;
+    for (let k = 0; k < n; k++) {
+      const a = off + 2 * Math.PI * k / n + (this.rng.random() - 0.5) * 0.15;
+      const sp = C.shard_speed * (0.8 + 0.4 * this.rng.random());
+      this.bullet(b.x, b.y, Math.cos(a) * sp, Math.sin(a) * sp, C.shard_life, SHARD_R, b.owner, K_SHARD);
+    }
+    const t = this.tanks[b.owner];
+    if (t.weapon === PW_FRAG) this.clearWeapon(t);
+  }
+
+  // ---------------------------------------------------------------- bullets
+  updateBullets(dt) {
+    const alive = [];
+    for (const b of this.bullets) {
+      if (b.dead) continue;
+      b.life -= dt; b.age += dt;
+      if (b.kind === K_MISSILE) { if (this.updateMissile(b, dt)) alive.push(b); continue; }
+      if (b.life <= 0) { if (b.kind === K_BOMB) this.explodeBomb(b); continue; }
+      if (this.moveBullet(b, dt / 3) && !b.dead) alive.push(b);
+    }
+    this.bullets = alive.concat(this.pending);
+    this.pending = [];
+    this.tanks.forEach((t, i) => { if (t.weapon === PW_FRAG && t.ammo === 0 && !this.findBomb(i)) this.clearWeapon(t); });
+  }
+
+  /** Three sub-steps of a bouncing bullet. False: it is gone. */
+  moveBullet(b, sdt) {
+    for (let n = 0; n < 3; n++) {
+      if (F.stepBounce(this.W, b, b.r, sdt) && ++b.bounces > C.max_bounces) {
+        if (b.kind === K_BOMB) this.explodeBomb(b);
+        return false;
+      }
+      if (!b.armed) { // cannot hit its owner before it has left the barrel or bounced
+        const o = this.tanks[b.owner];
+        if (b.bounces > 0 || !o.alive || hyp(b.x - o.x, b.y - o.y) > C.tank_hit_r + b.r + 2) b.armed = true;
+      }
+      if (this.phase !== 'playing') continue;
+      const rr = (C.tank_hit_r + b.r) ** 2;
+      for (let i = 0; i < SLOTS; i++) {
+        const t = this.tanks[i];
+        if (!t.alive || (i === b.owner && !b.armed)) continue;
+        const dx = b.x - t.x, dy = b.y - t.y;
+        if (dx * dx + dy * dy >= rr || !this.canDamage(b.owner, i)) continue;
+        if (b.kind === K_BOMB) { this.hitTank(i, b.owner); this.explodeBomb(b); return false; }
+        if (this.hitTank(i, b.owner)) return false;
+        break;
+      }
+    }
+    return true;
+  }
+
+  // ---------------------------------------------------------------- missile
+  /** Direction to the center of the next cell on the shortest maze path to the target. */
+  pathHeading(x, y, tx, ty) {
+    const tc = this.cellOf(tx, ty), cols = this.M.cols, key = tc[1] * cols + tc[0];
+    let dist = this.navCache.get(key);
+    if (!dist) this.navCache.set(key, dist = F.bfs(this.M, tc[0], tc[1]));
+    const [c, r] = this.cellOf(x, y);
+    let best = null, bd = dist[r * cols + c];
+    for (const [dc, dr] of DIRS) {
+      if (!this.open(c, r, dc, dr)) continue;
+      const dd = dist[(r + dr) * cols + c + dc];
+      if (dd >= 0 && (bd < 0 || dd < bd)) { best = [c + dc, r + dr]; bd = dd; }
+    }
+    if (!best) return Math.atan2(ty - y, tx - x);
+    const [cx, cy] = this.cellCenter(best);
+    return Math.atan2(cy - y, cx - x);
+  }
+
+  /** Without a lock the missile follows corridors: prefers cells it has not visited, never turns back. */
+  searchHeading(b) {
+    const cur = this.cellOf(b.x, b.y), same = (p, q) => p[0] === q[0] && p[1] === q[1];
+    if (!b.wp || (!same(cur, b.wp) && !same(cur, b.prev))) { b.wp = cur; b.prev = [-1, -1]; }
+    let [wx, wy] = this.cellCenter(b.wp);
+    const dx = wx - b.x, dy = wy - b.y;
+    if (hyp(dx, dy) < 10 || (same(cur, b.wp) && dx * b.vx + dy * b.vy <= 0)) {
+      let from = b.prev;
+      if (from[0] < 0) { // on the first choice, "coming from" is opposite to the movement
+        const ang = Math.atan2(b.vy, b.vx);
+        from = [b.wp[0] - Math.round(Math.cos(ang)), b.wp[1] - Math.round(Math.sin(ang))];
+      }
+      const straight = [2 * b.wp[0] - from[0], 2 * b.wp[1] - from[1]];
+      if (!b.seen) b.seen = new Map();
+      b.seen.set(b.wp.join(), b.age);
+      const fresh = [];
+      let oldest = null, oldestT = Infinity;
+      for (const [dc, dr] of DIRS) {
+        const n = [b.wp[0] + dc, b.wp[1] + dr];
+        if (!this.open(b.wp[0], b.wp[1], dc, dr) || same(n, from)) continue;
+        const t = b.seen.get(n.join());
+        if (t === undefined || b.age - t > 6) { fresh.push(n); if (same(n, straight)) fresh.push(n); }
+        const tt = t === undefined ? -1 : t;
+        if (tt < oldestT) { oldest = n; oldestT = tt; }
+      }
+      let next = fresh.length ? fresh[this.rng.range(fresh.length)] : oldest || from; // dead end: turn back
+      if (next[0] < 0 || next[0] >= this.M.cols || next[1] < 0 || next[1] >= this.M.rows) next = b.wp;
+      b.prev = b.wp; b.wp = next;
+      [wx, wy] = this.cellCenter(next);
+    }
+    return Math.atan2(wy - b.y, wx - b.x);
+  }
+
+  missileSees(b, t) { return t.alive && t.passive !== PW_INVIS && this.lineClear(b.x, b.y, t.x, t.y, MISSILE_R); }
+
+  updateMissile(b, dt) {
+    if (b.life <= 0) { this.addEvent('puff', b.x, b.y, b.owner, 0); return false; }
+    let ang = Math.atan2(b.vy, b.vx);
+    if (b.age > C.missile_straight) {
+      let rate = C.missile_turn_nav, desired;
+      const t = b.locked ? this.tanks[b.target] : null;
+      if (t && this.missileSees(b, t)) { // sees the target: turn straight to it
+        b.lost = 0; b.wp = null; rate = C.missile_turn;
+        desired = Math.atan2(t.y - b.y, t.x - b.x);
+      } else if (t && t.alive) { // out of sight but still locked: follow by path finding
+        b.lost += dt;
+        if (b.lost >= C.missile_lose_time) { b.locked = false; b.wp = null; desired = this.searchHeading(b); }
+        else desired = this.pathHeading(b.x, b.y, t.x, t.y);
+      } else { // no lock: lock on the nearest tank it sees, its owner included
+        b.locked = false;
+        let best = -1, bd = Infinity;
+        this.tanks.forEach((tk, i) => {
+          if (!tk.alive || !this.canDamage(b.owner, i) || !this.missileSees(b, tk)) return;
+          const d = hyp(tk.x - b.x, tk.y - b.y);
+          if (d < bd) { best = i; bd = d; }
+        });
+        if (best >= 0) {
+          const tk = this.tanks[best];
+          b.locked = true; b.target = best; b.lost = 0; b.wp = null; rate = C.missile_turn;
+          desired = Math.atan2(tk.y - b.y, tk.x - b.x);
+        } else desired = this.searchHeading(b);
+      }
+      ang += F.clamp(F.normAngle(desired - ang), -rate * dt, rate * dt);
+    }
+    b.vx = Math.cos(ang) * C.missile_speed; b.vy = Math.sin(ang) * C.missile_speed;
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    F.resolveCircle(this.W, b, b.r);
+    if (this.phase !== 'playing') return true;
+    const rr = (C.tank_hit_r + b.r) ** 2;
+    for (let i = 0; i < SLOTS; i++) {
+      const t = this.tanks[i];
+      if (!t.alive || (i === b.owner && b.age < C.missile_safe)) continue;
+      const dx = b.x - t.x, dy = b.y - t.y;
+      if (dx * dx + dy * dy < rr && this.hitTank(i, b.owner)) { this.addEvent('boom', b.x, b.y, b.owner, 0); return false; }
+    }
+    return true;
+  }
+
+  // ---------------------------------------------------------------- laser
+  /** Laser path of tank i and the tank it hits. `at`: { k, x, y } pretends tank k is somewhere else. */
+  laserPath(i, at) {
+    let tanks = this.tanks;
+    if (at) { tanks = tanks.slice(); tanks[at.k] = { ...tanks[at.k], x: at.x, y: at.y }; }
+    const L = { barrel: C.barrel, maxLen: C.laser_max_len, turn: C.laser_turn, maxBend: C.laser_max_bend, cone: C.laser_cone, hitR: C.tank_hit_r, wall: C.wall_t };
+    const alive = (k) => tanks[k].alive;
+    return F.laserPath(this.W, L, i, this.tanks[i], tanks, tanks.map((_, k) => alive(k) && this.isEnemy(i, k)), tanks.map((_, k) => alive(k) && this.canDamage(i, k)));
+  }
+  fireLaser(i) {
+    const { pts, hit } = this.laserPath(i);
+    this.beams.push({ owner: i, pts, t: C.laser_show });
+    if (hit >= 0) this.hitTank(hit, i);
+  }
+
+  // ---------------------------------------------------------------- mines and power-ups on the map
+  updateMines(dt) {
+    const rr = (C.tank_r + MINE_R) ** 2;
+    this.mines = this.mines.filter(m => {
+      m.age += dt;
+      if (m.age < C.mine_arm || this.phase !== 'playing') return true;
+      const i = this.tanks.findIndex((t, k) => t.alive && this.canDamage(m.owner, k) && (t.x - m.x) ** 2 + (t.y - m.y) ** 2 < rr);
+      if (i < 0) return true;
+      this.addEvent('boom', m.x, m.y, m.owner, 0);
+      this.hitTank(i, m.owner);
+      return false;
+    });
+  }
+
+  updateItems(dt) {
+    for (const it of this.items) it.life -= dt;
+    this.items = this.items.filter(it => it.life > 0);
+    if (this.phase !== 'playing') return;
+    this.itemTimer -= dt;
+    if (this.itemTimer > 0) return;
+    this.itemTimer = C.item_min_delay + this.rng.random() * (C.item_max_delay - C.item_min_delay);
+    if (this.items.length < C.item_max) this.spawnItem();
+  }
+
+  spawnItem() {
+    let n = this.rng.range(C.power_weights.reduce((a, b) => a + b)), kind = 1;
+    while (n >= C.power_weights[kind]) n -= C.power_weights[kind++];
+    const cs = C.cell_size;
+    for (let k = 0; k < 60; k++) {
+      const x = (this.rng.range(this.M.cols) + 0.5) * cs, y = (this.rng.range(this.M.rows) + 0.5) * cs;
+      const far = (o, d) => hyp(x - o.x, y - o.y) >= d;
+      if (this.tanks.every(t => !t.alive || far(t, 2 * cs)) && this.items.every(it => far(it, cs)) && this.mines.every(m => far(m, cs))) {
+        this.items.push({ x, y, kind, life: C.item_life });
+        return;
+      }
+    }
+  }
+
+  pickupItems(i) {
+    const t = this.tanks[i], rr = (C.tank_r + ITEM_R * 0.6) ** 2;
+    this.items = this.items.filter(it => {
+      const dx = t.x - it.x, dy = t.y - it.y;
+      if (dx * dx + dy * dy >= rr || (isWeapon(it.kind) ? t.weapon : t.passive) !== PW_NONE) return true;
+      this.applyPower(t, it.kind);
+      this.addEvent('pick', t.x, t.y, i, it.kind);
+      return false;
+    });
+  }
+
+  applyPower(t, kind) {
+    if (isWeapon(kind)) {
+      t.weapon = kind;
+      t.ammo = kind === PW_GATLING ? C.gatling_ammo : kind === PW_MINE ? C.mine_count : 1;
+    } else {
+      t.passive = kind;
+      t.ptime = { [PW_SHIELD]: C.shield_time, [PW_SPEED]: C.speed_time, [PW_INVIS]: C.invis_time, [PW_AIM]: C.aim_time }[kind];
+    }
+    t.wtime = 0; t.wstarted = false; t.charge = 0;
+  }
+
+  // ---------------------------------------------------------------- match: scoring, round end
+  // Free-for-all: every hit +1, last one standing +1, hitting yourself (or a teammate) -1. Team mode: rounds won.
+  // Phone version: with only two tanks the round winner simply gets 1 point (like the PC duel mode).
+  scoreHit(i, owner) {
+    this.slots[i].deaths++;
+    const own = owner === i || this.sameTeam(owner, i);
+    if (!own) this.slots[owner].kills++;
+    if (!this.duel) this.score[owner] += own ? -1 : 1;
+    const t = this.tanks[i];
+    this.addEvent('kill', t.x, t.y, owner, i);
+    this.checkRoundEnd();
+    this.sendRoster();
+  }
+
+  checkRoundEnd() {
+    if (this.phase !== 'playing') return;
+    const alive = [];
+    for (let i = 0; i < SLOTS; i++) if (this.part[i] && this.tanks[i].alive) alive.push(i);
+    if (this.opt.mode === 1) {
+      const teams = new Set(alive.map(i => this.slots[i].team));
+      if (teams.size <= 1) this.endRound(-1, teams.size ? [...teams][0] : -1, false);
+    } else if (alive.length <= 1) this.endRound(alive.length ? alive[0] : -1, -1, false);
+  }
+
+  endRound(winner, team, draw) {
+    this.roundWinner = winner; this.winnerTeam = team; this.draw = draw;
+    if (winner >= 0) this.score[winner]++;
+    if (team >= 0) this.teamScore[team]++;
+    this.phase = 'roundover'; this.timer = C.round_over_time;
+    const { target, mode } = this.opt;
+    if (target > 0 && (mode === 1 ? Math.max(...this.teamScore) >= target : this.slots.some((s, i) => s && this.score[i] >= target))) this.matchOver = true;
+    this.sendRoster();
+  }
+
+  /** Match timers. True: the normal step is skipped. */
+  matchStep(dt) {
+    if (this.phase === 'lobby') { this.fireQ.fill(false); return true; }
+    if (this.phase === 'matchover') {
+      this.timer -= dt;
+      if (this.timer <= 0) { this.toLobby(); this.sendRoster(); }
+      return true;
+    }
+    if (this.phase === 'playing') {
+      this.roundTime += dt;
+      if (this.opt.time > 0 && this.roundTime >= this.opt.time) this.endRound(-1, -1, true);
+    } else if (this.phase === 'roundover' && this.matchOver && this.timer - dt <= 0) {
+      this.phase = 'matchover'; this.timer = C.match_over_time;
+      this.clearRoundObjects();
+      this.sendRoster();
+      return true;
+    }
+    return false;
+  }
+
+  // ---------------------------------------------------------------- lobby
+  count() { return this.slots.filter(Boolean).length; }
+  smallerTeam(except) {
+    const n = [0, 0];
+    this.slots.forEach((s, i) => { if (s && i !== except) n[s.team]++; });
+    return n[1] < n[0] ? 1 : 0;
+  }
+  assignColors() {
+    let k = 0;
+    for (const s of this.slots) if (s) s.color = this.opt.mode === 1 ? TEAM_COLORS[s.team] : FFA_PALETTE[k++];
+  }
+  addSlot(name, bot = -1) {
+    const i = this.slots.indexOf(null);
+    if (i < 0) return -1;
+    this.slots[i] = { name: cleanName(name) || 'Bot ' + (i + 1), color: '', team: this.smallerTeam(i), bot, order: ++this.joinSeq, kills: 0, deaths: 0 };
+    this.score[i] = 0; this.part[i] = false; this.inputs[i] = input(); this.tanks[i] = newTank();
+    this.bots[i] = bot >= 0 ? new Bot(i, bot, this.rng) : null;
+    if (this.host < 0 && bot < 0) this.host = i;
+    this.assignColors();
+    return i;
+  }
+  /** A player joins (takes part from the next round). Returns the slot, or -1 if the game is full. */
+  join(name) {
+    const i = this.addSlot(name);
+    if (i >= 0) this.sendRoster();
+    return i;
+  }
+  leave(i) {
+    if (!this.slots[i]) return;
+    this.part[i] = false; this.tanks[i].alive = false;
+    this.bullets = this.bullets.filter(b => b.owner !== i); // nothing may point to the empty slot
+    this.pending = this.pending.filter(b => b.owner !== i);
+    this.mines = this.mines.filter(m => m.owner !== i);
+    this.beams = this.beams.filter(b => b.owner !== i);
+    this.slots[i] = null; this.bots[i] = null; this.inputs[i] = input(); this.score[i] = 0;
+    if (this.inMatch && this.count() < 2) this.toLobby();
+    else this.checkRoundEnd();
+    this.assignColors();
+    this.sendRoster();
+  }
+
+  setInput(i, m) {
+    const f = (v) => F.clamp(+v || 0, -1, 1);
+    this.inputs[i] = input(f(m.m), f(m.r), !!m.f);
+  }
+  fire(i) { this.fireQ[i] = true; }
+
+  /** Lobby messages; everything except `team` and `name` is for the host only. */
+  message(i, m) {
+    const me = this.slots[i], lobby = this.phase === 'lobby', s = this.slots[m.s];
+    if (m.t === 'name') me.name = cleanName(m.name) || me.name;
+    else if (m.t === 'team') { if (lobby && this.opt.pick === 0 && (m.v === 0 || m.v === 1)) me.team = m.v; }
+    else if (i !== this.host) return;
+    else if (m.t === 'lobby') { if (this.phase !== 'lobby') this.toLobby(); }
+    else if (!lobby) return;
+    else if (m.t === 'settings') {
+      const o = { ...this.opt, ...m.v }, map = this.opt.map;
+      this.opt = { mode: int(o.mode, 0, 1), pick: int(o.pick, 0, 1), ff: !!o.ff, time: int(o.time, 0, 600), target: int(o.target, 0, 100), map: int(o.map, 0, MAPS.length - 1) };
+      if (this.opt.map !== map) { this.newMaze(); this.broadcast(this.mazeMsg()); }
+    } else if (m.t === 'addbot') this.addSlot('', int(m.v, 0, BOT_LEVELS.length - 1));
+    else if (m.t === 'rmbot') { if (s && s.bot >= 0) this.leave(m.s); return; }
+    else if (m.t === 'botlevel') { if (s && s.bot >= 0) { s.bot = int(m.v, 0, BOT_LEVELS.length - 1); this.bots[m.s].setLevel(s.bot); } }
+    else if (m.t === 'setteam') { if (s && (m.v === 0 || m.v === 1)) s.team = m.v; }
+    else if (m.t === 'start') this.startMatch();
+    else return;
+    this.assignColors();
+    this.sendRoster();
+  }
+
+  /** Why the match cannot start ('' = it can). */
+  cannotStart() {
+    if (this.count() < 2) return 'need2';
+    const teams = new Set(this.slots.filter(Boolean).map(s => s.team));
+    return this.opt.mode === 1 && this.opt.pick === 0 && teams.size < 2 ? 'needTeams' : '';
+  }
+  startMatch() {
+    if (this.cannotStart()) return;
+    if (this.opt.mode === 1 && this.opt.pick === 1) { // auto: shuffle and split evenly
+      const all = this.slots.filter(Boolean);
+      this.rng.shuffle(all);
+      all.forEach((s, k) => { s.team = k % 2; });
+    }
+    for (const s of this.slots) if (s) s.kills = s.deaths = 0;
+    this.score.fill(0); this.teamScore = [0, 0];
+    this.inMatch = true; this.matchOver = false;
+    this.assignColors();
+    this.newRound();
+  }
+  toLobby() {
+    this.inMatch = this.matchOver = false;
+    this.part.fill(false);
+    for (const t of this.tanks) t.alive = false;
+    this.clearRoundObjects();
+    this.phase = 'lobby';
+  }
+
+  // ---------------------------------------------------------------- messages
+  sendRoster() { this.broadcast(this.roster()); }
+  roster() {
+    const players = [];
+    this.slots.forEach((s, i) => { if (s) players.push({ s: i, n: s.name, c: s.color, tm: s.team, bot: s.bot, k: s.kills, d: s.deaths, o: s.order }); });
+    players.sort((a, b) => a.o - b.o);
+    return { t: 'roster', host: this.host, opt: this.opt, inMatch: this.inMatch, cannotStart: this.cannotStart(), teamScore: this.teamScore.slice(), players };
+  }
+  state() {
+    const limit = this.opt.time > 0 && (this.phase === 'playing' || this.phase === 'starting');
+    return {
+      t: 'state', phase: this.phase, maze: this.mazeId, score: this.score.slice(), part: this.part.map(p => p ? 1 : 0),
+      tanks: this.tanks.map(t => [r1(t.x), r1(t.y), Math.round(t.a * 1000) / 1000, t.alive ? 1 : 0, t.weapon, t.ammo, t.passive, r1(t.ptime), r2(t.charge)]),
+      bullets: this.bullets.map(b => [r1(b.x), r1(b.y), b.owner, b.kind, r2(Math.atan2(b.vy, b.vx)), b.locked ? b.target : -1, b.id]),
+      mines: this.mines.map(m => [r1(m.x), r1(m.y), m.owner, m.age >= C.mine_arm ? 1 : 0, m.age >= C.mine_hide ? 1 : 0]),
+      items: this.items.map(it => [r1(it.x), r1(it.y), it.kind, it.life < 3 ? 1 : 0]),
+      beams: this.beams.map(b => [b.owner, r2(b.t / C.laser_show), b.pts.map(r1)]),
+      aims: this.tanks.map((t, i) => t.alive && t.charge > 0 ? [i, this.laserPath(i).pts.map(r1)] : null).filter(Boolean),
+      rt: limit ? Math.max(0, r1(this.opt.time - this.roundTime)) : -1,
+      rw: this.roundWinner, wt: this.winnerTeam, draw: this.draw, mo: this.matchOver, ts: this.teamScore.slice(),
+      fx: this.events.map(e => [e.id, e.kind, r1(e.x), r1(e.y), e.a, e.b]),
+    };
+  }
+}

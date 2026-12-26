@@ -1,11 +1,14 @@
-'use strict';
 // Tests of the mobile room server (Relay.java, Discovery.java) and of the page's worker protocol.
-// Needs Java 17+ and Node 22+:  node mobile/test/test.js
-const { spawn, execFileSync } = require('child_process');
-const fs = require('fs'), os = require('os'), path = require('path'), assert = require('assert');
-const dir = path.join(__dirname, '../android/app/src/main/java/com/axlxp/labirenttank');
+// Needs Java 17+ and Node 22+:  node mobile/test/relay.test.js
+import { spawn, execFileSync } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import assert from 'assert';
+const here = import.meta.dirname;
+const dir = path.join(here, '../android/app/src/main/java/com/axlxp/labirenttank');
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'lt-'));
-execFileSync('javac', ['-encoding', 'UTF-8', '-d', out, path.join(dir, 'Relay.java'), path.join(dir, 'Discovery.java'), path.join(__dirname, 'TestServer.java')], { stdio: 'inherit' });
+execFileSync('javac', ['-encoding', 'UTF-8', '-d', out, path.join(dir, 'Relay.java'), path.join(dir, 'Discovery.java'), path.join(here, 'TestServer.java')], { stdio: 'inherit' });
 const java = spawn('java', ['-cp', out, 'TestServer'], { stdio: ['ignore', 'pipe', 'inherit'] });
 let log = '';
 java.stdout.on('data', d => { log += d; });

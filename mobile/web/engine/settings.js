@@ -1,0 +1,41 @@
+// Tunables of the phone version. Same names and default values as labirent_tank/settings.py.
+const DEG = Math.PI / 180;
+export const TICK_RATE = 60;
+export const SLOTS = 8; // most players in a match, bots included
+
+export const PW_NONE = 0, PW_LASER = 1, PW_GATLING = 2, PW_FRAG = 3, PW_HOMING = 4, PW_MINE = 5,
+  PW_SHIELD = 6, PW_SPEED = 7, PW_INVIS = 8, PW_AIM = 9, PW_COUNT = 10;
+export const isWeapon = (p) => p >= PW_LASER && p <= PW_MINE;
+export const K_NORMAL = 0, K_GATLING = 1, K_SHARD = 2, K_BOMB = 3, K_MISSILE = 4;
+export const ITEM_R = 9, GATLING_R = 2, BOMB_R = 5, SHARD_R = 1.8, MISSILE_R = 3.5, MINE_R = 5;
+
+export const C = {
+  cell_size: 40, wall_t: 5, tank_r: 9.75, tank_hit_r: 9.75 * (9.1 / 9.75), barrel: 9.75 * (14.5 / 9.75), bullet_r: 2.8,
+  turn_speed: 195 * DEG, fire_cooldown: 0.2, round_over_time: 3, start_time: 1.2, match_over_time: 9,
+  tank_speed: 100, tank_back_speed: 100 * 0.7, bullet_speed: 150, bullet_life: 9, max_bullets: 8, max_bounces: 10,
+  braid_chance: 0.85,
+  item_min_delay: 4, item_max_delay: 8, item_max: 10, item_life: 15,
+  power_weights: [0, 2, 3, 3, 1, 2, 3, 3, 2, 2],
+  laser_charge: 0.5, laser_max_len: 1400, laser_show: 0.35, laser_turn: 0.15 * DEG, laser_max_bend: 20 * DEG, laser_cone: 40 * DEG,
+  gatling_ammo: 20, gatling_time: 3, gatling_rate: 0.07, gatling_speed: 210, gatling_life: 2, gatling_spread: 5 * DEG,
+  bomb_speed: 100, bomb_fuse: 3, shard_count: 18, shard_speed: 200, shard_life: 0.9,
+  missile_speed: 115, missile_turn: 230 * DEG, missile_turn_nav: 460 * DEG, missile_life: 8, missile_lose_time: 3,
+  missile_straight: 0.35, missile_safe: 1.5,
+  mine_count: 2, mine_arm: 1.5, mine_hide: 2,
+  shield_time: 8, speed_time: 6, speed_mul: 1.6, invis_time: 5, aim_time: 8,
+};
+
+/** What a player (or bot) wants to do: move and turn are -1..1 (share of the full speed), f = fire held. */
+export const input = (m = 0, t = 0, f = false) => ({ m, t, f });
+
+// ---- phone version only ----
+export const MAPS = [[14, 9], [20, 13], [28, 18]]; // small, medium, large (columns, rows)
+// What a player sees at most (world units), and also how far a bot sees.
+export const VIEW_W = 14 * C.cell_size, VIEW_H = 7 * C.cell_size;
+
+/** Center of the camera that follows (x, y) on a W x H map. It looks past the edge of the map just far enough that
+ *  the followed tank is never under the joystick, the fire button or the overview map. */
+export function viewCenter(x, y, W, H, vw = VIEW_W, vh = VIEW_H) {
+  const axis = (v, len, view, m) => len + 2 * m <= view ? len / 2 : Math.min(len + m - view / 2, Math.max(view / 2 - m, v));
+  return [axis(x, W, vw, 120), axis(y, H, vh, 25)];
+}

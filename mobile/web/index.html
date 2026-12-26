@@ -4,246 +4,54 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>Labirent Tank</title>
-<style>
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; background: #1d2128; color: #eee; overflow: hidden; touch-action: none;
-    font-family: system-ui, sans-serif; user-select: none; -webkit-user-select: none; }
-  .screen { position: absolute; inset: 0; display: none; padding: 14px calc(20px + env(safe-area-inset-right)) 14px calc(20px + env(safe-area-inset-left)); }
-  .screen.on { display: flex; }
-  button, input { font: inherit; color: #eee; background: #2b313b; border: 1px solid #44505f; border-radius: 10px; min-height: 46px; padding: 0 18px; }
-  button:active { background: #3a4350; }
-  button.go { background: #2f7fd6; border-color: #2f7fd6; font-weight: 700; }
-  input { user-select: text; -webkit-user-select: text; min-width: 0; }
-  .note { font-size: 13px; opacity: .65; line-height: 1.45; }
-  #menu { flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
-  #menu h1 { margin: 0; font-size: 30px; }
-  #menu .row { display: flex; gap: 12px; }
-  #menu .row button { width: 180px; min-height: 58px; font-size: 19px; }
-  #lang { position: absolute; top: 12px; right: calc(16px + env(safe-area-inset-right)); }
-  #join { gap: 20px; }
-  #join > div { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-  #join h2 { margin: 0; font-size: 19px; }
-  #rooms { flex: 1; overflow-y: auto; touch-action: pan-y; display: flex; flex-direction: column; gap: 8px; }
-  #rooms button { text-align: left; min-height: 54px; flex: none; }
-  #rooms small { opacity: .6; margin-left: 8px; }
-  .warn { color: #ffb36b; font-size: 14px; }
-  #room { padding: 0; }
-  #pad { position: absolute; inset: 0; width: 100%; height: 100%; }
-  #info { position: absolute; top: 10px; left: calc(14px + env(safe-area-inset-left)); background: rgba(12,14,18,.82);
-    border-radius: 10px; padding: 8px 14px; font-size: 14px; line-height: 1.55; pointer-events: none; font-variant-numeric: tabular-nums; }
-  #info b.ok { color: #8be28b; } #info b.bad { color: #ff8a7a; }
-  #leave { position: absolute; top: 10px; right: calc(14px + env(safe-area-inset-right)); }
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
+<canvas id="view"></canvas>
+
 <div class="screen on" id="menu">
-  <button id="lang"></button>
   <h1>Labirent Tank</h1>
-  <div class="note" data-t="testNote"></div>
-  <input id="name" maxlength="14">
-  <div class="row"><button class="go" id="bHost" data-t="host"></button><button class="go" id="bJoin" data-t="join"></button></div>
+  <input id="name" maxlength="14" autocomplete="off">
+  <div class="tiles" id="tiles"></div>
   <div class="warn" id="menuWarn"></div>
   <div class="note" id="ver"></div>
 </div>
-<div class="screen" id="join">
-  <div><h2 data-t="rooms"></h2><div id="rooms"></div></div>
-  <div><h2 data-t="byAddr"></h2><input id="addr" placeholder="192.168.1.23:8480" autocapitalize="off" autocomplete="off">
-    <button class="go" id="bAddr" data-t="connect"></button><div class="warn" id="joinWarn"></div>
-    <div class="note" data-t="joinNote"></div><button id="bBack" data-t="back"></button></div>
+
+<div class="screen" id="single">
+  <header><button data-act="back" data-t="back"></button><h2 data-t="single"></h2><button class="go" data-act="startSingle" data-t="start"></button></header>
+  <div class="scroll" id="singleBody"></div>
 </div>
-<div class="screen" id="room"><canvas id="pad"></canvas><div id="info"></div><button id="leave" data-t="leave"></button></div>
 
-<script>
-'use strict';
-const I18N = {
-  en: {
-    testNote: 'Connection test: one phone opens a room, the others join.', host: 'Open room', join: 'Join room', name: 'Your name',
-    rooms: 'Rooms on this network', noRooms: 'Searching… Both phones must be on the same Wi-Fi or hotspot.', byAddr: 'Join by address',
-    connect: 'Connect', back: 'Back', leave: 'Leave', joinNote: 'If the room is not listed, type the address shown on the host\'s screen.',
-    failed: 'Could not connect.', lost: 'The connection was lost.', closed: 'The room was closed.', full: 'The room is full.', badAddr: 'Type an address like 192.168.1.23:8480.',
-    version: 'The two phones have different versions of the app. Install the same APK on both.', openFail: 'Could not open the room: ',
-    noNet: 'not connected to Wi-Fi or a hotspot', address: 'Address', players: 'Players', ping: 'Ping', worst: 'worst 5%', rate: 'Messages', gap: 'longest gap', missed: 'missed',
-    perSec: '/s', good: 'Good for the game', poor: 'The game may stutter', wait: 'measuring…', drag: 'Drag your finger: everybody sees your dot move.', other: 'different version', player: 'Player',
-  },
-  tr: {
-    testNote: 'Bağlantı denemesi: bir telefon oda kurar, diğerleri katılır.', host: 'Oda Kur', join: 'Odaya Katıl', name: 'Adın',
-    rooms: 'Bu ağdaki odalar', noRooms: 'Aranıyor… Telefonlar aynı Wi-Fi\'da veya hotspot\'ta olmalı.', byAddr: 'Adresle katıl',
-    connect: 'Bağlan', back: 'Geri', leave: 'Çık', joinNote: 'Oda listede çıkmazsa oda sahibinin ekranındaki adresi yaz.',
-    failed: 'Bağlanılamadı.', lost: 'Bağlantı koptu.', closed: 'Oda kapandı.', full: 'Oda dolu.', badAddr: '192.168.1.23:8480 gibi bir adres yaz.',
-    version: 'Telefonlardaki uygulama sürümleri farklı. İkisine de aynı APK\'yı kurun.', openFail: 'Oda kurulamadı: ',
-    noNet: 'Wi-Fi\'a veya hotspot\'a bağlı değil', address: 'Adres', players: 'Oyuncular', ping: 'Gecikme', worst: 'en kötü %5', rate: 'Mesaj', gap: 'en uzun boşluk', missed: 'kayıp',
-    perSec: '/sn', good: 'Oyun için uygun', poor: 'Oyun takılabilir', wait: 'ölçülüyor…', drag: 'Parmağını sürükle: noktanın hareketini herkes görür.', other: 'farklı sürüm', player: 'Oyuncu',
-  },
-};
-const $ = (id) => document.getElementById(id);
-const store = { get: (k) => { try { return localStorage.getItem(k); } catch (_) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} } };
-let lang = store.get('lt_lang') || (/^tr/i.test(navigator.language) ? 'tr' : 'en');
-const T = (k) => I18N[lang][k];
-function applyLang() {
-  document.documentElement.lang = lang;
-  for (const el of document.querySelectorAll('[data-t]')) el.textContent = T(el.dataset.t);
-  $('name').placeholder = T('name');
-  $('lang').textContent = lang === 'tr' ? 'English' : 'Türkçe';
-}
-$('lang').onclick = () => { lang = lang === 'tr' ? 'en' : 'tr'; store.set('lt_lang', lang); applyLang(); };
+<div class="screen" id="join">
+  <header><button data-act="back" data-t="back"></button><h2 data-t="join"></h2></header>
+  <div class="cols">
+    <div class="scroll"><h3 data-t="rooms"></h3><div id="rooms"></div></div>
+    <div class="scroll"><h3 data-t="byAddr"></h3><input id="addr" placeholder="192.168.1.23:8480" autocapitalize="off" autocomplete="off">
+      <button class="go" data-act="connect" data-t="connect"></button><div class="warn" id="joinWarn"></div><div class="note" data-t="joinNote"></div></div>
+  </div>
+</div>
 
-const LT = window.LT; // the Android side (MainActivity.Bridge)
-const VERSION = LT ? LT.version() : '?';
-$('ver').textContent = 'v' + VERSION;
-$('name').value = store.get('lt_name') || '';
-$('name').onchange = () => store.set('lt_name', $('name').value.trim());
-const myName = () => $('name').value.trim() || T('player');
+<div class="screen" id="room">
+  <header><button data-act="back" data-t="leave"></button><div id="roomInfo" class="note"></div><button class="go" id="bStart" data-act="startMatch" data-t="start"></button></header>
+  <div class="cols"><div class="scroll" id="roomPlayers"></div><div class="scroll wide" id="roomOpts"></div></div>
+</div>
 
-let screen = 'menu', roomTimer = 0;
-function show(s) {
-  if (screen === 'join' && s !== 'join') { clearInterval(roomTimer); LT.search(false); }
-  screen = s;
-  for (const el of document.querySelectorAll('.screen')) el.classList.toggle('on', el.id === s);
-}
-window.onBack = () => {
-  if (screen === 'room') leave();
-  else if (screen === 'join') { cancelConnect(); show('menu'); }
-  else return false;
-  return true;
-};
+<div class="screen" id="settings">
+  <header><button data-act="back" data-t="back"></button><h2 data-t="settings"></h2></header>
+  <div class="cols"><div class="scroll" id="settingsBody"></div><div class="scroll wide" id="powers"></div></div>
+</div>
 
-// ---------------- Host ----------------
-let worker = null, hosting = false, hostAddr = '';
-$('bHost').onclick = () => {
-  $('menuWarn').textContent = '';
-  if (hosting || (ws && !joined)) return;
-  const r = JSON.parse(LT.openRoom(myName()));
-  if (r.error) { $('menuWarn').textContent = T('openFail') + r.error; return; }
-  hosting = true; hostAddr = r.port;
-  worker = new Worker('host.js');
-  worker.onmessage = (e) => { if (e.data === 'ready') connect('127.0.0.1:' + r.port); else if (hosting) leave('lost'); };
-  worker.onerror = (e) => { leave(); $('menuWarn').textContent = T('openFail') + e.message; };
-  worker.postMessage({ url: 'ws://127.0.0.1:' + r.port + '/host?k=' + r.token, version: VERSION });
-};
-
-// ---------------- Join ----------------
-$('bJoin').onclick = () => { if (hosting) return; $('joinWarn').textContent = ''; show('join'); LT.search(true); listRooms(); roomTimer = setInterval(listRooms, 500); };
-$('bBack').onclick = () => window.onBack();
-$('addr').value = store.get('lt_addr') || '';
-$('bAddr').onclick = () => {
-  let a = $('addr').value.trim().replace(/^\w+:\/\//, '').replace(/\/.*$/, '').replace(/,/g, '.');
-  if (/^\d+(\.\d+){3}$/.test(a)) a += ':8480';
-  if (!/^\d+(\.\d+){3}:\d+$/.test(a)) { $('joinWarn').textContent = T('badAddr'); return; }
-  store.set('lt_addr', a);
-  connect(a);
-};
-let lastRooms = null;
-function listRooms() {
-  const json = LT.rooms() + lang;
-  if (json === lastRooms && $('rooms').firstChild) return;
-  lastRooms = json;
-  const rooms = JSON.parse(json.slice(0, -2));
-  const box = $('rooms');
-  box.textContent = '';
-  if (!rooms.length) { const d = document.createElement('div'); d.className = 'note'; d.textContent = T('noRooms'); box.append(d); }
-  for (const r of rooms) {
-    const b = document.createElement('button'), s = document.createElement('small');
-    b.textContent = r.name; s.textContent = r.addr + (r.v !== VERSION ? ' · ' + T('other') : '');
-    b.append(s); b.onclick = () => connect(r.addr);
-    box.append(b);
-  }
-}
-
-// ---------------- Connection ----------------
-let ws = null, joined = false, myId = 0, roster = [], dots = [], connectTimer = 0;
-function warn(k) { $(hosting || screen === 'menu' ? 'menuWarn' : 'joinWarn').textContent = k ? T(k) : ''; }
-function cancelConnect() { clearTimeout(connectTimer); if (ws) { ws.onclose = null; ws.close(); ws = null; } joined = false; }
-function connect(addr) {
-  cancelConnect();
-  warn('');
-  const s = ws = new WebSocket('ws://' + addr + '/join');
-  connectTimer = setTimeout(() => { cancelConnect(); if (hosting) leave('failed'); else warn('failed'); }, 6000);
-  s.onopen = () => s.send(JSON.stringify({ t: 'hello', v: VERSION, name: myName() }));
-  s.onmessage = (e) => receive(JSON.parse(e.data), e.data.length);
-  s.onclose = () => {
-    clearTimeout(connectTimer);
-    const was = joined;
-    ws = null; joined = false;
-    if (was || hosting) leave(was ? 'closed' : 'failed'); else warn('failed');
-  };
-}
-function leave(why) {
-  cancelConnect();
-  if (worker) { worker.onmessage = null; worker.terminate(); worker = null; }
-  if (hosting) { hosting = false; LT.closeRoom(); }
-  show('menu');
-  $('menuWarn').textContent = why ? T(why) : '';
-}
-$('leave').onclick = () => leave();
-
-const net = { pings: [], got: 0, rate: 0, seq: 0, missed: 0, last: 0, gap: 0, maxGap: 0, since: 0 };
-function receive(m) {
-  if (m.t === 'version' || m.t === 'full') { cancelConnect(); warn(m.t); return; }
-  if (m.t === 'welcome') {
-    clearTimeout(connectTimer);
-    joined = true; myId = m.id; dots = [];
-    Object.assign(net, { pings: [], got: 0, rate: 0, seq: 0, missed: 0, last: 0, gap: 0, maxGap: 0, since: performance.now() });
-    show('room'); sizePad(); updateInfo();
-  } else if (m.t === 'roster') roster = m.players;
-  else if (m.t === 'pong') { net.pings.push(performance.now() - m.c); if (net.pings.length > 100) net.pings.shift(); }
-  else if (m.t === 'state') {
-    const now = performance.now();
-    if (net.seq && m.q > net.seq + 1) net.missed += m.q - net.seq - 1;
-    if (net.last) net.gap = Math.max(net.gap, now - net.last);
-    net.seq = m.q; net.last = now; net.got++;
-    dots = m.p;
-  }
-}
-setInterval(() => { if (joined) ws.send(JSON.stringify({ t: 'ping', c: performance.now() })); }, 200);
-setInterval(() => {
-  if (!joined) return;
-  net.rate = net.got; net.got = 0; net.maxGap = net.gap; net.gap = 0;
-  updateInfo();
-}, 1000);
-
-const esc = (s) => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
-function updateInfo() {
-  const p = net.pings.slice().sort((a, b) => a - b);
-  let h = '';
-  if (hosting) h += T('address') + ': <b>' + ((LT.ips() || '').split(',').filter(Boolean).map(ip => esc(ip + ':' + hostAddr)).join(' · ') || T('noNet')) + '</b><br>';
-  h += T('players') + ': ' + roster.map(r => '<b style="color:' + esc(r.c) + '">' + esc(r.n) + '</b>').join(', ') + '<br>';
-  if (p.length < 10 || !net.rate || performance.now() - net.since < 3000) h += T('wait');
-  else {
-    const mid = p[p.length >> 1], p95 = p[Math.floor(p.length * 0.95)], ok = p95 <= 50 && net.rate >= 55;
-    h += T('ping') + ': <b>' + mid.toFixed(0) + ' ms</b> (' + T('worst') + ': ' + p95.toFixed(0) + ' ms)<br>' +
-      T('rate') + ': <b>' + net.rate + T('perSec') + '</b> (' + T('gap') + ': ' + net.maxGap.toFixed(0) + ' ms, ' + T('missed') + ': ' + net.missed + ')<br>' +
-      '<b class="' + (ok ? 'ok' : 'bad') + '">' + T(ok ? 'good' : 'poor') + '</b>';
-  }
-  $('info').innerHTML = h;
-}
-
-// ---------------- Touch pad: everybody's dot ----------------
-const pad = $('pad'), c = pad.getContext('2d');
-function sizePad() { const k = Math.min(2, devicePixelRatio || 1); pad.width = innerWidth * k; pad.height = innerHeight * k; c.setTransform(k, 0, 0, k, 0, 0); }
-addEventListener('resize', sizePad);
-let at = null, finger = null;
-const move = (e) => { finger = at = [e.clientX / innerWidth, e.clientY / innerHeight]; };
-pad.addEventListener('pointerdown', move);
-pad.addEventListener('pointermove', (e) => { if (e.buttons || e.pointerType === 'touch') move(e); });
-for (const n of ['pointerup', 'pointercancel']) pad.addEventListener(n, () => { finger = null; });
-function frame() {
-  requestAnimationFrame(frame);
-  if (!joined) return;
-  if (at) { ws.send(JSON.stringify({ t: 'at', x: +at[0].toFixed(4), y: +at[1].toFixed(4) })); at = null; }
-  const w = innerWidth, h = innerHeight;
-  c.fillStyle = '#ece6d6'; c.fillRect(0, 0, w, h);
-  c.fillStyle = 'rgba(0,0,0,.35)'; c.font = '15px system-ui, sans-serif'; c.textAlign = 'center';
-  c.fillText(T('drag'), w / 2, h - 18);
-  if (finger) { c.strokeStyle = 'rgba(0,0,0,.35)'; c.lineWidth = 2; c.beginPath(); c.arc(finger[0] * w, finger[1] * h, 38, 0, 7); c.stroke(); }
-  for (const [id, x, y] of dots) {
-    const r = roster.find(p => p.id === id);
-    if (!r) continue;
-    c.fillStyle = r.c; c.beginPath(); c.arc(x * w, y * h, 24, 0, 7); c.fill();
-    c.fillStyle = '#222'; c.font = '600 14px system-ui, sans-serif'; c.fillText(r.n, x * w, y * h - 32);
-  }
-}
-applyLang();
-requestAnimationFrame(frame);
-</script>
+<div class="screen" id="game">
+  <div id="mini"></div>
+  <div id="top"></div>
+  <div id="right"><div id="gameBtns"><button data-act="list" aria-label="players">&#9776;</button><button data-act="menu" aria-label="menu">&#10074;&#10074;</button></div><div id="feed"></div></div>
+  <div id="msg"></div>
+  <div id="watch"><button data-act="prev">&#9664;</button><span id="watchName"></span><button data-act="next">&#9654;</button></div>
+  <div id="passive"></div>
+  <button id="fire"><img alt=""><span></span></button>
+  <div class="panel" id="list" data-act="list"></div>
+  <div class="panel" id="gameMenu"></div>
+</div>
+<script type="module" src="app.js"></script>
 </body>
 </html>

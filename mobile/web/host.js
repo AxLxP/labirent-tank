@@ -1,54 +1,92 @@
-'use strict';
-// Web Worker on the host's phone. In the finished game the simulation runs here, away from the drawing
-// thread. For now it is a connection test: it sends everybody a message as big as a real game state, 60
-// times a second, and answers pings. See Relay.java for the "id|text" prefixes.
-const TICK = 1000 / 60;
-const COLORS = ['#e6194b', '#4363d8', '#2fa84f', '#f58231', '#911eb4', '#1ba3c6', '#f032e6', '#9a6324'];
-const PAD = 'x'.repeat(900); // a state message of an 8-player match is about 1000 bytes
-const players = new Map();   // connection id -> { name, x, y }
-let ws, version, seq = 0;
+// Web Worker on the host's phone: runs the game (engine/game.js) 60 times a second, away from the drawing
+// thread. The host's own screen talks to it with postMessage, the other phones over the relay (Relay.java
+// describes the "id|text" prefixes). In single player there is no relay.
+import { Game } from './engine/game.js';
+import { TICK_RATE } from './engine/settings.js';
+
+const LOCAL = 0;             // connection id of the host's own screen; the relay counts from 1
+const conns = new Map();     // connection id -> slot
+let ws = null, game = null, version = '', paused = false, pausedAt = 0, offset = 0, tick = 0, lastPhase = '';
+
+function sendTo(id, m) { if (id === LOCAL) postMessage(m); else if (ws) ws.send(id + '|' + JSON.stringify(m)); }
+function broadcast(m, droppable) {
+  postMessage(m);
+  if (ws && ws.readyState === 1 && conns.size > 1) ws.send((droppable ? '~|' : '*|') + JSON.stringify(m));
+}
 
 onmessage = (e) => {
-  version = e.data.version;
-  ws = new WebSocket(e.data.url);
-  ws.onopen = () => { postMessage('ready'); setInterval(() => ws.send('.'), 2000); loop(performance.now()); };
-  ws.onmessage = (m) => receive(m.data);
-  ws.onclose = () => postMessage('closed');
+  const m = e.data;
+  if (m.cmd === 'open') {
+    version = m.version;
+    game = new Game({ broadcast });
+    if (!m.url) { start(m); return; }
+    ws = new WebSocket(m.url);
+    ws.onopen = () => { setInterval(() => ws.send('.'), 2000); start(m); };
+    ws.onmessage = (ev) => fromRelay(ev.data);
+    ws.onclose = () => postMessage({ t: 'closed' });
+  } else if (m.cmd === 'pause') {
+    if (m.on === paused) return;
+    paused = m.on;
+    if (paused) pausedAt = performance.now(); else offset += performance.now() - pausedAt;
+  } else receive(LOCAL, m);
 };
 
-function receive(s) {
-  const bar = s.indexOf('|'), head = s.slice(0, bar), body = s.slice(bar + 1);
-  if (head[0] === '+') return; // the player is added when it says hello
-  if (head[0] === '-') { if (players.delete(+head.slice(1))) sendRoster(); return; }
-  const id = +head;
+function start(m) {
+  join(LOCAL, m.name);
+  const host = game.host;
+  if (m.opt) game.message(host, { t: 'settings', v: m.opt });
+  for (const v of m.bots || []) game.message(host, { t: 'addbot', v });
+  loop(performance.now(), performance.now());
+}
+
+function join(id, name) {
+  const slot = game.join(name);
+  if (slot < 0) { sendTo(id, { t: 'full' }); return; }
+  conns.set(id, slot);
+  sendTo(id, { t: 'welcome', id: slot });
+  sendTo(id, game.mazeMsg());
+  sendTo(id, game.roster());
+}
+
+function fromRelay(s) {
+  const bar = s.indexOf('|'), head = s.slice(0, bar);
+  if (head[0] === '+') return; // the player joins when it says hello
+  if (head[0] === '-') {
+    const id = +head.slice(1), slot = conns.get(id);
+    conns.delete(id);
+    if (slot !== undefined) game.leave(slot);
+    return;
+  }
   let m;
-  try { m = JSON.parse(body); } catch (_) { return; }
-  if (!m) return;
-  if (m.t === 'ping') ws.send(id + '|{"t":"pong","c":' + (+m.c || 0) + '}');
+  try { m = JSON.parse(s.slice(bar + 1)); } catch (_) { return; }
+  if (m && typeof m === 'object') receive(+head, m);
+}
+
+function receive(id, m) {
+  const slot = conns.get(id);
+  if (m.t === 'ping') sendTo(id, { t: 'pong', c: +m.c || 0 });
   else if (m.t === 'hello') {
-    if (m.v !== version) { ws.send(id + '|' + JSON.stringify({ t: 'version', v: version })); return; }
-    if (players.size >= 8) { ws.send(id + '|{"t":"full"}'); return; }
-    const used = new Set([...players.values()].map(p => p.c));
-    players.set(id, { name: String(m.name || '').slice(0, 14) || '?', x: 0.5, y: 0.5, c: COLORS.find(c => !used.has(c)) });
-    ws.send(id + '|' + JSON.stringify({ t: 'welcome', id }));
-    sendRoster();
-  } else if (m.t === 'at' && players.has(id)) {
-    const p = players.get(id), f = (v) => Math.min(1, Math.max(0, +v || 0));
-    p.x = f(m.x); p.y = f(m.y);
-  }
+    if (slot !== undefined) return;
+    if (m.v !== version) sendTo(id, { t: 'version' }); else join(id, m.name);
+  } else if (slot === undefined) return;
+  else if (m.t === 'in') game.setInput(slot, m);
+  else if (m.t === 'fire') game.fire(slot);
+  else game.message(slot, m);
 }
 
-function sendRoster() {
-  ws.send('*|' + JSON.stringify({ t: 'roster', players: [...players].map(([id, p]) => ({ id, n: p.name, c: p.c })) }));
-}
-
-function loop(next) {
-  if (ws.readyState !== 1) return;
+function loop(last, next) {
   const now = performance.now();
-  if (next < now - 100) next = now;
-  if (players.size) {
-    ws.send('~|' + JSON.stringify({ t: 'state', q: ++seq, p: [...players].map(([id, p]) => [id, p.x, p.y]), pad: PAD }));
+  if (!paused) {
+    game.step(Math.min(0.05, (now - last) / 1000));
+    // in the lobby nothing moves: a few messages a second are enough
+    if (game.phase !== 'lobby' || lastPhase !== 'lobby' || ++tick % 15 === 0) {
+      const s = game.state();
+      s.st = Math.round((now - offset) * 10) / 10;
+      broadcast(s, true);
+    }
+    lastPhase = game.phase;
   }
-  next += TICK;
-  setTimeout(loop, Math.max(0, next - performance.now()), next);
+  next += 1000 / TICK_RATE;
+  if (next < now - 100) next = now;
+  setTimeout(loop, Math.max(0, next - performance.now()), now, next);
 }

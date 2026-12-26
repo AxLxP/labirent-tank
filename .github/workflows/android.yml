@@ -26,7 +26,9 @@ jobs:
         with:
           node-version: "22"
       - name: Run mobile tests
-        run: node mobile/test/test.js
+        run: |
+          node mobile/test/relay.test.js
+          node mobile/test/engine.test.js
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"

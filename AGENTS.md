@@ -251,16 +251,30 @@ A separate, self-contained version for phones; the Python version does not chang
 - **No computer:** the host's phone runs the simulation in JavaScript (Web Worker `host.js`, so it does not slow down
   drawing); every phone draws its own screen. `Relay.java` only passes messages; it knows nothing about the game.
 - **Relay prefixes** (`+id|`, `-id|`, `id|text`, `*|`, `~|`, `!id|`, `.`) are described at the top of `Relay.java`.
-- `Relay.java` and `Discovery.java` must not use Android classes, so `node mobile/test/test.js` can test them.
+- `Relay.java` and `Discovery.java` must not use Android classes, so `node mobile/test/relay.test.js` can test them.
 - No third-party libraries. The page is served from the APK as `http://localhost` (Workers do not work from `file://`,
   and `https://` could not open `ws://` connections).
-- **Done:** stage 1, connection test. **Next:** 2. engine port to JavaScript, compared with the Python engine;
-  3. menu, touch controls, camera, bots; 4. rooms with 2-8 players; 5. performance on real phones.
+- **`mobile/web/engine/`** is a port of `game.py`/`party.py`/`bot.py`/`physics.py`/`maze.py`. `node mobile/test/engine.test.js`
+  replays recorded Python matches (`fixtures.json`) and must get identical results. **If you change rules, physics, bot or
+  default settings in Python, change the port too** and re-record with `python mobile/test/make_fixtures.py`.
+- **Phone-only differences in the engine:** `game.vision` (bots only see the screen area, `viewCenter`/`VIEW_W`/`VIEW_H`, and
+  search with `pickWander`), `plansPerTick` (one bot plans a shot per step), analog input (`{t:'in', m, r, f}`: drive and turn
+  -1..1), fixed map sizes (`MAPS`), and 1 point per round won when only two tanks play. The parity test turns the first two off.
+- **Connections:** the host's own screen talks to `host.js` by `postMessage`, guests through the relay. Single player uses the
+  same worker without a relay. All phones need the same `versionName`; raise it when messages or rules change.
+- **Done:** connection test (confirmed by the owner on two phones), engine, single player, rooms. **Next:** the owner's test on
+  real phones, performance there, a permanent signing key (never commit it; use GitHub Secrets).
 
 **Owner decisions for the phone version:**
 - Android only for now.
 - One app with one menu (single player, open room, join room, settings) instead of one launcher per mode.
-- Joystick on the left (the tank turns and drives in the pushed direction), fire button on the right.
+- Joystick on the left, fire button on the right. The joystick works like the arrow keys, but proportionally: up/down drives,
+  left/right turns, both together drive a curve; the share it is pushed is the share of the maximum speed. Pushing straight
+  up or down must not turn the tank (dead zone in `input.js`).
+- Single player: 1-7 bots, number and difficulty chosen by the player.
+- Overview map in the corner with the maze, yourself and teammates, never opponents.
+- After being hit: watch the other players in the close view (switchable) and/or see the whole map; both are on screen and
+  touching the small one swaps them.
 - The camera follows the tank closely. No permanent player panel: kill messages stay at the top right, a button opens
   the player list.
 - Bots only know about players inside a view area as big as a player's screen: they go for the nearest one there,

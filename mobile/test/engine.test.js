@@ -1,0 +1,171 @@
+// Compares the JavaScript engine with recorded results of the Python engine (fixtures.json, see make_fixtures.py)
+// and tests the parts that are different on the phone.  node mobile/test/engine.test.js
+import assert from 'assert';
+import fs from 'fs';
+import { Game } from '../web/engine/game.js';
+import { Bot } from '../web/engine/bot.js';
+import * as F from '../web/engine/physics.js';
+import { C, SLOTS, MAPS, VIEW_W, VIEW_H, viewCenter, PW_NONE, PW_INVIS, PW_SHIELD } from '../web/engine/settings.js';
+
+const fx = JSON.parse(fs.readFileSync(new URL('fixtures.json', import.meta.url)));
+const lcg = (s) => () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
+const near = (a, b, tol, what) => assert(Math.abs(a - b) <= tol, `${what}: ${a} instead of ${b}`);
+const DT = 1 / 60;
+let count = 0;
+const only = process.argv[2] || '';
+function test(name, f) { if (!name.includes(only)) return; const t = performance.now(); f(); count++; console.log('ok', name, Math.round(performance.now() - t) + ' ms'); }
+
+function pcGame(seed) { const g = new Game(); g.vision = false; g.plansPerTick = Infinity; g.rng.random = lcg(seed); return g; }
+/** A match with bots of these levels, already playing. */
+function match({ levels, map = 0, team = false, seed = 1, time = 0 }) {
+  const g = new Game({ random: lcg(seed) });
+  g.opt = { ...g.opt, map, time, target: 0, mode: team ? 1 : 0, pick: 1 };
+  for (const l of levels) g.addSlot('', l);
+  g.startMatch(); g.phase = 'playing';
+  return g;
+}
+/** An open room without inner walls and with tanks at the given cells. */
+function room(cols, rows, cells) {
+  const g = new Game(), n = cols * rows;
+  g.setMaze({ cols, rows, east: new Uint8Array(n), south: new Uint8Array(n) });
+  cells.forEach(([c, r], i) => { g.addSlot('P' + i, 0); g.bots[i] = null; g.part[i] = true; const [x, y] = g.cellCenter([c, r]); Object.assign(g.tanks[i], { x, y, alive: true }); });
+  g.phase = 'playing'; g.inMatch = true; g.itemTimer = 1e9; g.opt.time = 0; g.opt.target = 0; g.duel = cells.length === 2;
+  return g;
+}
+const run = (g, sec, until = () => false) => { for (let n = 0; n < sec * 60; n++) { g.step(DT); if (until()) return true; } return false; };
+
+test('mazes are the same as in Python', () => {
+  for (const m of fx.mazes) {
+    const g = pcGame(m.seed); g.generateMaze(17, 11, m.algo);
+    assert.deepStrictEqual(g.walls, m.walls); assert.strictEqual(g.rng.random(), m.next);
+  }
+});
+test('shot plans are the same as in Python', () => {
+  const g = pcGame(7); g.generateMaze(28, 18, 0);
+  let found = 0;
+  for (const [x, y, a, tx, ty, tvx, tvy, aim] of fx.shots) {
+    const S = { speed: C.bullet_speed, r: C.bullet_r, life: C.bullet_life, barrel: C.barrel, hitR: C.tank_hit_r + C.bullet_r, selfR: C.tank_hit_r + C.bullet_r + 2, maxB: 5, lead: 0.6, otherR: 11.9, tick: 60, tx, ty, tvx, tvy, others: [] };
+    const got = F.planShot(g.W, S, x, y, a, C.turn_speed / 60, 58);
+    if (aim === null) assert.strictEqual(got, null); else { found++; near(got, aim, 1e-9, 'angle'); }
+  }
+  assert(found > 5);
+});
+test('whole bot matches are the same as in Python', () => {
+  fx.matches.forEach((m, no) => {
+    const g = pcGame(m.seed);
+    g.generateMaze(m.cols, m.rows, m.algo);
+    g.opt.mode = m.team ? 1 : 0; g.opt.time = 0; g.opt.target = 0;
+    m.levels.forEach((l, i) => { g.slots[i] = { name: 'b', team: i % 2, bot: l, kills: 0, deaths: 0 }; g.part[i] = true; g.bots[i] = new Bot(i, l, g.rng); });
+    g.spawnTanks(); g.clearRoundObjects(); g.phase = 'playing';
+    for (let n = 0; n < m.steps; n++) {
+      g.step(DT);
+      if (n % 10) continue;
+      const [tanks, bullets, mines, items, score] = m.trace[n / 10], at = `match ${no} step ${n}`;
+      g.tanks.slice(0, m.levels.length).forEach((t, i) => [t.x, t.y, t.a, +t.alive, t.weapon, t.passive].forEach((v, k) => near(v, +tanks[i * 6 + k], 0.01, `${at} tank ${i}`)));
+      assert.strictEqual(g.bullets.length, bullets.length, at + ' bullets');
+      g.bullets.forEach((b, i) => { near(b.x, bullets[i][0], 0.01, at); near(b.y, bullets[i][1], 0.01, at); assert.strictEqual(b.kind, bullets[i][2]); });
+      assert.deepStrictEqual([g.mines.length, g.items.length], [mines, items], at);
+      assert.deepStrictEqual(g.score.slice(0, m.levels.length), score, at);
+    }
+    assert.strictEqual(g.phase, m.end);
+  });
+});
+
+test('joystick: speed and turning follow how far it is pushed', () => {
+  const go = (m, r) => { const g = room(20, 13, [[10, 6], [0, 0]]); g.setInput(0, { m, r }); const t = g.tanks[0], x = t.x; g.step(DT); return [t.x - x, t.a]; };
+  near(go(1, 0)[0], C.tank_speed * DT, 1e-6, 'full speed'); near(go(0.5, 0)[0], C.tank_speed * DT / 2, 1e-6, 'half speed');
+  near(go(-1, 0)[0], -C.tank_back_speed * DT, 1e-6, 'back'); assert.strictEqual(go(-1, 0)[1], 0);
+  near(go(0, 0.25)[1], C.turn_speed * DT / 4, 1e-6, 'slow turn'); near(go(9, -9)[1], -C.turn_speed * DT, 1e-6, 'limits');
+  assert.deepStrictEqual(go('x', NaN), [0, 0]);
+});
+test('camera stays near the map', () => {
+  assert.deepStrictEqual(viewCenter(400, 250, 800, 520), [400, 250]);
+  assert.deepStrictEqual(viewCenter(0, 520, 800, 520), [VIEW_W / 2 - 120, 545 - VIEW_H / 2]);
+  assert.deepStrictEqual(viewCenter(0, 0, 200, 100), [100, 50]);
+});
+test('bots do not know about players outside their view', () => {
+  const g = room(28, 18, [[2, 9], [26, 9]]), b = g.bots[0] = new Bot(0, 3, g.rng);
+  g.step(DT); assert.strictEqual(b.target, -1);
+  const [x, y] = g.cellCenter([8, 9]); Object.assign(g.tanks[1], { x, y });
+  g.step(DT); assert.strictEqual(b.target, 1);
+  Object.assign(g.tanks[1], { passive: PW_INVIS, ptime: 99 });
+  g.step(DT); assert.strictEqual(b.visible, false);
+});
+test('a bot goes for the nearest player it sees', () => {
+  const g = room(28, 18, [[2, 9], [9, 9], [5, 9], [20, 9]]), b = g.bots[0] = new Bot(0, 3, g.rng);
+  g.step(DT); assert.strictEqual(b.target, 2);
+});
+test('a bot searches the maze and finds a hiding player on every map size', () => {
+  MAPS.forEach(([cols, rows], map) => {
+    let worst = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      const g = match({ levels: [1, 0], map, seed }); g.bots[1] = null; g.itemTimer = 1e9; // slot 1 never moves
+      let t = 0;
+      assert(run(g, 90, () => { t = g.time; return g.bots[0].target === 1; }), `not found on map ${map}, seed ${seed}`);
+      worst = Math.max(worst, t);
+    }
+    console.log(`   ${cols}x${rows}: found after at most ${worst.toFixed(0)} s`);
+  });
+});
+test('scoring: two tanks play for the round, more tanks for hits too', () => {
+  let g = room(20, 13, [[1, 1], [9, 9]]);
+  g.hitTank(1, 1); assert.deepStrictEqual(g.score.slice(0, 2), [1, 0]); assert.strictEqual(g.phase, 'roundover'); assert.strictEqual(g.roundWinner, 0);
+  g = room(20, 13, [[1, 1], [9, 9], [15, 9]]);
+  g.hitTank(1, 0); assert.strictEqual(g.phase, 'playing'); g.hitTank(2, 0);
+  assert.deepStrictEqual(g.score.slice(0, 3), [3, 0, 0]);
+  g = room(20, 13, [[1, 1], [9, 9]]); g.tanks[1].passive = PW_SHIELD;
+  g.hitTank(1, 0); assert(g.tanks[1].alive); assert.strictEqual(g.tanks[1].passive, PW_NONE);
+});
+test('lobby: rights, settings, bots, teams, start and leaving', () => {
+  const sent = [], g = new Game({ broadcast: (m) => sent.push(m) });
+  const a = g.join('  A<b>li  '), b = g.join('Veli');
+  assert.strictEqual(g.slots[a].name, 'Abli'); assert.strictEqual(g.host, a);
+  g.message(b, { t: 'settings', v: { map: 2 } }); assert.strictEqual(g.opt.map, 1);
+  g.message(a, { t: 'settings', v: { map: 2, time: 'x', target: 3 } }); assert.deepStrictEqual(g.opt, { mode: 0, pick: 0, ff: false, time: 0, target: 3, map: 2 });
+  assert.deepStrictEqual([g.M.cols, g.M.rows], MAPS[2]);
+  for (let i = 0; i < 9; i++) g.message(a, { t: 'addbot', v: 1 });
+  assert.strictEqual(g.count(), SLOTS); assert.strictEqual(g.join('late'), -1);
+  g.message(a, { t: 'rmbot', s: b }); assert(g.slots[b]); g.message(a, { t: 'rmbot', s: 7 }); assert(!g.slots[7]);
+  g.message(a, { t: 'botlevel', s: 3, v: 3 }); assert.strictEqual(g.bots[3].level, 3);
+  g.message(a, { t: 'settings', v: { mode: 1 } });
+  g.slots.forEach((s, i) => { if (s) g.message(a, { t: 'setteam', s: i, v: 0 }); });
+  assert.strictEqual(g.cannotStart(), 'needTeams'); g.message(a, { t: 'start' }); assert.strictEqual(g.phase, 'lobby');
+  g.message(b, { t: 'team', v: 1 }); g.message(b, { t: 'start' }); assert.strictEqual(g.phase, 'lobby');
+  g.message(a, { t: 'start' }); assert.strictEqual(g.phase, 'starting'); assert.strictEqual(sent.filter(m => m.t === 'maze').length, 2);
+  run(g, 2); g.leave(b); assert.strictEqual(g.phase, 'roundover'); // the other team is gone
+  g.message(a, { t: 'lobby' }); assert.strictEqual(g.phase, 'lobby');
+  g.message(a, { t: 'nonsense' }); g.message(a, { t: 'setteam', s: 99, v: 1 });
+});
+test('a match ends at the target and returns to the lobby', () => {
+  const g = match({ levels: [3, 0], seed: 5 }); g.opt.target = 1; g.opt.time = 60;
+  assert(run(g, 400, () => g.phase === 'matchover')); assert(run(g, 12, () => g.phase === 'lobby'));
+});
+test('players can leave at any moment', () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    const g = match({ levels: [1, 2, 1, 1, 0, 1], team: seed % 2 === 0, seed });
+    for (const i of [2, 4, 0, 5]) { run(g, 2 + seed / 3); if (g.slots[i]) g.leave(i); g.state(); }
+  }
+});
+test('long matches: numbers stay sane and rounds end by hits', () => {
+  for (const [map, n, team] of [[0, 2, false], [1, 4, false], [1, 2, false], [2, 8, false], [2, 6, true], [2, 2, false]]) {
+    const g = match({ levels: Array(n).fill(1), map, team, seed: 3 + map, time: 90 }), len = [];
+    let draws = 0, last = '';
+    for (let k = 0; k < 60 * 150; k++) {
+      g.step(DT);
+      if (g.phase === 'roundover' && last !== 'roundover') { len.push(g.roundTime); if (g.draw) draws++; }
+      last = g.phase;
+      if (k % 30 === 0) for (const t of g.tanks) if (t.alive) assert(t.x > 0 && t.y > 0 && t.x < g.M.cols * 40 && t.y < g.M.rows * 40, 'tank outside');
+    }
+    assert(len.length > draws, 'only draws');
+    console.log(`   map ${map}, ${n} bots${team ? ' in teams' : ''}: ${len.length} rounds, average ${(len.reduce((a, b) => a + b) / len.length).toFixed(0)} s, ${draws} draws`);
+  }
+});
+test('speed', () => {
+  for (const [n, level] of [[2, 2], [8, 2], [8, 3]]) {
+    const g = match({ levels: Array(n).fill(level), map: 2, seed: 8 }), ts = [];
+    for (let k = 0; k < 3600; k++) { const t = performance.now(); g.step(DT); JSON.stringify(g.state()); ts.push(performance.now() - t); }
+    ts.sort((a, b) => a - b);
+    console.log(`   ${n} bots, level ${level}: average ${(ts.reduce((a, b) => a + b) / ts.length).toFixed(2)} ms, 95%: ${ts[3420].toFixed(2)}, 99%: ${ts[3564].toFixed(2)}, max ${ts[3599].toFixed(1)}`);
+  }
+});
+console.log(count + ' engine tests passed');

@@ -1,0 +1,369 @@
+// Drawing: the map with everything on it, for the big view and the small window. Tank, bullet and icon shapes are
+// the same as in the PC client (labirent_tank/static/index.html).
+import { C, K_GATLING, K_SHARD, K_BOMB, K_MISSILE, PW_LASER, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM } from './engine/settings.js';
+import { buildWorld, stepBounce, barrelClear } from './engine/physics.js';
+import { T } from './i18n.js';
+
+export const PW_COLOR = ['', '#8e44ad', '#e67e22', '#c0392b', '#d35400', '#5d6d7e', '#2e86de', '#27ae60', '#7f8fa6', '#16a085'];
+let ctx = null; // canvas being drawn on
+let maze = null, world = null, W = 0, H = 0;
+let particles = [], floaters = [];
+let roster = {}, myId = -1, teamMode = false;
+
+export function setMaze(m) {
+  maze = m; world = buildWorld(m.walls, m.cols, m.rows, C.cell_size);
+  W = m.cols * C.cell_size; H = m.rows * C.cell_size;
+  particles = []; floaters = []; aimCache = {};
+}
+export const mapSize = () => [W, H];
+/** players: slot -> { n, c, tm } */
+export function setPlayers(players, me, teams) { roster = players; myId = me; teamMode = teams; }
+
+export const colorOf = (i) => (roster[i] ? roster[i].c : '#888888');
+const darkCache = {};
+function darkOf(i) {
+  const c = colorOf(i);
+  if (darkCache[c]) return darkCache[c];
+  const n = parseInt(c.slice(1), 16), f = (v) => Math.round(v * 0.62).toString(16).padStart(2, '0');
+  return (darkCache[c] = '#' + f(n >> 16 & 255) + f(n >> 8 & 255) + f(n & 255));
+}
+/** Yourself or a teammate: you see their invisible tanks and hidden mines. */
+export const friend = (i) => i === myId || (teamMode && !!roster[i] && !!roster[myId] && roster[i].tm === roster[myId].tm);
+
+export function drawIcon(c, kind, x, y, r) {
+  const s = r / 9;
+  c.save();
+  c.translate(x, y);
+  c.fillStyle = PW_COLOR[kind];
+  c.beginPath(); c.arc(0, 0, r, 0, Math.PI * 2); c.fill();
+  c.strokeStyle = 'rgba(255,255,255,0.85)'; c.lineWidth = 1.2 * s; c.stroke();
+  c.fillStyle = '#fff'; c.strokeStyle = '#fff';
+  c.lineWidth = 1.6 * s; c.lineCap = 'round'; c.lineJoin = 'round';
+  c.beginPath();
+  switch (kind) {
+    case 1: // laser: lightning bolt
+      c.moveTo(-5 * s, 4 * s); c.lineTo(-1.5 * s, -3 * s); c.lineTo(1.5 * s, 3 * s); c.lineTo(5 * s, -4 * s); c.stroke(); break;
+    case 2: // gatling: three bullets
+      for (const dx of [-4, 0, 4]) { c.moveTo(dx * s + 1.6 * s, 0); c.arc(dx * s, 0, 1.6 * s, 0, Math.PI * 2); }
+      c.fill(); break;
+    case 3: // bomb: spiked ball
+      c.arc(0, 0, 3 * s, 0, Math.PI * 2); c.fill(); c.beginPath();
+      for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; c.moveTo(Math.cos(a) * 4 * s, Math.sin(a) * 4 * s); c.lineTo(Math.cos(a) * 6 * s, Math.sin(a) * 6 * s); }
+      c.stroke(); break;
+    case 4: // missile: arrow head
+      c.moveTo(6 * s, 0); c.lineTo(-4 * s, -4 * s); c.lineTo(-1.5 * s, 0); c.lineTo(-4 * s, 4 * s); c.closePath(); c.fill(); break;
+    case 5: // mine: ring and cross
+      c.arc(0, 0, 4.8 * s, 0, Math.PI * 2); c.stroke(); c.beginPath();
+      c.moveTo(-2.4 * s, -2.4 * s); c.lineTo(2.4 * s, 2.4 * s); c.moveTo(2.4 * s, -2.4 * s); c.lineTo(-2.4 * s, 2.4 * s); c.stroke(); break;
+    case 6: // shield
+      c.moveTo(0, -5.5 * s); c.lineTo(4.6 * s, -3.6 * s); c.quadraticCurveTo(4.6 * s, 3 * s, 0, 6 * s);
+      c.quadraticCurveTo(-4.6 * s, 3 * s, -4.6 * s, -3.6 * s); c.closePath(); c.fill(); break;
+    case 7: // speed: double arrow
+      c.moveTo(-5 * s, -4 * s); c.lineTo(-1 * s, 0); c.lineTo(-5 * s, 4 * s);
+      c.moveTo(0.5 * s, -4 * s); c.lineTo(4.5 * s, 0); c.lineTo(0.5 * s, 4 * s); c.stroke(); break;
+    case 8: // invisibility: eye
+      c.moveTo(-6 * s, 0); c.quadraticCurveTo(0, -6 * s, 6 * s, 0); c.quadraticCurveTo(0, 6 * s, -6 * s, 0); c.stroke();
+      c.beginPath(); c.arc(0, 0, 1.9 * s, 0, Math.PI * 2); c.fill(); break;
+    case 9: // aim line: bouncing path with dots at the bounces
+      c.lineWidth = 1.3 * s;
+      c.moveTo(-6 * s, 4.5 * s); c.lineTo(-2 * s, -4.5 * s); c.lineTo(2 * s, 4.5 * s); c.lineTo(6 * s, -4.5 * s); c.stroke();
+      c.beginPath();
+      for (const [px, py] of [[-6, 4.5], [-2, -4.5], [2, 4.5]]) { c.moveTo(px * s + 1.5 * s, py * s); c.arc(px * s, py * s, 1.5 * s, 0, Math.PI * 2); }
+      c.fill(); break;
+  }
+  c.restore();
+}
+const iconUrls = [];
+export function iconUrl(k) {
+  if (!iconUrls[k]) {
+    const oc = document.createElement('canvas'); oc.width = oc.height = 96;
+    drawIcon(oc.getContext('2d'), k, 48, 48, 44);
+    iconUrls[k] = oc.toDataURL();
+  }
+  return iconUrls[k];
+}
+
+// ---------------- Tanks ----------------
+function roundRectPath(x, y, w, h, r, c) {
+  c.beginPath();
+  c.moveTo(x + r, y);
+  c.arcTo(x + w, y, x + w, y + h, r);
+  c.arcTo(x + w, y + h, x, y + h, r);
+  c.arcTo(x, y + h, x, y, r);
+  c.arcTo(x, y, x + w, y, r);
+  c.closePath();
+}
+
+/** Tank body: origin at the tank center, drawn for a 15-unit radius. */
+export function drawTankBody(c, color, dark, charge) {
+  c.fillStyle = 'rgba(0,0,0,0.18)';
+  roundRectPath(-12, -11, 28, 26, 4, c); c.fill();
+  c.fillStyle = '#2b2b2b';
+  c.fillRect(-13, -12, 26, 6);
+  c.fillRect(-13, 6, 26, 6);
+  c.fillStyle = '#555';
+  for (let k = -11; k < 13; k += 5) { c.fillRect(k, -12, 1.5, 6); c.fillRect(k, 6, 1.5, 6); }
+  c.fillStyle = color;
+  roundRectPath(-11, -8, 22, 16, 3, c); c.fill();
+  c.strokeStyle = dark; c.lineWidth = 1.5; c.stroke();
+  c.fillStyle = dark;
+  c.fillRect(2, -2.5, 19, 5);
+  c.beginPath(); c.arc(0, 0, 6, 0, Math.PI * 2); c.fill();
+  if (charge > 0) { // laser: growing light at the barrel tip
+    const k = Math.max(0, 1 - charge / C.laser_charge), a0 = c.globalAlpha;
+    c.fillStyle = PW_COLOR[PW_LASER]; c.globalAlpha = a0 * (0.5 + 0.5 * k);
+    c.beginPath(); c.arc(22, 0, 2 + 5 * k, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#fff';
+    c.beginPath(); c.arc(22, 0, 1 + 2.5 * k, 0, Math.PI * 2); c.fill();
+    c.globalAlpha = a0;
+  }
+}
+
+function drawTank(t, i, time, starting) {
+  const [x, y, a] = t, passive = t[6], ptime = t[7], tr = C.tank_r, ts = tr / 15;
+  let alpha = 1;
+  if (passive === PW_INVIS) {
+    if (!friend(i)) return; // an invisible opponent is not drawn at all
+    alpha = 0.35;
+  }
+  if (i === myId) { // your own tank: a colored circle under it; it pulses at the start of a round
+    ctx.fillStyle = ctx.strokeStyle = colorOf(i); ctx.lineWidth = 1.6;
+    const r = tr * 1.7 + (starting ? 5 + 5 * Math.sin(time * 10) : 0);
+    ctx.globalAlpha = 0.22; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 0.85; ctx.stroke();
+  }
+  ctx.globalAlpha = alpha;
+  if (passive === PW_SPEED) {
+    ctx.strokeStyle = colorOf(i); ctx.lineWidth = 1.5; ctx.globalAlpha = 0.5; ctx.beginPath();
+    for (const off of [-5, 0, 5]) {
+      const bx = x - Math.cos(a) * tr * 1.25 - Math.sin(a) * off, by = y - Math.sin(a) * tr * 1.25 + Math.cos(a) * off, len = 6 + 4 * Math.sin(time * 30 + off);
+      ctx.moveTo(bx, by); ctx.lineTo(bx - Math.cos(a) * len, by - Math.sin(a) * len);
+    }
+    ctx.stroke(); ctx.globalAlpha = alpha;
+  }
+  ctx.save();
+  ctx.translate(x, y); ctx.rotate(a); ctx.scale(ts, ts);
+  drawTankBody(ctx, colorOf(i), darkOf(i), t[8]);
+  ctx.restore();
+  if (passive === PW_SHIELD && !(ptime < 2 && Math.sin(time * 18) < 0)) {
+    ctx.fillStyle = 'rgba(93,173,226,0.18)'; ctx.strokeStyle = 'rgba(93,173,226,0.9)'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(x, y, tr * 1.44 + Math.sin(time * 6) * 0.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/** Name and held weapon above every tank except your own. s: pixels per world unit. */
+function drawLabels(st, s) {
+  const fs = Math.max(5, 11 / s);
+  ctx.font = '600 ' + fs + 'px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+  st.tanks.forEach((t, i) => {
+    if (!t[3] || i === myId || !roster[i] || (t[6] === PW_INVIS && !friend(i))) return;
+    const label = roster[i].n, x = t[0], y = t[1] - C.tank_r * 1.5, tw = ctx.measureText(label).width;
+    ctx.globalAlpha = t[6] === PW_INVIS ? 0.4 : 0.9;
+    ctx.fillStyle = 'rgba(20,22,28,0.7)'; ctx.fillRect(x - tw / 2 - 3, y - fs - 1, tw + 6, fs + 3);
+    ctx.fillStyle = colorOf(i); ctx.fillRect(x - tw / 2 - 3, y + 1.6, tw + 6, 2 / s);
+    ctx.fillStyle = '#fff'; ctx.fillText(label, x, y + 1);
+    if (t[4]) drawIcon(ctx, t[4], x + tw / 2 + 8, y - fs / 2, 4.5);
+  });
+  ctx.globalAlpha = 1; ctx.textBaseline = 'alphabetic';
+}
+
+// ---------------- Effects ----------------
+export function burst(x, y, cols, n, speed) {
+  for (let k = 0; k < n; k++) {
+    const a = Math.random() * Math.PI * 2, sp = 15 + Math.random() * speed, life = 0.4 + Math.random() * 0.6;
+    particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life, max: life, r: 1 + Math.random() * 2.5, c: cols[k % cols.length] });
+  }
+}
+export function floater(x, y, kind) { floaters.push({ x, y: y - 14, text: T('pw')[kind] + '!', color: PW_COLOR[kind], life: 1.3 }); }
+export function updateEffects(dt) {
+  const f = Math.pow(0.04, dt);
+  for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= f; p.vy *= f; p.life -= dt; }
+  particles = particles.filter(p => p.life > 0);
+  for (const fl of floaters) { fl.y -= 12 * dt; fl.life -= dt; }
+  floaters = floaters.filter(fl => fl.life > 0);
+}
+
+function polyline(pts) {
+  ctx.beginPath(); ctx.moveTo(pts[0], pts[1]);
+  for (let k = 2; k < pts.length; k += 2) ctx.lineTo(pts[k], pts[k + 1]);
+}
+
+// ---------------- Aim line ----------------
+// The bounce path of your next bullet, computed here with the game's own physics. Tanks are ignored, so it never
+// gives away an invisible one.
+let aimCache = {};
+function aimPath(x, y, a) {
+  const key = x + ',' + y + ',' + a;
+  if (aimCache.key === key) return aimCache.pts;
+  let pts = null;
+  if (barrelClear(world, x, y, a, C.barrel, C.bullet_r)) {
+    const dx = Math.cos(a), dy = Math.sin(a), b = { x: x + dx * C.barrel, y: y + dy * C.barrel, vx: dx * C.bullet_speed, vy: dy * C.bullet_speed };
+    let bounces = 0;
+    pts = [b.x, b.y];
+    for (let k = 0; k < C.bullet_life * 180 && bounces <= C.max_bounces; k++) {
+      if (stepBounce(world, b, C.bullet_r, 1 / 180)) { pts.push(b.x, b.y); bounces++; }
+    }
+    if (bounces <= C.max_bounces) pts.push(b.x, b.y);
+  }
+  aimCache = { key, pts };
+  return pts;
+}
+function drawAimLine(st) {
+  const t = st.tanks[myId];
+  if (!t || !t[3] || t[6] !== PW_AIM) return;
+  const fade = Math.max(0, Math.min(1, t[7] / C.aim_time)), pts = aimPath(t[0], t[1], t[2]);
+  if (!pts) return;
+  ctx.save();
+  ctx.lineJoin = ctx.lineCap = 'round';
+  ctx.globalAlpha = 0.55 * fade; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.6; polyline(pts); ctx.stroke();
+  ctx.globalAlpha = 0.9 * fade; ctx.strokeStyle = colorOf(myId); ctx.lineWidth = 1.3; ctx.setLineDash([5, 4]); ctx.stroke();
+  ctx.restore();
+}
+
+// Bullets in their owner's color: tank-colored fill, thin dark edge.
+function dotBullet(x, y, r, owner) {
+  ctx.fillStyle = colorOf(owner);
+  ctx.strokeStyle = darkOf(owner);
+  ctx.lineWidth = 0.8;
+  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+}
+
+function drawBullet(b, time) {
+  const [x, y, owner, kind, ang, target] = b;
+  switch (kind) {
+    case K_GATLING:
+      dotBullet(x, y, 2, owner); break;
+    case K_SHARD:
+      dotBullet(x, y, 1.8, owner); break;
+    case K_BOMB:
+      ctx.fillStyle = darkOf(owner);
+      ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = colorOf(owner); ctx.lineWidth = 1.4; ctx.stroke();
+      if (Math.sin(time * 20) > 0) {
+        ctx.fillStyle = '#ff4d3a';
+        ctx.beginPath(); ctx.arc(x, y, 1.6, 0, Math.PI * 2); ctx.fill();
+      }
+      break;
+    case K_MISSILE:
+      ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+      ctx.fillStyle = Math.random() < 0.5 ? '#ffb02e' : '#ff6a00'; // flame
+      ctx.beginPath(); ctx.moveTo(-5, -1.8); ctx.lineTo(-9 - Math.random() * 3, 0); ctx.lineTo(-5, 1.8); ctx.fill();
+      ctx.fillStyle = darkOf(owner);
+      ctx.fillRect(-5, -2, 8, 4);
+      ctx.beginPath(); ctx.moveTo(3, -2); ctx.lineTo(6.5, 0); ctx.lineTo(3, 2); ctx.fill();
+      ctx.fillStyle = colorOf(owner);
+      ctx.beginPath(); ctx.moveTo(-5, -2); ctx.lineTo(-7, -4); ctx.lineTo(-3, -2); ctx.moveTo(-5, 2); ctx.lineTo(-7, 4); ctx.lineTo(-3, 2); ctx.fill();
+      // light on the nose: blinks fast in the color of the locked tank; yellow and slow while searching
+      const locked = target >= 0;
+      if (Math.sin(time * (locked ? 22 : 8)) > 0) {
+        ctx.fillStyle = locked ? colorOf(target) : '#ffd23f';
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 0.5;
+        ctx.beginPath(); ctx.arc(4, 0, 1.6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+      ctx.restore();
+      break;
+    default:
+      dotBullet(x, y, C.bullet_r, owner);
+  }
+}
+
+// ---------------- The scene ----------------
+/** Draws the map into the rectangle r { x, y, w, h } (CSS pixels) with (cx, cy) in the middle at scale s.
+ *  st: interpolated state (or null); labels: names above the tanks. */
+export function drawScene(c, r, cx, cy, s, st, time, labels = true) {
+  if (!maze) return;
+  ctx = c;
+  ctx.save();
+  ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.clip();
+  ctx.fillStyle = '#1d2128'; ctx.fillRect(r.x, r.y, r.w, r.h);
+  ctx.translate(r.x + r.w / 2, r.y + r.h / 2); ctx.scale(s, s); ctx.translate(-cx, -cy);
+  const x0 = cx - r.w / 2 / s, x1 = cx + r.w / 2 / s, y0 = cy - r.h / 2 / s, y1 = cy + r.h / 2 / s;
+  ctx.fillStyle = '#ece6d6'; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = 'rgba(0,0,0,0.045)'; ctx.lineWidth = 1; ctx.beginPath();
+  for (let x = C.cell_size; x < W; x += C.cell_size) if (x > x0 && x < x1) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+  for (let y = C.cell_size; y < H; y += C.cell_size) if (y > y0 && y < y1) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+  ctx.stroke();
+
+  if (st) {
+    for (const [x, y, owner, armed, hidden] of st.mines) {
+      if (hidden && !friend(owner)) continue;
+      ctx.globalAlpha = hidden ? 0.45 : 1;
+      ctx.fillStyle = '#3d3d3d'; ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = colorOf(owner); ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.fillStyle = armed ? (Math.sin(time * 8) > 0 ? '#ff3b2f' : '#6b1a14') : '#888';
+      ctx.beginPath(); ctx.arc(x, y, 1.7, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+    for (const [x, y, kind, blink] of st.items) {
+      if (blink && Math.sin(time * 14) < -0.2) continue;
+      const pulse = 1 + 0.07 * Math.sin(time * 4 + x);
+      ctx.fillStyle = 'rgba(0,0,0,0.15)'; ctx.beginPath(); ctx.arc(x + 1.5, y + 1.5, 9 * pulse, 0, Math.PI * 2); ctx.fill();
+      drawIcon(ctx, kind, x, y, 9 * pulse);
+    }
+    st.tanks.forEach((t, i) => { if (t[3]) drawTank(t, i, time, st.phase === 'starting'); });
+  }
+
+  const seen = maze.walls.filter(([x, y, w, h]) => x < x1 && x + w > x0 - 2 && y < y1 && y + h > y0 - 2);
+  ctx.fillStyle = 'rgba(0,0,0,0.2)'; for (const [x, y, w, h] of seen) ctx.fillRect(x + 1.5, y + 1.5, w, h);
+  ctx.fillStyle = '#3a3f4a'; for (const [x, y, w, h] of seen) ctx.fillRect(x, y, w, h);
+
+  if (st) {
+    drawAimLine(st);
+    for (const b of st.bullets) drawBullet(b, time);
+    ctx.save();
+    ctx.setLineDash([4, 4]); ctx.lineWidth = 1; ctx.globalAlpha = 0.65;
+    for (const [own, pts] of st.aims) {
+      if (st.tanks[own][6] === PW_INVIS && !friend(own)) continue;
+      ctx.strokeStyle = colorOf(own); polyline(pts); ctx.stroke();
+    }
+    ctx.setLineDash([]); ctx.lineCap = ctx.lineJoin = 'round';
+    for (const [own, k, pts] of st.beams) {
+      polyline(pts);
+      for (const [alpha, color, width] of [[0.45, colorOf(own), 7], [0.9, PW_COLOR[PW_LASER], 3.5], [1, '#fff', 1.5]]) {
+        ctx.globalAlpha = k * alpha; ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
+      }
+    }
+    ctx.restore();
+    if (labels) drawLabels(st, s);
+  }
+  for (const p of particles) {
+    ctx.globalAlpha = p.life / p.max; ctx.fillStyle = p.c;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.font = 'bold 9px system-ui, sans-serif'; ctx.textAlign = 'center';
+  for (const f of floaters) {
+    ctx.globalAlpha = Math.min(1, f.life * 1.5); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.strokeText(f.text, f.x, f.y); ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y);
+  }
+  ctx.restore();
+}
+
+/** Simple overview for the corner: walls, your team and the frame of what you see; never opponents. */
+let miniWalls = null, miniKey = '';
+export function drawMiniMap(c, r, st, view, dpr) {
+  if (!maze) return;
+  const s = Math.min(r.w / W, r.h / H), key = maze.id + ',' + s + ',' + dpr;
+  if (key !== miniKey) { // the walls do not change during a round
+    miniKey = key;
+    miniWalls = document.createElement('canvas');
+    miniWalls.width = Math.ceil(W * s * dpr); miniWalls.height = Math.ceil(H * s * dpr);
+    const m = miniWalls.getContext('2d');
+    m.scale(s * dpr, s * dpr);
+    m.fillStyle = '#ece6d6'; m.fillRect(0, 0, W, H);
+    m.fillStyle = '#3a3f4a'; for (const [x, y, w, h] of maze.walls) m.fillRect(x, y, w, h);
+  }
+  c.save();
+  c.translate(r.x, r.y);
+  c.globalAlpha = 0.85; c.drawImage(miniWalls, 0, 0, W * s, H * s); c.globalAlpha = 1;
+  c.beginPath(); c.rect(0, 0, W * s, H * s); c.clip();
+  c.fillStyle = 'rgba(47,127,214,.16)'; c.strokeStyle = '#2f7fd6'; c.lineWidth = 1.2;
+  const x = (view.cx - view.w / 2) * s, y = (view.cy - view.h / 2) * s;
+  c.fillRect(x, y, view.w * s, view.h * s); c.strokeRect(x, y, view.w * s, view.h * s);
+  if (st) st.tanks.forEach((t, i) => {
+    if (!t[3] || !friend(i)) return;
+    c.fillStyle = colorOf(i); c.strokeStyle = '#fff'; c.lineWidth = i === myId ? 1.4 : 0.6;
+    c.beginPath(); c.arc(t[0] * s, t[1] * s, i === myId ? 3.6 : 2.8, 0, Math.PI * 2); c.fill(); c.stroke();
+  });
+  c.restore();
+}

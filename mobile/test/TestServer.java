@@ -1,7 +1,7 @@
 import com.axlxp.labirenttank.Discovery;
 import com.axlxp.labirenttank.Relay;
 
-/** Runs the app's room server on a computer for test.js. Prints: port, then the room list once a second. */
+/** Runs the app's room server on a computer for relay.test.js. Prints: port, then the room list once a second. */
 public class TestServer {
     public static void main(String[] a) throws Exception {
         java.io.PrintStream out = new java.io.PrintStream(System.out, true, "UTF-8");

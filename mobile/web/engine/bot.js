@@ -1,0 +1,374 @@
+// Computer player. Port of labirent_tank/bot.py; it uses the game's own physics, so its predictions are exact.
+//
+// Phone version (game.vision): a bot only knows what a player's screen would show. It goes for the nearest
+// player inside that area; when there is none it drives on through the maze, preferring places it has not
+// seen for a while. When a player leaves the area it first goes to where it last saw them.
+import {
+  C, TICK_RATE, input, isWeapon, GATLING_R, BOMB_R, MISSILE_R, MINE_R,
+  PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SPEED, PW_INVIS, K_MISSILE,
+} from './settings.js';
+import * as F from './physics.js';
+
+const { hyp } = F;
+const dist = (a, b) => hyp(a.x - b.x, a.y - b.y);
+
+// react: delay before firing (s); tol: aiming tolerance (bigger = more misses); maxBounce: bounces it plans with;
+// lead: how far ahead it predicts movement (s); dodge: time to notice a bullet (s); plan: interval between shot
+// plans (s); smart: tactical power-up use; itemRange: longest path to a power-up (cells); gap: extra wait between shots (s)
+export const BOT_LEVELS = [
+  { react: 0.7, tol: 14, maxBounce: 0, lead: 0, dodge: 0.55, plan: 0.45, smart: false, itemRange: 3, gap: 0.6 },
+  { react: 0.4, tol: 7, maxBounce: 1, lead: 0.3, dodge: 0.35, plan: 0.3, smart: false, itemRange: 5, gap: 0.3 },
+  { react: 0.2, tol: 2.5, maxBounce: 3, lead: 0.5, dodge: 0.18, plan: 0.15, smart: true, itemRange: 7, gap: 0.1 },
+  { react: 0.08, tol: 0, maxBounce: 5, lead: 0.6, dodge: 0.06, plan: 0.1, smart: true, itemRange: 10, gap: 0 },
+];
+const PLAN_K = 58, STEP = C.turn_speed / TICK_RATE;
+const DODGE_MOVES = [[1, 0], [-1, 0], [1, -1], [1, 1], [-1, -1], [-1, 1], [0, 0], [0, -1], [0, 1]].map(([m, t]) => input(m, t));
+const NO_TARGET = { x: 0, y: 0, a: 0, alive: false, passive: PW_NONE };
+const idle = (i) => !i.m && !i.t && !i.f;
+
+export class Bot {
+  constructor(id, level, rng) { this.id = id; this.rng = rng; this.t = 0; this.setLevel(level); this.reset(); }
+  setLevel(l) { this.level = l; this.lvl = BOT_LEVELS[l]; }
+  reset() {
+    // perception
+    this.visible = false; this.last = null; this.prev = null; this.pvx = this.pvy = 0;
+    this.seenMines = new Set(); this.wander = null; this.goalIsPlayer = false;
+    this.target = -1; this.targetT = 0; this.laserFrom = -1;
+    this.looked = null; this.lookT = 0; // phone version: when each cell was last seen
+    // path
+    this.path = []; this.pathFor = null; this.pathAge = 0;
+    // shooting
+    this.planT = 0; this.aiming = false; this.aimAng = 0; this.aimUntil = 0; this.solSince = -1; this.nextFire = 0;
+    this.bombMin = Infinity; this.lastShot = null;
+    // dodging and getting unstuck
+    this.dodgeT = 0; this.dodgeIn = null;
+    this.stuckT = 0; this.sx = this.sy = 0; this.unstickT = 0; this.unstickIn = null;
+  }
+
+  think(g, dt) {
+    this.t += dt;
+    g.inputs[this.id] = input();
+    if (g.phase !== 'playing' && g.phase !== 'roundover') return;
+    const me = g.tanks[this.id];
+    if (!me.alive) return;
+    if (g.vision) this.look(g, me);
+    this.pickTarget(g, me);
+    const pl = this.target >= 0 ? g.tanks[this.target] : NO_TARGET;
+    this.perceive(g, me, pl, dt);
+    let [inp, fire] = this.decide(g, me, pl, dt);
+    [inp, fire] = this.safety(g, me, inp, fire, dt);
+    g.inputs[this.id] = this.unstick(me, inp, dt);
+    if (fire) g.fireQ[this.id] = true;
+  }
+
+  sees(g, me, t) { return t.alive && t.passive !== PW_INVIS && g.inView(me, t.x, t.y); }
+
+  /** Remembers which cells it has seen (4 times a second). */
+  look(g, me) {
+    if (this.looked && this.t < this.lookT) return;
+    this.lookT = this.t + 0.25;
+    const n = g.M.cols * g.M.rows;
+    if (!this.looked) this.looked = new Float64Array(n).fill(-1e6);
+    for (let k = 0; k < n; k++) {
+      const [x, y] = g.cellCenter([k % g.M.cols, Math.floor(k / g.M.cols)]);
+      if (g.inView(me, x, y)) this.looked[k] = this.t;
+    }
+  }
+
+  /** The nearest (by maze path) enemy it can see. With none it keeps the previous target, to look for it. */
+  pickTarget(g, me) {
+    const cur = this.target, curOk = cur >= 0 && g.tanks[cur].alive && g.isEnemy(this.id, cur);
+    if (curOk && this.sees(g, me, g.tanks[cur]) && this.t - this.targetT < 0.4) return;
+    this.targetT = this.t;
+    const c = g.cellOf(me.x, me.y), d = F.bfs(g.M, c[0], c[1]);
+    let best = -1, bd = 1 << 30;
+    g.tanks.forEach((t, k) => {
+      if (!t.alive || !g.isEnemy(this.id, k) || !this.sees(g, me, t)) return;
+      const e = g.cellOf(t.x, t.y), dd = d[e[1] * g.M.cols + e[0]];
+      if (dd >= 0 && dd < bd) { best = k; bd = dd; }
+    });
+    if (best < 0) {
+      if (!curOk) { this.target = -1; if (g.vision) this.last = null; } // it is gone: nothing to look for there
+    } else if (best !== cur) {
+      this.target = best; this.prev = null; this.pvx = this.pvy = 0; this.aiming = false; this.solSince = -1;
+    }
+  }
+
+  perceive(g, me, pl, dt) {
+    this.visible = this.sees(g, me, pl);
+    if (this.visible) {
+      if (this.prev && dt > 0) {
+        this.pvx = this.pvx * 0.6 + (pl.x - this.prev.x) / dt * 0.4;
+        this.pvy = this.pvy * 0.6 + (pl.y - this.prev.y) / dt * 0.4;
+      }
+      this.prev = { x: pl.x, y: pl.y }; this.last = { x: pl.x, y: pl.y }; this.wander = null;
+    } else { this.prev = null; this.pvx = this.pvy = 0; }
+    // sees and remembers its own and its teammates' mines, and opponents' mines that are not hidden yet
+    for (const m of g.mines) {
+      if (m.owner === this.id || g.sameTeam(m.owner, this.id) || (m.age < C.mine_hide && g.inView(me, m.x, m.y))) this.seenMines.add(m);
+    }
+  }
+  knownMines(g) { return g.mines.filter(m => this.seenMines.has(m) && g.canDamage(m.owner, this.id)); }
+
+  /** Returns [input, fire]. */
+  decide(g, me, pl, dt) {
+    if (me.weapon !== PW_NONE) {
+      const r = this.useWeapon(g, me, pl, dt);
+      if (r) return r;
+      // waiting for ideal conditions, but the target is in sight and close: use it anyway
+      if (this.visible && dist(me, pl) < 5 * C.cell_size && g.lineClear(me.x, me.y, pl.x, pl.y, 2)) {
+        const inp = this.turnToward(me, Math.atan2(pl.y - me.y, pl.x - me.x));
+        if (!idle(inp)) return [inp, false];
+        if (me.weapon === PW_MINE || g.barrelClear(me, 4)) return [input(), true];
+      }
+    }
+    if (this.visible && me.weapon === PW_NONE) {
+      const r = this.shoot(g, me, pl, { speed: C.bullet_speed, r: C.bullet_r, life: C.bullet_life, tol: 0 }, false);
+      if (r) return r;
+    } else { this.aiming = false; this.solSince = -1; }
+    return [this.move(g, me, pl, dt), false];
+  }
+
+  // ---------------------------------------------------------------- shooting
+  shotArgs(g, me, pl, sk) {
+    const others = [];
+    g.tanks.forEach((o, k) => {
+      if (k === this.id || k === this.target || !o.alive || !g.canDamage(this.id, k)) return;
+      if (g.vision && !g.inView(me, o.x, o.y)) return; // it does not know about that tank
+      others.push({ x: o.x, y: o.y, bad: !(g.isEnemy(this.id, k) && o.passive !== PW_INVIS) });
+    });
+    return {
+      speed: sk.speed, r: sk.r, life: sk.life, barrel: C.barrel, hitR: C.tank_hit_r + sk.r + this.lvl.tol + sk.tol,
+      selfR: C.tank_hit_r + sk.r + 2, maxB: Math.min(this.lvl.maxBounce, C.max_bounces), lead: this.lvl.lead,
+      otherR: C.tank_hit_r + sk.r, tick: TICK_RATE, tx: pl.x, ty: pl.y, tvx: this.pvx, tvy: this.pvy, others,
+    };
+  }
+
+  /** Fires (after the reaction time) if the current angle hits, otherwise turns to the fastest hitting angle.
+   *  Returns [input, fire], or null: no shot, the bot should move. */
+  shoot(g, me, pl, sk, hold) {
+    if (!hold && g.countNormal(this.id) >= C.max_bullets) { this.aiming = false; this.solSince = -1; return null; }
+    const S = this.shotArgs(g, me, pl, sk);
+    if (F.simShot(g.W, S, me.x, me.y, me.a) >= 0) {
+      if (this.sameMiss(me, pl)) { this.solSince = -1; return null; } // this exact shot already missed: move
+      this.aiming = false;
+      if (this.solSince < 0) this.solSince = this.t;
+      const ready = this.t - this.solSince >= this.lvl.react;
+      if (ready && this.t >= this.nextFire && me.cooldown <= 0) {
+        if (!hold) {
+          this.nextFire = this.t + C.fire_cooldown + this.lvl.gap;
+          this.lastShot = { x: me.x, y: me.y, a: me.a, tx: pl.x, ty: pl.y };
+        }
+        return [input(0, 0, hold), true];
+      }
+      return [input(0, 0, hold && ready), false];
+    }
+    this.solSince = -1;
+    if (this.t >= this.planT && g.plansLeft > 0) {
+      g.plansLeft--;
+      this.planT = this.t + this.lvl.plan;
+      const ang = F.planShot(g.W, S, me.x, me.y, me.a, STEP, PLAN_K);
+      this.aiming = ang !== null;
+      if (this.aiming) this.aimAng = ang;
+      this.aimUntil = this.t + 1.2;
+    }
+    if (this.aiming && this.t < this.aimUntil) {
+      const d = F.normAngle(this.aimAng - me.a);
+      if (Math.abs(d) < STEP * 0.5) { this.aiming = false; this.planT = 0; return [input(), false]; } // not quite on target: plan again
+      return [input(0, d > 0 ? 1 : -1), false];
+    }
+    this.aiming = false;
+    return null;
+  }
+
+  /** Did it already fire from the same spot at the same angle at a target that has not moved? */
+  sameMiss(me, pl) {
+    const s = this.lastShot;
+    return !!s && hyp(me.x - s.x, me.y - s.y) < 4 && Math.abs(F.normAngle(me.a - s.a)) < 0.02 && hyp(pl.x - s.tx, pl.y - s.ty) < 4;
+  }
+
+  turnToward(me, ang) {
+    const d = F.normAngle(ang - me.a);
+    return input(0, d > STEP * 0.5 ? 1 : d < -STEP * 0.5 ? -1 : 0);
+  }
+
+  // ---------------------------------------------------------------- special weapons
+  /** Returns [input, fire], or null: the weapon has to wait. */
+  useWeapon(g, me, pl, dt) {
+    const w = me.weapon;
+    if (w === PW_LASER) {
+      if (!this.visible) return null;
+      const inp = this.turnToward(me, Math.atan2(pl.y - me.y, pl.x - me.x));
+      if (me.charge > 0) return [inp, false]; // keep facing the target while aiming
+      if (dist(me, pl) > C.laser_max_len * 0.95) return null;
+      if (!idle(inp)) return [inp, false];
+      const { hit } = g.laserPath(this.id);
+      if (hit < 0 || !g.isEnemy(this.id, hit)) return null;
+      if (this.solSince < 0) this.solSince = this.t;
+      if (this.t - this.solSince < this.lvl.react) return [input(), false];
+      this.solSince = -1;
+      return [input(), true];
+    }
+    if (w === PW_GATLING) {
+      return this.visible ? this.shoot(g, me, pl, { speed: C.gatling_speed, r: GATLING_R, life: C.gatling_life, tol: 3 }, true) : null;
+    }
+    if (w === PW_FRAG) {
+      const b = g.findBomb(this.id), at = this.visible ? pl : this.last;
+      if (b) {
+        const dP = at ? dist(b, at) : Infinity;
+        // smart bots detonate once the bomb passes its closest point and moves away
+        const trigger = dP < 40 || (this.lvl.smart && this.bombMin < 90 && dP > this.bombMin + 10);
+        if (dP < this.bombMin) this.bombMin = dP;
+        if (trigger && dist(b, me) > 70) return [input(), true];
+        return [this.move(g, me, pl, dt), false];
+      }
+      this.bombMin = Infinity;
+      if (!this.visible) return null;
+      const tol = this.lvl.smart ? 35 : 15; // shards scatter, passing close is enough
+      return this.shoot(g, me, pl, { speed: C.bomb_speed, r: BOMB_R, life: C.bomb_fuse, tol }, false);
+    }
+    if (!this.last) return null;
+    const at = this.visible ? pl : this.last;
+    const path = F.findPath(g.M, g.cellOf(me.x, me.y), g.cellOf(at.x, at.y));
+    if (w === PW_HOMING) { // the missile finds its way: turn to the first corridor of the path and fire
+      const reach = Math.trunc(C.missile_speed * C.missile_life * 0.6 / C.cell_size);
+      if (!path.length || path.length > reach) return null;
+      let ang = Math.atan2(at.y - me.y, at.x - me.x);
+      if (path.length > 1 && !g.lineClear(me.x, me.y, at.x, at.y, MISSILE_R)) {
+        const [cx, cy] = g.cellCenter(path[1]);
+        ang = Math.atan2(cy - me.y, cx - me.x);
+      }
+      const inp = this.turnToward(me, ang);
+      if (!idle(inp)) return [inp, false];
+      return g.barrelClear(me, MISSILE_R) ? [input(), true] : null;
+    }
+    if (w === PW_MINE) { // drop it when the target is near (for smart bots: around a corner), then move away
+      const near = path.length > 0 && path.length <= 5 && !(this.lvl.smart && g.lineClear(me.x, me.y, at.x, at.y, 2))
+        && !g.mines.some(m => dist(m, me) < C.cell_size);
+      return near ? [this.move(g, me, pl, dt), true] : null;
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------- movement
+  blockedCells(g) { // cells with known mines
+    const bl = new Uint8Array(g.M.cols * g.M.rows);
+    for (const m of this.knownMines(g)) { const [c, r] = g.cellOf(m.x, m.y); bl[r * g.M.cols + c] = 1; }
+    return bl;
+  }
+  move(g, me, pl, dt) { const [x, y] = this.chooseGoal(g, me, pl); return this.navigate(g, me, x, y, dt); }
+
+  /** A nearby power-up if there is one, otherwise the target (or where it was last seen, or searching). */
+  chooseGoal(g, me, pl) {
+    const cell = g.cellOf(me.x, me.y), blocked = this.blockedCells(g);
+    let best = this.lvl.itemRange + 1, goal = null, plD = 1 << 30;
+    if (this.visible) plD = F.findPath(g.M, g.cellOf(pl.x, pl.y), cell).length || plD;
+    for (const it of g.items) {
+      if ((isWeapon(it.kind) ? me.weapon : me.passive) !== PW_NONE || !g.inView(me, it.x, it.y)) continue;
+      const d = F.findPath(g.M, cell, g.cellOf(it.x, it.y), blocked).length;
+      if (d && d < best && (d <= 2 || plD > 3)) { best = d; goal = [it.x, it.y]; } // no detours when the target is close
+    }
+    this.goalIsPlayer = false;
+    if (goal) return goal;
+    if (this.visible) { this.goalIsPlayer = true; return [pl.x, pl.y]; }
+    if (this.last && !this.wander && dist(me, this.last) > C.cell_size * 0.5) return [this.last.x, this.last.y];
+    if (g.vision) this.last = null; // looked there: from now on search the maze
+    if (!this.wander || (cell[0] === this.wander[0] && cell[1] === this.wander[1]) || (g.vision && this.t > this.wanderUntil)) this.pickWander(g, cell);
+    return g.cellCenter(this.wander);
+  }
+
+  pickWander(g, cell) {
+    const center = this.last ? g.cellOf(this.last.x, this.last.y) : cell, cols = g.M.cols;
+    const d = F.bfs(g.M, center[0], center[1]);
+    if (g.vision) { // the place not seen for longest, but rather a near one
+      let best = -Infinity;
+      for (let k = 0; k < d.length; k++) {
+        if (d[k] < 2) continue;
+        const v = Math.min(30, this.t - this.looked[k]) - d[k] * 0.6 + this.rng.random() * 4;
+        if (v > best) { best = v; this.wander = [k % cols, Math.floor(k / cols)]; }
+      }
+      this.wanderUntil = this.t + 6; // then choose again: the way there has shown new places
+    } else {
+      const opts = [];
+      d.forEach((v, k) => { if (v >= 2 && v <= 6) opts.push(k); });
+      if (opts.length) { const k = opts[this.rng.range(opts.length)]; this.wander = [k % cols, Math.floor(k / cols)]; }
+    }
+    if (!this.wander) this.wander = cell;
+  }
+
+  /** Path-finds to the goal; drives towards the furthest visible point of the path. */
+  navigate(g, me, gx, gy, dt) {
+    const cell = g.cellOf(me.x, me.y), goal = g.cellOf(gx, gy), same = (p, q) => p && p[0] === q[0] && p[1] === q[1];
+    this.pathAge += dt;
+    if (!same(this.pathFor, goal) || this.pathAge > 0.3 || !same(this.path[0], cell)) {
+      this.path = F.findPath(g.M, cell, goal, this.blockedCells(g));
+      if (!this.path.length) this.path = F.findPath(g.M, cell, goal); // only past mines: ignore them
+      this.pathFor = goal; this.pathAge = 0;
+    }
+    let tx = gx, ty = gy;
+    const last = this.path.length - 1;
+    if (last > 0) {
+      [tx, ty] = g.cellCenter(this.path[1]);
+      for (let i = Math.min(5, last); i > 0; i--) {
+        const [px, py] = i === last ? [gx, gy] : g.cellCenter(this.path[i]);
+        if (g.lineClear(me.x, me.y, px, py, C.tank_r + 1.5)) { tx = px; ty = py; break; }
+      }
+    }
+    // do not ram and push the target, stop outside contact distance
+    const stop = this.goalIsPlayer && tx === gx && ty === gy ? 2 * C.tank_r + 8 : 3;
+    const ang = Math.atan2(ty - me.y, tx - me.x), inp = this.turnToward(me, ang);
+    if (hyp(me.x - tx, me.y - ty) >= stop && Math.abs(F.normAngle(ang - me.a)) < 0.6) inp.m = 1;
+    return inp;
+  }
+
+  unstick(me, inp, dt) {
+    if (this.unstickT > 0) { this.unstickT -= dt; return this.unstickIn; }
+    if (!inp.m) { this.stuckT = 0; this.sx = me.x; this.sy = me.y; return inp; }
+    this.stuckT += dt;
+    if (hyp(me.x - this.sx, me.y - this.sy) > 6) { this.stuckT = 0; this.sx = me.x; this.sy = me.y; }
+    else if (this.stuckT > 0.7) {
+      this.unstickT = 0.35; this.stuckT = 0;
+      this.unstickIn = input(-1, this.rng.range(2) === 0 ? -1 : 1);
+    }
+    return inp;
+  }
+
+  // ---------------------------------------------------------------- dodging
+  /** Bullets the bot has noticed that could reach it soon. */
+  threats(g, me) {
+    return g.bullets.filter(b => {
+      if (b.dead || !g.canDamage(b.owner, this.id)) return false;
+      if (b.owner !== this.id && b.age < this.lvl.dodge) return false; // not noticed yet
+      if (b.owner === this.id && !b.armed && b.kind !== K_MISSILE) return false; // has not left its own barrel yet
+      return dist(b, me) - hyp(b.vx, b.vy) * 0.7 <= 40;
+    });
+  }
+
+  /** If the planned move would run into a bullet/laser/mine, picks the safest maneuver instead. */
+  safety(g, me, inp, fire, dt) {
+    if (this.dodgeT > 0) { this.dodgeT -= dt; return [this.dodgeIn, false]; }
+    const bullets = this.threats(g, me);
+    let laserT = 0; // the enemy laser that will fire soonest (if it noticed the aiming)
+    g.tanks.forEach((o, k) => {
+      if (!o.alive || o.charge <= 0 || !g.isEnemy(this.id, k) || !g.canDamage(k, this.id)) return;
+      if (o.passive === PW_INVIS && !this.lvl.smart) return;
+      if (o.charge < C.laser_charge - this.lvl.dodge && (laserT === 0 || o.charge < laserT)) { laserT = o.charge; this.laserFrom = k; }
+    });
+    if (!bullets.length && !laserT && !g.mines.some(m => dist(m, me) < C.tank_r + MINE_R + 20)) return [inp, fire];
+    const T = {
+      bullets: bullets.map(b => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, r: b.r, missile: b.kind === K_MISSILE })),
+      mines: this.knownMines(g), mineArm: C.mine_arm, hitR: C.tank_hit_r, mineR: MINE_R, tick: TICK_RATE,
+      laserStep: laserT > 0 ? Math.trunc(laserT * TICK_RATE) : -1,
+      laserHits: (x, y) => g.laserPath(this.laserFrom, { k: this.id, x, y }).hit === this.id,
+    };
+    const mul = me.passive === PW_SPEED ? C.speed_mul : 1;
+    const safe = (c) => F.clearance(g.W, g.P, me, c.m, c.t, mul, T);
+    const base = safe(inp);
+    if (base > 3) return [inp, fire];
+    let best = null, bestC = base;
+    for (const c of DODGE_MOVES) { const v = safe(c); if (v > bestC + 0.5) { best = c; bestC = v; } }
+    if (!best) return [inp, fire];
+    this.dodgeT = 0.12; this.dodgeIn = best; this.aiming = false;
+    return [best, false];
+  }
+}

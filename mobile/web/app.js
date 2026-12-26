@@ -1,0 +1,505 @@
+// The app on every phone: menus, connection to the game (host.js), and the game screen (camera, HUD, spectating).
+import { C, MAPS, VIEW_W, VIEW_H, viewCenter } from './engine/settings.js';
+import { generate, buildWalls, Rng } from './engine/maze.js';
+import { normAngle } from './engine/physics.js';
+import * as R from './render.js';
+import { touch, current, initInput, release, setLayout, stickRadius } from './input.js';
+import { T, esc, lang, setLang, prefs } from './i18n.js';
+
+const $ = (id) => document.getElementById(id);
+const LT = window.LT; // the Android side (MainActivity.Bridge); missing when the page is opened in a browser
+const VERSION = LT ? LT.version() : 'dev';
+const DEFAULT_PORT = 8480;
+
+// ---------------------------------------------------------------- small UI helpers
+let screen = 'menu', roomTimer = 0;
+function show(s) {
+  if (screen === 'join' && s !== 'join') { clearInterval(roomTimer); if (LT) LT.search(false); }
+  screen = s;
+  for (const el of document.querySelectorAll('.screen')) el.classList.toggle('on', el.id === s);
+  document.body.classList.toggle('playing', s === 'game');
+  if (s === 'game') resize(); else { release(); closePanels(); }
+}
+const handlers = {}; // data-act name -> function(value, element)
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (b && !b.disabled) handlers[b.dataset.act](b.dataset.v, b);
+});
+/** A row with "< value >"; options: [value, text]. `act` gets the new value as JSON. */
+function stepper(label, act, options, value, enabled = true) {
+  let i = options.findIndex(o => o[0] === value);
+  if (i < 0) i = 0;
+  const n = options.length, btn = (k, s) => enabled ? `<button data-act="${act}" data-v='${JSON.stringify(options[(k + n) % n][0])}'>${s}</button>` : '';
+  return `<div class="row"><span>${esc(label)}</span><div class="step">${btn(i - 1, '&#9664;')}<b>${esc(options[i][1])}</b>${btn(i + 1, '&#9654;')}</div></div>`;
+}
+const named = (names) => names.map((n, i) => [i, n]);
+
+// ---------------------------------------------------------------- map size previews
+const samples = [];
+/** Draws an example maze of every size at the same scale, with a tank and the frame of what the screen shows. */
+function drawPreviews(box) {
+  const cols = Math.max(...MAPS.map(m => m[0])), total = MAPS.reduce((a, m) => a + m[0], 0);
+  const cell = Math.min((box.clientWidth - 3 * 22 - 20) / total, 130 / Math.max(...MAPS.map(m => m[1])), 260 / cols);
+  box.querySelectorAll('canvas').forEach((cv, i) => {
+    const [mc, mr] = MAPS[i], W = mc * C.cell_size, H = mr * C.cell_size, s = cell / C.cell_size, d = Math.min(3, devicePixelRatio || 1);
+    if (!samples[i]) {
+      let seed = 5 + i; // always the same example
+      const M = generate(mc, mr, 0, C.braid_chance, new Rng(() => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; }));
+      samples[i] = buildWalls(M, C.cell_size, C.wall_t);
+    }
+    cv.style.width = W * s + 'px'; cv.style.height = H * s + 'px';
+    cv.width = Math.round(W * s * d); cv.height = Math.round(H * s * d);
+    const c = cv.getContext('2d');
+    c.scale(s * d, s * d);
+    c.fillStyle = '#ece6d6'; c.fillRect(0, 0, W, H);
+    c.fillStyle = '#3a3f4a'; for (const [x, y, w, h] of samples[i]) c.fillRect(x, y, w, h);
+    const cc = Math.floor(mc / 2), x = (cc + 0.5) * C.cell_size, y = (Math.floor(mr / 2) + 0.5) * C.cell_size;
+    const [w, h] = viewSize(), [vx, vy] = viewCenter(x, y, W, H, w, h);
+    c.strokeStyle = '#2f7fd6'; c.fillStyle = 'rgba(47,127,214,.15)'; c.lineWidth = 1.6 / s;
+    c.fillRect(vx - w / 2, vy - h / 2, w, h); c.strokeRect(vx - w / 2, vy - h / 2, w, h);
+    c.translate(x, y); c.scale(C.tank_r / 15, C.tank_r / 15);
+    R.drawTankBody(c, '#e6194b', '#8f1030', 0);
+  });
+}
+function mapPicker(act, value, enabled = true) {
+  return `<h3>${T('map')}</h3><div class="maps">` + MAPS.map(([c, r], i) =>
+    `<button data-act="${act}" data-v="${i}" class="${i === value ? 'sel' : ''}"${enabled ? '' : ' disabled'}><canvas></canvas><span>${T('maps')[i]} · ${c}×${r}</span></button>`).join('') +
+    `</div><div class="note">${T('mapNote')}</div>`;
+}
+
+// ---------------------------------------------------------------- menu and settings
+const savedSingle = { bots: 1, level: 1, map: 0, target: 5, time: 90, ...prefs.get('single', {}) };
+const savedRoom = prefs.get('roomOpt', {});
+let layout = { swap: false, k: 1, ...prefs.get('layout', {}) };
+const myName = () => $('name').value.trim() || T('player');
+
+function applyTexts() {
+  document.documentElement.lang = lang;
+  for (const el of document.querySelectorAll('[data-t]')) el.textContent = T(el.dataset.t);
+  $('name').placeholder = T('name');
+  $('ver').textContent = 'v' + VERSION;
+  $('tiles').innerHTML = ['single', 'host', 'join', 'settings'].map(k =>
+    `<button data-act="go" data-v="${k}"${k === 'single' ? ' class="go"' : ''}>${T(k)}${k === 'settings' ? '' : `<small>${T(k + 'Sub')}</small>`}</button>`).join('');
+}
+function applyLayout() {
+  document.body.classList.toggle('swap', layout.swap);
+  document.documentElement.style.setProperty('--k', layout.k);
+  setLayout(layout);
+}
+$('name').value = prefs.get('playerName', '');
+$('name').onchange = () => prefs.set('playerName', $('name').value.trim());
+
+handlers.go = (v) => {
+  $('menuWarn').textContent = '';
+  if (link) return;
+  if (v === 'single') { show('single'); drawSingle(); }
+  else if (v === 'host') openRoom();
+  else if (v === 'join') { $('joinWarn').textContent = ''; show('join'); if (LT) LT.search(true); listRooms(); roomTimer = setInterval(listRooms, 500); }
+  else { show('settings'); drawSettings(); }
+};
+function drawSettings() {
+  $('settingsBody').innerHTML = stepper(T('language'), 'lang', [['en', 'English'], ['tr', 'Türkçe']], lang) +
+    stepper(T('swap'), 'layoutSwap', [[false, T('right')], [true, T('left')]], layout.swap) +
+    stepper(T('size'), 'layoutK', [0.8, 1, 1.25].map((k, i) => [k, T('sizes')[i]]), layout.k);
+  $('powers').innerHTML = `<h3>${T('powers')}</h3>` + T('pw').slice(1).map((n, i) =>
+    `<div class="pw"><img src="${R.iconUrl(i + 1)}" alt=""><div>${n}<br><small>${T('pwDesc')[i + 1]}</small></div></div>`).join('');
+}
+handlers.lang = (v) => { setLang(JSON.parse(v)); applyTexts(); drawSettings(); };
+const setLay = (k) => (v) => { layout[k] = JSON.parse(v); prefs.set('layout', layout); applyLayout(); drawSettings(); };
+handlers.layoutSwap = setLay('swap'); handlers.layoutK = setLay('k');
+
+const TARGETS = [3, 5, 10, 20, 0];
+const TIME_OPTIONS = () => [60, 90, 120, 180, 0].map(n => [n, n ? T('secs', n) : T('unlimited')]);
+const targetText = (n, rounds) => n ? T(rounds ? 'nRounds' : 'nPoints', n) : T('unlimited');
+
+// ---------------------------------------------------------------- single player
+function drawSingle() {
+  const o = savedSingle;
+  $('singleBody').innerHTML = `<div class="cols"><div>` +
+    stepper('Bot', 'sBots', [1, 2, 3, 4, 5, 6, 7].map(n => [n, String(n)]), o.bots) +
+    stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) +
+    stepper(T('target'), 'sTarget', TARGETS.map(n => [n, targetText(n, o.bots === 1)]), o.target) +
+    stepper(T('time'), 'sTime', TIME_OPTIONS(), o.time) + `</div><div class="wide">` + mapPicker('sMap', o.map) + '</div></div>';
+  drawPreviews($('singleBody').querySelector('.maps'));
+}
+for (const [act, key] of [['sBots', 'bots'], ['sLevel', 'level'], ['sTarget', 'target'], ['sMap', 'map'], ['sTime', 'time']]) {
+  handlers[act] = (v) => { savedSingle[key] = JSON.parse(v); prefs.set('single', savedSingle); drawSingle(); };
+}
+handlers.startSingle = () => {
+  const o = savedSingle;
+  startWorker({ bots: Array(o.bots).fill(o.level), opt: { mode: 0, time: o.time, target: o.target, map: o.map } }, 'single');
+};
+
+// ---------------------------------------------------------------- rooms: open, find, connect
+let link = null; // { kind: 'single' | 'host' | 'guest', send, close, port }
+let joined = false, connectTimer = 0;
+
+function startWorker(msg, kind, port) {
+  leave();
+  const w = new Worker('host.js', { type: 'module' });
+  link = { kind, port, send: (m) => w.postMessage(m), close: () => { w.onmessage = w.onerror = null; w.terminate(); if (kind === 'host' && LT) LT.closeRoom(); } };
+  w.onmessage = (e) => receive(e.data);
+  w.onerror = (e) => { leave(); $('menuWarn').textContent = T('startFail') + (e.message || '?'); };
+  w.postMessage({ cmd: 'open', version: VERSION, name: myName(), ...msg });
+}
+function openRoom() {
+  if (!LT) { $('menuWarn').textContent = T('openFail') + '-'; return; }
+  const r = JSON.parse(LT.openRoom(myName()));
+  if (r.error) { $('menuWarn').textContent = T('openFail') + r.error; return; }
+  startWorker({ url: `ws://127.0.0.1:${r.port}/host?k=${r.token}`, opt: savedRoom }, 'host', r.port);
+}
+let lastRooms = null;
+function listRooms() {
+  const json = LT ? LT.rooms() : '[]';
+  if (json + lang === lastRooms) return;
+  lastRooms = json + lang;
+  $('rooms').innerHTML = JSON.parse(json).map(r =>
+    `<button data-act="room" data-v="${esc(r.addr)}">${esc(r.name)}<small>${esc(r.addr)}${r.v !== VERSION ? ' · ' + T('other') : ''}</small></button>`).join('') || `<div class="note">${T('noRooms')}</div>`;
+}
+$('addr').value = prefs.get('address', '');
+handlers.room = (addr) => connect(addr);
+handlers.connect = () => {
+  let a = $('addr').value.trim().replace(/^\w+:\/\//, '').replace(/\/.*$/, '').replace(/,/g, '.');
+  if (/^\d+(\.\d+){3}$/.test(a)) a += ':' + DEFAULT_PORT;
+  if (!/^\d+(\.\d+){3}:\d{1,5}$/.test(a)) { $('joinWarn').textContent = T('badAddr'); return; }
+  prefs.set('address', a);
+  connect(a);
+};
+function connect(addr) {
+  if (link) link.close();
+  link = null; joined = false; clearTimeout(connectTimer);
+  let ws;
+  const fail = (why) => { clearTimeout(connectTimer); if (link) link.close(); link = null; joined = false; $('joinWarn').textContent = T(why); };
+  try { ws = new WebSocket('ws://' + addr + '/join'); } catch (_) { fail('failed'); return; }
+  $('joinWarn').textContent = T('connecting');
+  link = { kind: 'guest', send: (m) => { if (ws.readyState === 1) ws.send(JSON.stringify(m)); }, close: () => { ws.onclose = ws.onmessage = null; ws.close(); } };
+  connectTimer = setTimeout(() => fail('failed'), 6000);
+  ws.onopen = () => link.send({ t: 'hello', v: VERSION, name: myName() });
+  ws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.t === 'version' || m.t === 'full') fail(m.t); else receive(m);
+  };
+  ws.onclose = () => { if (joined) leave('closed'); else fail('failed'); };
+}
+/** Ends whatever is running and goes back to the menu (single player: to its setup screen). */
+function leave(why) {
+  clearTimeout(connectTimer);
+  const kind = link && link.kind;
+  if (link) link.close();
+  link = null; joined = false; roster = null; snaps = []; paused = false;
+  if (kind === 'single' && !why) { show('single'); drawSingle(); } else show('menu');
+  $('menuWarn').textContent = why ? T(why) : '';
+}
+
+// ---------------------------------------------------------------- messages from the game
+let myId = -1, roster = null, bySlot = {}, lastFx = -1, lastSent = '', ping = 0, paused = false;
+function receive(m) {
+  if (m.t === 'welcome') {
+    clearTimeout(connectTimer);
+    joined = true; myId = m.id; lastFx = -1; lastSent = ''; ping = 0; watching = -1; fullMap = false; focus = null; $('feed').textContent = '';
+    resetClock();
+    if (link.kind === 'single') { link.send({ t: 'start' }); }
+  } else if (m.t === 'closed') leave('lost');
+  else if (!joined) return;
+  else if (m.t === 'maze') { R.setMaze(m); resetClock(); focus = null; }
+  else if (m.t === 'state') onState(m);
+  else if (m.t === 'pong') { const d = performance.now() - m.c; ping = ping ? ping * 0.8 + d * 0.2 : d; }
+  else if (m.t === 'roster') onRoster(m);
+}
+setInterval(() => { if (joined) link.send({ t: 'ping', c: performance.now() }); }, 1000);
+
+function onRoster(m) {
+  const was = roster && roster.inMatch;
+  roster = m;
+  bySlot = Object.fromEntries(m.players.map(p => [p.s, p]));
+  R.setPlayers(bySlot, myId, m.opt.mode === 1);
+  if (m.inMatch) { if (screen !== 'game') show('game'); if ($('list').classList.contains('on')) drawList(); }
+  else if (link.kind === 'single') { if (was) leave(); }
+  else { if (screen !== 'room') show('room'); drawRoom(); }
+}
+
+// ---------------------------------------------------------------- room screen
+const isHost = () => roster && roster.host === myId;
+function drawRoom() {
+  const { opt, players } = roster, host = isHost(), teams = opt.mode === 1;
+  let info = '';
+  if (link.kind === 'host') {
+    const ips = (LT.ips() || '').split(',').filter(Boolean);
+    info = ips.length ? T('address') + ': <b>' + ips.map(ip => esc(ip + ':' + link.port)).join(' · ') + '</b>' : T('noNet');
+  }
+  const why = roster.cannotStart, hostName = (bySlot[roster.host] || { n: '' }).n;
+  $('roomInfo').innerHTML = [info, why ? T(why) : host ? '' : esc(T('waitHost', hostName))].filter(Boolean).join('<br>');
+  $('bStart').style.display = host ? '' : 'none';
+  $('bStart').disabled = !!why;
+  $('roomPlayers').innerHTML = `<h3>${T('players')} ${players.length}/8</h3>` + players.map(p => {
+    const bot = p.bot >= 0, tag = p.s === myId ? T('you') : p.s === roster.host ? T('hostTag') : '';
+    const canTeam = teams && opt.pick === 0 && (host || p.s === myId);
+    return `<div class="pl"><i style="background:${esc(p.c)}"></i><span>${esc(p.n)} <small>${tag}</small></span>` +
+      (canTeam ? `<button data-act="team" data-v="${p.s}">&#8644;</button>` : '') +
+      (bot ? `<button data-act="botLevel" data-v="${p.s}"${host ? '' : ' disabled'}>${T('levels')[p.bot]}</button>` : '') +
+      (bot && host ? `<button data-act="rmBot" data-v="${p.s}">&#10005;</button>` : '') + '</div>';
+  }).join('') + (host && players.length < 8 ? `<button data-act="addBot">+ ${T('addBot')}</button>` : '');
+  const st = (label, key, options) => stepper(T(label), 'opt_' + key, options, opt[key], host);
+  $('roomOpts').innerHTML = mapPicker('opt_map', opt.map, host) + st('mode', 'mode', [[0, T('ffa')], [1, T('teams')]]) +
+    (teams ? st('split', 'pick', [[0, T('splitPick')], [1, T('splitAuto')]]) + st('ff', 'ff', [[false, T('off')], [true, T('on')]]) : '') +
+    st('time', 'time', TIME_OPTIONS()) +
+    st('target', 'target', TARGETS.map(n => [n, targetText(n, teams || players.length === 2)]));
+  drawPreviews($('roomOpts').querySelector('.maps'));
+}
+for (const key of ['map', 'mode', 'pick', 'ff', 'time', 'target']) {
+  handlers['opt_' + key] = (v) => {
+    const value = { [key]: JSON.parse(v) };
+    prefs.set('roomOpt', Object.assign(savedRoom, value));
+    link.send({ t: 'settings', v: value });
+  };
+}
+let addLevel = 1; // a new bot gets the level that was set last
+handlers.addBot = () => link.send({ t: 'addbot', v: addLevel });
+handlers.rmBot = (s) => link.send({ t: 'rmbot', s: +s });
+handlers.botLevel = (s) => { addLevel = (bySlot[s].bot + 1) % 4; link.send({ t: 'botlevel', s: +s, v: addLevel }); };
+handlers.team = (s) => { const v = 1 - bySlot[s].tm; link.send(+s === myId ? { t: 'team', v } : { t: 'setteam', s: +s, v }); };
+handlers.startMatch = () => link.send({ t: 'start' });
+
+// ---------------------------------------------------------------- state buffer and interpolation
+// States are shown slightly in the past, so there is normally a newer one to move towards. The delay adapts to
+// how unevenly the messages arrive.
+let snaps = [], base = null, jitter = 0, delay = 20, shownT = 0;
+function resetClock() { snaps = []; base = null; jitter = 0; shownT = 0; }
+function onState(m) {
+  const now = performance.now(), off = now - m.st;
+  if (base === null || off - base > 1000) { base = off; snaps = []; shownT = 0; }
+  base = Math.min(off, base + 0.01);
+  jitter = Math.max(off - base, jitter * 0.997);
+  snaps.push(m);
+  if (snaps.length > 40) snaps.shift();
+  if (lastFx < 0) lastFx = m.fx.reduce((a, f) => Math.max(a, f[0]), 0);
+  for (const f of m.fx) if (f[0] > lastFx) { lastFx = f[0]; effect(f); }
+}
+const mix = (a, b, k) => a + (b - a) * k;
+function sample(now) {
+  if (!snaps.length) return null;
+  delay += (Math.min(250, Math.max(20, jitter + 20)) - delay) * 0.1;
+  const t = shownT = Math.max(shownT, now - base - delay);
+  while (snaps.length > 1 && snaps[1].st <= t) snaps.shift();
+  const a = snaps[0], b = snaps[1];
+  if (!b || t <= a.st) return a;
+  const k = Math.min(1, (t - a.st) / (b.st - a.st)), next = new Map(b.bullets.map(x => [x[6], x]));
+  return {
+    ...a,
+    tanks: a.tanks.map((p, i) => {
+      const q = b.tanks[i];
+      if (!p[3] || !q[3] || Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) > 40) return p;
+      const o = p.slice();
+      o[0] = mix(p[0], q[0], k); o[1] = mix(p[1], q[1], k); o[2] = p[2] + normAngle(q[2] - p[2]) * k;
+      return o;
+    }),
+    bullets: a.bullets.map(p => {
+      const q = next.get(p[6]);
+      if (!q) return p;
+      const o = p.slice();
+      o[0] = mix(p[0], q[0], k); o[1] = mix(p[1], q[1], k);
+      return o;
+    }),
+  };
+}
+
+// ---------------------------------------------------------------- effects and kill messages
+const nameTag = (i) => `<b style="color:${esc(R.colorOf(i))}">${esc((bySlot[i] || { n: '?' }).n)}</b>`;
+function effect([, kind, x, y, a, b]) {
+  if (kind === 'kill') {
+    R.burst(x, y, [R.colorOf(b), '#f5b041', '#555'], 36, 110);
+    if (b === myId) { diedAt = performance.now(); if (a !== myId) watching = a; }
+    const d = document.createElement('div');
+    d.innerHTML = a === b ? T('killSelf', nameTag(a)) : nameTag(a) + ' &#10132; ' + nameTag(b);
+    $('feed').append(d);
+    while ($('feed').children.length > 4) $('feed').firstChild.remove();
+    setTimeout(() => d.remove(), 5000);
+  } else if (kind === 'boom') R.burst(x, y, ['#f39c12', '#e74c3c', '#f7dc6f'], 30, 130);
+  else if (kind === 'puff') R.burst(x, y, ['#999', '#ccc'], 10, 40);
+  else if (kind === 'shield') R.burst(x, y, ['#5dade2', '#aed6f1'], 22, 90);
+  else if (kind === 'reveal') R.burst(x, y, ['#ccd'], 12, 50);
+  else if (kind === 'pick' && R.friend(a)) R.floater(x, y, b);
+}
+
+// ---------------------------------------------------------------- camera, spectating
+// Alive: the camera follows your tank and the corner shows the overview map. After you are hit, the big view shows
+// another player and the corner the whole map with everybody; touching the corner swaps the two.
+const canvas = $('view'), ctx = canvas.getContext('2d');
+let sw = 0, sh = 0, dpr = 1, mini = { x: 0, y: 0, w: 0, h: 0 };
+let watching = -1, fullMap = false, diedAt = -1e9, focus = null, shift = [0, 0], fps = 60;
+
+/** Size of the visible part of the map (world units): fills the screen and is the same for everybody at most. */
+function viewSize(w = innerWidth, h = innerHeight) { const s = Math.max(w / VIEW_W, h / VIEW_H); return [w / s, h / s]; }
+function resize() {
+  sw = innerWidth; sh = innerHeight; dpr = Math.min(2, devicePixelRatio || 1);
+  canvas.width = Math.round(sw * dpr); canvas.height = Math.round(sh * dpr);
+}
+addEventListener('resize', () => {
+  resize(); release();
+  if (screen === 'single') drawSingle(); else if (screen === 'room' && roster) drawRoom();
+});
+
+function placeMini(dead) {
+  const [W, H] = R.mapSize(), max = sw * (dead ? 0.27 : 0.17), k = Math.min(max / W, sh * (dead ? 0.42 : 0.34) / H);
+  let w = W * k, h = H * k;
+  if (dead && fullMap) { w = max; const [vw, vh] = viewSize(); h = max * vh / vw; }
+  const el = $('mini');
+  if (el.w !== w || el.h !== h) { el.w = w; el.h = h; el.style.width = w + 2 + 'px'; el.style.height = h + 2 + 'px'; }
+  el.classList.toggle('tap', dead);
+  mini = { x: el.offsetLeft + 1, y: el.offsetTop + 1, w, h };
+}
+$('mini').addEventListener('click', () => { fullMap = !fullMap; });
+
+const living = (st) => st.tanks.map((t, i) => t[3] && bySlot[i] ? i : -1).filter(i => i >= 0);
+function step(d) {
+  const st = snaps[0], ids = st ? living(st) : [];
+  if (ids.length) watching = ids[(ids.indexOf(watching) + d + ids.length) % ids.length];
+}
+handlers.prev = () => step(-1); handlers.next = () => step(1);
+
+/** Middle of the close view. The camera glides when it changes to another tank. */
+function camera(st, id, dt) {
+  const [W, H] = R.mapSize(), [vw, vh] = viewSize(), t = st.tanks[id] || [W / 2, H / 2];
+  const c = viewCenter(t[0], t[1], W, H, vw, vh);
+  if (focus && focus.id !== id) shift = [focus.c[0] - c[0], focus.c[1] - c[1]];
+  else if (!focus) shift = [0, 0];
+  focus = { id, c: [c[0] + shift[0], c[1] + shift[1]] };
+  const k = Math.exp(-7 * dt);
+  shift = [shift[0] * k, shift[1] * k];
+  return { cx: focus.c[0], cy: focus.c[1], w: vw, h: vh };
+}
+
+let lastFrame = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.1, (now - lastFrame) / 1000);
+  lastFrame = now;
+  if (screen !== 'game' || !joined) return;
+  if (dt > 0) fps = fps * 0.95 + 0.05 / dt;
+  sendInput();
+  const st = sample(performance.now());
+  if (!st) return;
+  if (!paused) R.updateEffects(dt);
+  const me = st.tanks[myId], dead = !(me && me[3]) && now - diedAt > 1000;
+  if (dead) { const ids = living(st); if (!ids.includes(watching) && ids.length) watching = ids[0]; }
+  const cam = camera(st, dead && watching >= 0 ? watching : myId, dt), time = now / 1000;
+  const [W, H] = R.mapSize(), all = { x: 0, y: 0, w: sw, h: sh };
+  const close = (r, labels) => R.drawScene(ctx, r, cam.cx, cam.cy, r.w / cam.w, st, time, labels);
+  const whole = (r, labels) => R.drawScene(ctx, r, W / 2, H / 2, Math.min(r.w / (W + 10), r.h / (H + 10)), st, time, labels);
+  placeMini(dead);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (dead && fullMap) { whole(all, true); close(mini, false); }
+  else { close(all, true); if (dead) whole(mini, false); else R.drawMiniMap(ctx, mini, st, cam, dpr); }
+  if (!dead) drawStick();
+  hud(st, dead);
+}
+function drawStick() {
+  const s = touch.stick, Rr = stickRadius();
+  const x = s ? s.x : layout.swap ? sw - Rr - 40 : Rr + 40, y = s ? s.y : sh - Rr - 22;
+  ctx.globalAlpha = s ? 0.55 : 0.3;
+  ctx.fillStyle = '#14171c'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(x, y, Rr, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.globalAlpha = s ? 0.9 : 0.5; ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(x + (s ? s.dx * Rr : 0), y + (s ? s.dy * Rr : 0), Rr * 0.42, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+// ---------------------------------------------------------------- HUD
+const shown = {};
+function put(id, html) { if (shown[id] !== html) { shown[id] = html; $(id).innerHTML = html; } }
+function hud(st, dead) {
+  if (!roster) return;
+  const me = st.tanks[myId], teams = roster.opt.mode === 1, ps = roster.players;
+  const col = (c, v) => `<span style="color:${esc(c)}">${v}</span>`;
+  const score = teams ? col('#ff7a70', st.ts[0]) + ' : ' + col('#7db4ff', st.ts[1])
+    : ps.length === 2 ? ps.map(p => `${esc(p.n)} ${st.score[p.s]}`).join(' : ') : T('score') + ' ' + st.score[myId];
+  const s = Math.ceil(st.rt);
+  put('top', `<span>${score}</span>` + (st.rt >= 0 ? `<span>${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</span>` : ''));
+
+  let msg = '';
+  const name = (i) => (bySlot[i] || { n: '?' }).n;
+  if (st.phase === 'starting') msg = me[3] ? T('getReady') : T('late');
+  else if (st.phase === 'roundover') {
+    msg = st.draw ? T('timeUp') : st.wt >= 0 ? esc(T('teamWonRound', T('teamNames')[st.wt])) : st.rw === myId ? T('wonRound') : st.rw >= 0 ? esc(T('roundWonBy', name(st.rw))) : T('nobody');
+  } else if (st.phase === 'matchover') {
+    const v = teams ? st.ts : ps.map(p => st.score[p.s]), best = Math.max(...v), first = v.indexOf(best);
+    msg = (v.lastIndexOf(best) !== first ? T('draw') : esc(T('matchWon', teams ? T('teamNames')[first] : ps[first].n))) + `<small>${T('backLobby')}</small>`;
+  } else if (!st.part[myId]) msg = `<small>${T('late')}</small>`;
+  put('msg', paused ? '' : msg);
+
+  document.body.classList.toggle('dead', dead);
+  $('watch').classList.toggle('on', dead && !fullMap && st.phase !== 'matchover' && watching >= 0);
+  if (dead) put('watchName', T('watching') + ' ' + nameTag(watching));
+  const weapon = me[4], key = weapon + ',' + me[5];
+  if (shown.fire !== key) {
+    shown.fire = key;
+    const img = $('fire').querySelector('img');
+    img.style.display = weapon ? '' : 'none';
+    if (weapon) img.src = R.iconUrl(weapon);
+    $('fire').querySelector('span').textContent = weapon && me[5] > 1 ? me[5] : '';
+  }
+  $('fire').classList.toggle('down', touch.fire);
+  put('passive', me[3] && me[6] ? `<img src="${R.iconUrl(me[6])}" alt="">${Math.ceil(me[7])}` : '');
+}
+
+function drawList() {
+  const st = snaps[snaps.length - 1], { opt, players, teamScore } = roster, teams = opt.mode === 1;
+  const score = (p) => st ? st.score[p.s] : 0;
+  const row = (p) => `<tr class="${p.s === myId ? 'me' : ''} ${st && !st.tanks[p.s][3] ? 'out' : ''}"><td><b style="color:${esc(p.c)}">${esc(p.n)}</b>${p.bot >= 0 ? ` <small>${T('levels')[p.bot]}</small>` : ''}</td><td>${p.k} / ${p.d}</td><td>${teams ? '' : score(p)}</td></tr>`;
+  const head = (a, b) => `<tr><th>${a}</th><th>${T('kd')}</th><th>${b}</th></tr>`;
+  const body = teams ? [0, 1].map(t => head(T('teamNames')[t], teamScore[t]) + players.filter(p => p.tm === t).map(row).join('')).join('')
+    : head(T('players'), T('score')) + players.slice().sort((a, b) => score(b) - score(a)).map(row).join('');
+  $('list').innerHTML = `<table>${body}</table><div class="note">${T('targetTag', targetText(opt.target, teams || players.length === 2))} · ${T('net')}: ${ping.toFixed(0)} ms · ${T('fps')}: ${fps.toFixed(0)}</div>`;
+}
+setInterval(() => { if ($('list').classList.contains('on') && roster) drawList(); }, 500);
+handlers.list = () => { closePanels('list'); if ($('list').classList.toggle('on')) drawList(); };
+
+function closePanels(except) {
+  for (const id of ['list', 'gameMenu']) if (id !== except) $(id).classList.remove('on');
+  setPaused(false);
+}
+/** Only single player can be paused; a room goes on. */
+function setPaused(on) {
+  if (paused === on || !link || link.kind !== 'single') return;
+  paused = on;
+  link.send({ cmd: 'pause', on });
+  if (!on) resetClock();
+}
+function openMenu() {
+  closePanels('gameMenu'); release();
+  const single = link.kind === 'single', b = (act, t, cls = '') => `<button data-act="${act}" class="${cls}">${T(t)}</button>`;
+  $('gameMenu').innerHTML = `<h2>${T(single ? 'paused' : 'menu')}</h2>` + b('menu', 'resume', 'go') + (!single && isHost() ? b('toLobby', 'toLobby') : '') + b('leaveGame', 'leaveGame');
+  $('gameMenu').classList.add('on');
+  setPaused(true);
+}
+handlers.menu = () => { if ($('gameMenu').classList.contains('on')) closePanels(); else openMenu(); };
+handlers.toLobby = () => link.send({ t: 'lobby' });
+handlers.leaveGame = () => leave();
+handlers.back = () => window.onBack();
+
+/** Android's back button. False: nothing to go back from, the app closes. */
+window.onBack = () => {
+  if (screen === 'menu') return false;
+  if (screen === 'game') { if ($('list').classList.contains('on')) closePanels(); else handlers.menu(); }
+  else if (screen === 'room') leave();
+  else { // single, join, settings
+    if (link) link.close();
+    link = null; joined = false; clearTimeout(connectTimer);
+    show('menu');
+  }
+  return true;
+};
+document.addEventListener('visibilitychange', () => {
+  release();
+  if (document.hidden && screen === 'game' && link && link.kind === 'single') openMenu();
+});
+
+// ---------------------------------------------------------------- input
+function sendInput() {
+  const m = current(), s = JSON.stringify(m);
+  if (s !== lastSent) { lastSent = s; link.send(m); }
+}
+initInput(canvas, $('fire'), () => {}, () => { if (screen === 'game' && joined && !paused) link.send({ t: 'fire' }); });
+
+applyTexts(); applyLayout(); resize();
+requestAnimationFrame(frame);

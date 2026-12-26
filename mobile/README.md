@@ -1,7 +1,7 @@
 # Labirent Tank for Android
 
 The phone version of the game: no computer needed. One phone opens a room, the others join over the same
-Wi-Fi or hotspot. **In development**: the app currently contains only the connection test.
+Wi-Fi or hotspot; or play alone against 1-7 bots. **In development.**
 
 ## Install
 
@@ -14,11 +14,14 @@ Wi-Fi or hotspot. **In development**: the app currently contains only the connec
 
 | Part | What it does |
 |---|---|
-| `web/index.html` | The page every phone shows (a WebView inside the app) |
-| `web/host.js` | Web Worker on the host's phone; the simulation will run here. For now it sends test messages |
+| `web/index.html`, `style.css`, `app.js` | The page every phone shows (a WebView inside the app): menus, room, game screen |
+| `web/render.js`, `input.js`, `i18n.js` | Drawing, joystick and fire button, English and Turkish texts |
+| `web/host.js` | Web Worker on the host's phone that runs the game and sends its state 60 times a second |
+| `web/engine/` | The game itself: port of the Python engine (rules, physics, mazes, bots) |
 | `android/…/Relay.java` | WebSocket server on the host's phone; passes messages between `host.js` and the players |
 | `android/…/Discovery.java` | Finds rooms on the network (UDP broadcast, port 38381) |
 | `android/…/MainActivity.java` | WebView, full screen, Wi-Fi handling, the `LT` bridge used by the page |
-| `test/test.js` | Tests of the relay and discovery: `node mobile/test/test.js` (Java 17+, Node 22+) |
+| `test/relay.test.js` | Tests of the relay and discovery (Java 17+, Node 22+) |
+| `test/engine.test.js` | Compares the engine with recorded Python matches (`fixtures.json`, made by `make_fixtures.py`) and tests the phone-only parts; `node mobile/test/engine.test.js <word>` runs a subset |
 
 The APK is built by `.github/workflows/android.yml`; nothing has to be installed to build it.
