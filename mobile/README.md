@@ -1,7 +1,7 @@
 # Labirent Tank for Android
 
 The phone version of the game: no computer needed. One phone opens a room, the others join over the same
-Wi-Fi or hotspot; or play alone against 1-7 bots. **In development.**
+Wi-Fi or hotspot; or play alone against 1-15 bots. **In development.**
 
 ## Install
 
