@@ -13,6 +13,22 @@ android {
         versionCode((System.getenv('BUILD_NUMBER') ?: '1') as int)
         versionName '0.5'
     }
+    // Permanent key from the GitHub Secrets (see mobile/README.md); without it a temporary debug key is used
+    def keystore = System.getenv('KEYSTORE_FILE')
+    signingConfigs {
+        permanent {
+            if (keystore) {
+                storeFile file(keystore)
+                storeType 'pkcs12'
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias 'labirent-tank'
+                keyPassword System.getenv('KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release { signingConfig keystore ? signingConfigs.permanent : signingConfigs.debug }
+    }
     buildFeatures { buildConfig true }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

@@ -36,9 +36,20 @@ jobs:
         working-directory: mobile/android
         env:
           BUILD_NUMBER: ${{ github.run_number }}
+          # the signing key; pull requests never get it
+          KEYSTORE: ${{ github.event_name == 'push' && secrets.ANDROID_KEYSTORE || '' }}
+          KEYSTORE_PASSWORD: ${{ github.event_name == 'push' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
         run: |
-          gradle --no-daemon lintDebug assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/LabirentTank.apk"
+          if [ -n "$KEYSTORE" ]; then
+            printf %s "$KEYSTORE" | base64 -di > "$RUNNER_TEMP/key.p12"
+            export KEYSTORE_FILE="$RUNNER_TEMP/key.p12"
+            echo "SIGNED=Signed with the permanent key." >> "$GITHUB_ENV"
+          else
+            echo "SIGNED=Signed with a temporary key: uninstall the old app first." >> "$GITHUB_ENV"
+          fi
+          gradle --no-daemon lintRelease assembleRelease
+          rm -f "$RUNNER_TEMP/key.p12"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/LabirentTank.apk"
       - uses: actions/upload-artifact@v4
         with:
           name: LabirentTank-apk
@@ -51,4 +62,4 @@ jobs:
           gh release delete mobile-latest --yes --cleanup-tag || true
           gh release create mobile-latest "$RUNNER_TEMP/LabirentTank.apk" --prerelease --target "$GITHUB_SHA" \
             --title "Android test build ${{ github.run_number }}" \
-            --notes "Automatic test build of the Android app (Android 7 or newer). All phones in a room need the same build."
+            --notes "Automatic test build of the Android app (Android 7 or newer). All phones in a room need the same version. $SIGNED"

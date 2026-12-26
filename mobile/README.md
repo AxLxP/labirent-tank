@@ -7,8 +7,14 @@ Wi-Fi or hotspot; or play alone against 1-7 bots. **In development.**
 
 1. Download `LabirentTank.apk` from the `mobile-latest` pre-release on the repository's Releases page.
 2. Open it on the phone and allow installing from this source.
-3. All phones in a room need the same build. Test builds are signed with a temporary key: if Android refuses
-   an update, uninstall the old build first.
+3. All phones in a room need the same version. The release notes say whether the build is signed with the permanent
+   key. If Android refuses an update, the old app was signed with another key: uninstall it first.
+
+## Signing key
+
+Android installs an update only if it is signed with the same key as the installed app. The owner creates the key once
+with `android/make_key.py` and stores it as the repository secrets `ANDROID_KEYSTORE` and `ANDROID_KEYSTORE_PASSWORD`.
+Never commit it; without the secrets the build uses a temporary key. Planned work: [TODO.md](TODO.md).
 
 ## How it works
 
