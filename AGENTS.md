@@ -264,9 +264,11 @@ A separate, self-contained version for phones; the Python version does not chang
 - **Connections:** the host's own screen talks to `host.js` by `postMessage`, guests through the relay. Single player uses the
   same worker without a relay. All phones need the same `versionName`; raise it when messages or rules change.
 - **Done:** connection test, engine, single player, rooms; the owner played both modes on a Redmi Note 13 (host) and a Galaxy
-  Tab S6 Lite without any stutter, and is happy with the controls. **Next:** the owner adds the permanent signing key as GitHub Secrets
-  (`mobile/README.md`; never commit it or ask for it), then `mobile/TODO.md`, which records the owner's wishes: start an
-  item only when the owner asks for it.
+  Tab S6 Lite without any stutter, and is happy with the controls. **Next:** `mobile/TODO.md`, which records the
+  owner's wishes: start an item only when the owner asks for it.
+- **Signing:** builds of pushes are signed with the owner's permanent key from the GitHub Secrets (`mobile/README.md`; never
+  commit it or ask for it). SHA-256 of its certificate: `eb0851645db8129f5903a76ff2006dc6024139ea627576f4f7f855efd59aa364`.
+  An APK signed with anything else cannot update the installed apps.
 
 **Owner decisions for the phone version:**
 - Android only for now.
