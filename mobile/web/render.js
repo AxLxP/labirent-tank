@@ -2,21 +2,29 @@
 // the same as in the PC client (labirent_tank/static/index.html).
 import { C, K_GATLING, K_SHARD, K_BOMB, K_MISSILE, PW_LASER, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM } from './engine/settings.js';
 import { buildWorld, stepBounce, barrelClear } from './engine/physics.js';
+import { THEMES, Ground, craterSprite, softSprite, VARIANTS, CRATER_R } from './ground.js';
+import { drawStorm } from './storm.js';
 import { T } from './i18n.js';
 
 export const PW_COLOR = ['', '#8e44ad', '#e67e22', '#c0392b', '#d35400', '#5d6d7e', '#2e86de', '#27ae60', '#7f8fa6', '#16a085'];
 let ctx = null; // canvas being drawn on
 let maze = null, world = null, W = 0, H = 0;
 let particles = [], floaters = [], flashes = [], tracks = [], trails = new Map(), lastTrack = [], shaking = 0;
-let fx = { flash: true, trail: true, sparks: true, shake: true, tracks: true }; // switched in the settings
+let fx = { flash: true, trail: true, sparks: true, shake: true, tracks: true, marks: true, glow: true, themes: true, depth: 2 }; // switched in the settings
+let craters = [], dust = [], closeScale = 1; // closeScale: pixels per world unit in the normal view
+const ground = new Ground();
+/** The look on this phone: the theme comes from the host, but themes can be switched off here. */
+const kind = () => (fx.themes && THEMES[maze.theme] ? maze.theme : 0);
 let roster = {}, myId = -1, teamMode = false;
 
 export function setMaze(m) {
   maze = m; world = buildWorld(m.walls, m.cols, m.rows, C.cell_size);
   W = m.cols * C.cell_size; H = m.rows * C.cell_size;
   particles = []; floaters = []; aimCache = {};
-  flashes = []; tracks = []; lastTrack = []; trails = new Map(); shaking = 0;
+  flashes = []; tracks = []; lastTrack = []; trails = new Map(); shaking = 0; craters = []; dust = [];
 }
+export function setCloseScale(s) { closeScale = s; }
+export const theme = () => (maze ? maze.theme : 0);
 export const mapSize = () => [W, H];
 /** players: slot -> { n, c, tm } */
 export function setPlayers(players, me, teams) { roster = players; myId = me; teamMode = teams; }
@@ -103,9 +111,9 @@ function roundRectPath(x, y, w, h, r, c) {
 }
 
 /** Tank body: origin at the tank center, drawn for a 15-unit radius. */
-export function drawTankBody(c, color, dark, charge) {
-  c.fillStyle = 'rgba(0,0,0,0.18)';
-  roundRectPath(-12, -11, 28, 26, 4, c); c.fill();
+export function drawTankBody(c, color, dark, charge, shadow = true, rim = '') {
+  if (shadow) { c.fillStyle = 'rgba(0,0,0,0.18)'; roundRectPath(-12, -11, 28, 26, 4, c); c.fill(); }
+  if (rim) { c.strokeStyle = rim; c.lineWidth = 2.4; c.strokeRect(-13, -12, 26, 24); c.strokeRect(2, -2.5, 19, 5); }
   c.fillStyle = '#2b2b2b';
   c.fillRect(-13, -12, 26, 6);
   c.fillRect(-13, 6, 26, 6);
@@ -149,9 +157,13 @@ function drawTank(t, i, time, starting) {
     }
     ctx.stroke(); ctx.globalAlpha = alpha;
   }
+  ctx.save(); // the shadow falls the same way as those of the walls
+  ctx.translate(x + 2, y + 2.4); ctx.rotate(a); ctx.scale(ts, ts);
+  ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(-13, -12, 26, 24); ctx.fillRect(13, -2.5, 8, 5);
+  ctx.restore();
   ctx.save();
   ctx.translate(x, y); ctx.rotate(a); ctx.scale(ts, ts);
-  drawTankBody(ctx, colorOf(i), darkOf(i), t[8]);
+  drawTankBody(ctx, colorOf(i), darkOf(i), t[8], false, THEMES[kind()].rim);
   ctx.restore();
   if (passive === PW_SHIELD && !(ptime < 2 && Math.sin(time * 18) < 0)) {
     ctx.fillStyle = 'rgba(93,173,226,0.18)'; ctx.strokeStyle = 'rgba(93,173,226,0.9)'; ctx.lineWidth = 1.6;
@@ -177,7 +189,7 @@ function drawLabels(st, s) {
 }
 
 // ---------------- Effects ----------------
-const MAX_PARTICLES = 300, MAX_TRACKS = 500, TRACK_TIME = 5, FLASH_TIME = 0.08, TRAIL_POINTS = 8;
+const MAX_PARTICLES = 300, MAX_TRACKS = 1200, MAX_CRATERS = 40, DUST_TIME = 6, FLASH_TIME = 0.08, TRAIL_POINTS = 8;
 export function setEffects(f) { fx = f; }
 export function flash(x, y, a, size) { if (fx.flash) flashes.push({ x, y, a, size, life: FLASH_TIME }); }
 export function sparks(x, y, owner) { if (fx.sparks) burst(x, y, ['#ffd166', '#fff3c4', colorOf(owner)], 5, 70); }
@@ -200,23 +212,52 @@ function follow(st) {
     const l = lastTrack[i];
     if (l && Math.abs(x - l[0]) + Math.abs(y - l[1]) < 5) return;
     lastTrack[i] = [x, y];
-    if (l) tracks.push({ x, y, c: Math.cos(a), s: Math.sin(a), life: TRACK_TIME });
+    if (l) tracks.push({ x, y, c: Math.cos(a), s: Math.sin(a), life: THEMES[kind()].track[2] });
   });
   if (tracks.length > MAX_TRACKS) tracks.splice(0, tracks.length - MAX_TRACKS);
 }
 function drawTracks(x0, y0, x1, y1) {
-  const side = C.tank_r * 0.6, half = C.tank_r * 0.2;
-  ctx.strokeStyle = '#6b5f48'; ctx.lineWidth = 1.6;
-  for (let step = 0; step < 3; step++) { // three strengths, so that everything is drawn in three strokes
-    ctx.globalAlpha = 0.1 + step * 0.09;
-    ctx.beginPath();
-    for (const m of tracks) {
-      if (Math.min(2, Math.floor(m.life / TRACK_TIME * 3)) !== step || m.x < x0 || m.x > x1 || m.y < y0 || m.y > y1) continue;
-      for (const o of [-side, side]) {
-        ctx.moveTo(m.x - m.s * (o - half), m.y + m.c * (o - half)); ctx.lineTo(m.x - m.s * (o + half), m.y + m.c * (o + half));
+  const side = C.tank_r * 0.6, half = C.tank_r * 0.2, [color, strength, time, band] = THEMES[kind()].track;
+  const steps = [[], [], []]; // three strengths, so that everything is drawn in a few strokes
+  for (const m of tracks) if (m.x > x0 && m.x < x1 && m.y > y0 && m.y < y1) steps[Math.min(2, Math.floor(m.life / time * 3))].push(m);
+  ctx.strokeStyle = color;
+  steps.forEach((list, step) => {
+    const alpha = strength * (step + 1) / 3;
+    if (band) { // soft ground: two ruts
+      ctx.globalAlpha = alpha * 0.55; ctx.lineWidth = half * 2; ctx.beginPath();
+      for (const m of list) for (const o of [-side, side]) {
+        const x = m.x - m.s * o, y = m.y + m.c * o;
+        ctx.moveTo(x - m.c * 3.6, y - m.s * 3.6); ctx.lineTo(x + m.c * 3.6, y + m.s * 3.6);
       }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = alpha; ctx.lineWidth = 1.6; ctx.beginPath();
+    for (const m of list) for (const o of [-side, side]) {
+      ctx.moveTo(m.x - m.s * (o - half), m.y + m.c * (o - half)); ctx.lineTo(m.x - m.s * (o + half), m.y + m.c * (o + half));
     }
     ctx.stroke();
+  });
+  ctx.globalAlpha = 1;
+}
+/** An explosion tears up the ground (stays until the end of the round) and leaves dust in the air for a while. */
+export function crater(x, y, size) {
+  if (!fx.marks) return;
+  craters.push({ x, y, size, n: Math.floor(Math.random() * VARIANTS), a: Math.random() * 7 });
+  if (craters.length > MAX_CRATERS) craters.shift();
+  for (let k = 0; k < 4; k++) dust.push({ x: x + (Math.random() - 0.5) * 16, y: y + (Math.random() - 0.5) * 16, vx: (Math.random() - 0.5) * 7, vy: (Math.random() - 0.5) * 7, r: size * (12 + Math.random() * 8), life: DUST_TIME * (0.6 + Math.random() * 0.4) });
+}
+/** Under tanks, mines and items: neither the craters nor the dust hide anything. */
+function drawCraters(x0, y0, x1, y1) {
+  const seen = (e, r) => e.x + r > x0 && e.x - r < x1 && e.y + r > y0 && e.y - r < y1;
+  for (const e of craters) {
+    const r = CRATER_R * e.size;
+    if (!seen(e, r)) continue;
+    ctx.save(); ctx.translate(e.x, e.y); ctx.rotate(e.a); ctx.drawImage(craterSprite(kind(), e.n), -r, -r, 2 * r, 2 * r); ctx.restore();
+  }
+  const soft = softSprite(THEMES[kind()].dust);
+  for (const e of dust) {
+    const k = e.life / DUST_TIME, r = e.r * (1.7 - 0.7 * k);
+    if (seen(e, r)) { ctx.globalAlpha = Math.min(1, k * 1.6) * 0.4; ctx.drawImage(soft, e.x - r, e.y - r, 2 * r, 2 * r); }
   }
   ctx.globalAlpha = 1;
 }
@@ -253,7 +294,9 @@ export function burst(x, y, cols, n, speed) {
 export function floater(x, y, kind) { floaters.push({ x, y: y - 14, text: T('pw')[kind] + '!', color: PW_COLOR[kind], life: 1.3 }); }
 export function updateEffects(dt, st) {
   follow(st);
-  for (const l of [flashes, tracks]) for (const e of l) e.life -= dt;
+  for (const l of [flashes, tracks, dust]) for (const e of l) e.life -= dt;
+  for (const e of dust) { e.x += e.vx * dt; e.y += e.vy * dt; }
+  dust = dust.filter(e => e.life > 0);
   flashes = flashes.filter(e => e.life > 0); tracks = tracks.filter(e => e.life > 0);
   shaking = shaking < 0.1 ? 0 : shaking * Math.exp(-9 * dt);
   const f = Math.pow(0.04, dt);
@@ -303,7 +346,7 @@ function drawAimLine(st) {
 // Bullets in their owner's color: tank-colored fill, thin dark edge.
 function dotBullet(x, y, r, owner) {
   ctx.fillStyle = colorOf(owner);
-  ctx.strokeStyle = darkOf(owner);
+  ctx.strokeStyle = THEMES[kind()].rim || darkOf(owner);
   ctx.lineWidth = 0.8;
   ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 }
@@ -349,8 +392,8 @@ function drawBullet(b, time) {
 
 // ---------------- The scene ----------------
 /** Draws the map into the rectangle r { x, y, w, h } (CSS pixels) with (cx, cy) in the middle at scale s.
- *  st: interpolated state (or null). */
-export function drawScene(c, r, cx, cy, s, st, time) {
+ *  st: interpolated state (or null). sight: [x, y] of the tank whose sight a storm shortens, or null. */
+export function drawScene(c, r, cx, cy, s, st, time, sight = null) {
   if (!maze) return;
   ctx = c;
   ctx.save();
@@ -358,12 +401,10 @@ export function drawScene(c, r, cx, cy, s, st, time) {
   ctx.fillStyle = '#1d2128'; ctx.fillRect(r.x, r.y, r.w, r.h);
   ctx.translate(r.x + r.w / 2, r.y + r.h / 2); ctx.scale(s, s); ctx.translate(-cx, -cy);
   const x0 = cx - r.w / 2 / s, x1 = cx + r.w / 2 / s, y0 = cy - r.h / 2 / s, y1 = cy + r.h / 2 / s;
-  ctx.fillStyle = '#ece6d6'; ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = 'rgba(0,0,0,0.045)'; ctx.lineWidth = 1; ctx.beginPath();
-  for (let x = C.cell_size; x < W; x += C.cell_size) if (x > x0 && x < x1) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
-  for (let y = C.cell_size; y < H; y += C.cell_size) if (y > y0 && y < y1) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
-  ctx.stroke();
+  ground.update(maze, W, H, kind(), fx.depth, closeScale);
+  ground.copy(ctx, x0, y0, x1, y1);
   if (tracks.length) drawTracks(x0, y0, x1, y1);
+  if (craters.length) drawCraters(x0, y0, x1, y1);
 
   if (st) {
     for (const [x, y, owner, armed, hidden] of st.mines) {
@@ -378,15 +419,18 @@ export function drawScene(c, r, cx, cy, s, st, time) {
     for (const [x, y, kind, blink] of st.items) {
       if (blink && Math.sin(time * 14) < -0.2) continue;
       const pulse = 1 + 0.07 * Math.sin(time * 4 + x);
+      if (fx.glow) {
+        const g = 21 + 3 * Math.sin(time * 3 + y);
+        ctx.globalAlpha = 0.6; ctx.drawImage(softSprite('#ffd75e'), x - g, y - g, 2 * g, 2 * g); ctx.globalAlpha = 1;
+      }
       ctx.fillStyle = 'rgba(0,0,0,0.15)'; ctx.beginPath(); ctx.arc(x + 1.5, y + 1.5, 9 * pulse, 0, Math.PI * 2); ctx.fill();
       drawIcon(ctx, kind, x, y, 9 * pulse);
     }
     st.tanks.forEach((t, i) => { if (t[3]) drawTank(t, i, time, st.phase === 'starting'); });
   }
 
-  const seen = maze.walls.filter(([x, y, w, h]) => x < x1 && x + w > x0 - 2 && y < y1 && y + h > y0 - 2);
-  ctx.fillStyle = 'rgba(0,0,0,0.2)'; for (const [x, y, w, h] of seen) ctx.fillRect(x + 1.5, y + 1.5, w, h);
-  ctx.fillStyle = '#3a3f4a'; for (const [x, y, w, h] of seen) ctx.fillRect(x, y, w, h);
+  // the walls again, above barrels and marks: copied from the same picture
+  for (const [x, y, w, h] of maze.walls) if (x < x1 && x + w > x0 && y < y1 && y + h > y0) ground.copy(ctx, Math.max(x, x0), Math.max(y, y0), Math.min(x + w, x1), Math.min(y + h, y1));
 
   if (st) {
     drawAimLine(st);
@@ -418,6 +462,8 @@ export function drawScene(c, r, cx, cy, s, st, time) {
     ctx.globalAlpha = Math.min(1, f.life * 1.5); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(255,255,255,0.9)';
     ctx.strokeText(f.text, f.x, f.y); ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y);
   }
+  ctx.globalAlpha = 1;
+  if (st && st.storm > 0) drawStorm(ctx, maze.theme, st.storm, sight, x0, y0, x1, y1, time, W, H);
   ctx.restore();
 }
 
@@ -425,15 +471,15 @@ export function drawScene(c, r, cx, cy, s, st, time) {
 let miniWalls = null, miniKey = '';
 export function drawMiniMap(c, r, st, view, dpr, alpha) {
   if (!maze) return;
-  const s = Math.min(r.w / W, r.h / H), key = maze.id + ',' + s + ',' + dpr;
+  const s = Math.min(r.w / W, r.h / H), th = THEMES[kind()], key = [maze.id, s, dpr, kind()].join();
   if (key !== miniKey) { // the walls do not change during a round
     miniKey = key;
     miniWalls = document.createElement('canvas');
     miniWalls.width = Math.ceil(W * s * dpr); miniWalls.height = Math.ceil(H * s * dpr);
     const m = miniWalls.getContext('2d');
     m.scale(s * dpr, s * dpr);
-    m.fillStyle = '#ece6d6'; m.fillRect(0, 0, W, H);
-    m.fillStyle = '#3a3f4a'; for (const [x, y, w, h] of maze.walls) m.fillRect(x, y, w, h);
+    m.fillStyle = th.floor; m.fillRect(0, 0, W, H);
+    m.fillStyle = kind() === 4 ? th.edge : th.top; for (const [x, y, w, h] of maze.walls) m.fillRect(x, y, w, h);
   }
   c.save();
   c.translate(r.x, r.y);

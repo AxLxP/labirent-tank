@@ -48,6 +48,14 @@ export function synth(rate) {
   };
 }
 
+/** Wind or rain without a seam: the end fades into the beginning. */
+function rushing(rate, cut) {
+  const n = rate * 4, m = rate, raw = new Float32Array(n + m), k = 1 - Math.exp(-TAU * cut / rate);
+  let v = 0, w = 0, max = 0;
+  for (let i = 0; i < raw.length; i++) { v += (Math.random() * 2 - 1 - v) * k; w += (v - w) * k; raw[i] = w; max = Math.max(max, Math.abs(w)); }
+  return raw.subarray(0, n).map((x, i) => (i < m ? x * i / m + raw[n + i] * (1 - i / m) : x) / max * (1 + 0.35 * Math.sin(TAU * i / n * 3)) / 1.35);
+}
+
 const VOLUME = [0, 0.25, 0.55, 1]; // off, low, medium, high
 const MAX_VOICES = 14, MIN_GAP = 0.03; // sounds at the same time; seconds between two equal ones
 let ctx = null, buffers = null, master = null, volume = 0, vibration = false, voices = 0;
@@ -74,6 +82,23 @@ export function unlockSound() {
     }
   }
   if (ctx.state === 'suspended' && !document.hidden) ctx.resume();
+}
+let storm = null, stormKind = '';
+/** Sound of the weather, level 0..1. Called every frame. */
+export function stormSound(kind, level) {
+  if (!ctx || ctx.state !== 'running') return;
+  if (level > 0 && stormKind !== kind) {
+    if (storm) storm.source.stop();
+    const d = rushing(ctx.sampleRate, { rain: 1100, sand: 520, snow: 420, fog: 180 }[kind]), b = ctx.createBuffer(1, d.length, ctx.sampleRate);
+    b.getChannelData(0).set(d);
+    storm = { source: ctx.createBufferSource(), gain: ctx.createGain() };
+    storm.source.buffer = b; storm.source.loop = true; storm.gain.gain.value = 0;
+    storm.source.connect(storm.gain); storm.gain.connect(master); storm.source.start();
+    stormKind = kind;
+  }
+  if (!storm) return;
+  storm.gain.gain.setTargetAtTime(level * 0.3, ctx.currentTime, 0.2);
+  if (level <= 0 && storm.gain.gain.value < 0.002) { storm.source.stop(); storm = null; stormKind = ''; }
 }
 export function silence(on) { if (ctx) { if (on) ctx.suspend(); else ctx.resume(); } }
 

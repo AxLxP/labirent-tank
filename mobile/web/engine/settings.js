@@ -36,6 +36,9 @@ export const MAPS = [[14, 9], [20, 13], [28, 18]]; // small, medium, large (colu
 // What a player sees at most (world units), and also how far a bot sees.
 export const VIEW_W = 14 * C.cell_size, VIEW_H = 7 * C.cell_size;
 
+export const THEME_COUNT = 5, THEME_RANDOM = 5; // looks of the map: plain, desert, snow, grass, night; or another one every round
+export const STORM_VIEW = 125; // in a storm players and bots see only this far (world units)
+
 /** Center of the camera that follows (x, y) on a W x H map. It looks past the edge of the map just far enough that
  *  the followed tank is never under the joystick, the buttons or the overview map. */
 export function viewCenter(x, y, W, H, vw = VIEW_W, vh = VIEW_H) {

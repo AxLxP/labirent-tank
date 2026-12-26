@@ -23,7 +23,12 @@ header .go { min-width: 130px; }
 .scroll > * { flex: none; }
 
 #menu { align-items: center; justify-content: center; }
-#menu h1 { font-size: 30px; }
+#menu > * { position: relative; }
+#menu h1 { font-size: 34px; text-shadow: 0 2px 8px #000; }
+#slides { position: absolute !important; inset: 0; overflow: hidden; display: none; } #slides.on { display: block; }
+#slides img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.02); transition: opacity 1.6s, transform 9s linear; }
+#slides img.show { opacity: .62; transform: scale(1.1); }
+#slides::after { content: ''; position: absolute; inset: 0; background: radial-gradient(rgba(20,23,29,.62), rgba(20,23,29,.2)); }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(560px, 92%); }
 .tiles button { min-height: 66px; font-size: 18px; font-weight: 700; }
 .tiles small { display: block; font-weight: 400; font-size: 12px; opacity: .7; }

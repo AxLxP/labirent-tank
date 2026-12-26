@@ -1,12 +1,14 @@
 // The app on every phone: menus, connection to the game (host.js), and the game screen (camera, HUD, spectating).
-import { SLOTS, MANY, C, MAPS, VIEW_W, VIEW_H, viewCenter } from './engine/settings.js';
+import { THEME_RANDOM, SLOTS, MANY, C, MAPS, VIEW_W, VIEW_H, viewCenter } from './engine/settings.js';
 import { generate, buildWalls, Rng } from './engine/maze.js';
 import { normAngle } from './engine/physics.js';
 import * as R from './render.js';
 import { drawStickAt, drawDemo, restartDemo } from './demo.js';
 import { touch, current, initInput, release, setLayout, stickRadius } from './input.js';
 import { changes } from './changes.js';
-import { setSound, unlockSound, silence, play, vibrate } from './sound.js';
+import { THEMES } from './ground.js';
+import { stormName } from './storm.js';
+import { stormSound, setSound, unlockSound, silence, play, vibrate } from './sound.js';
 import { T, esc, lang, setLang, prefs } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -41,7 +43,8 @@ const named = (names) => names.map((n, i) => [i, n]);
 // ---------------------------------------------------------------- map size previews
 const samples = [];
 /** Draws an example maze of every size at the same scale, with a tank and the frame of what the screen shows. */
-function drawPreviews(box) {
+function drawPreviews(box, theme) {
+  const look = THEMES[feel.themes ? theme : 0] || THEMES[0];
   const cols = Math.max(...MAPS.map(m => m[0])), total = MAPS.reduce((a, m) => a + m[0], 0);
   const cell = Math.min((box.clientWidth - 3 * 22 - 20) / total, 130 / Math.max(...MAPS.map(m => m[1])), 260 / cols);
   box.querySelectorAll('canvas').forEach((cv, i) => {
@@ -55,8 +58,8 @@ function drawPreviews(box) {
     cv.width = Math.round(W * s * d); cv.height = Math.round(H * s * d);
     const c = cv.getContext('2d');
     c.scale(s * d, s * d);
-    c.fillStyle = '#ece6d6'; c.fillRect(0, 0, W, H);
-    c.fillStyle = '#3a3f4a'; for (const [x, y, w, h] of samples[i]) c.fillRect(x, y, w, h);
+    c.fillStyle = look.floor; c.fillRect(0, 0, W, H);
+    c.fillStyle = look === THEMES[4] ? look.edge : look.top; for (const [x, y, w, h] of samples[i]) c.fillRect(x, y, w, h);
     const cc = Math.floor(mc / 2), x = (cc + 0.5) * C.cell_size, y = (Math.floor(mr / 2) + 0.5) * C.cell_size;
     const [w, h] = viewSize(), [vx, vy] = viewCenter(x, y, W, H, w, h);
     c.strokeStyle = '#2f7fd6'; c.fillStyle = 'rgba(47,127,214,.15)'; c.lineWidth = 1.6 / s;
@@ -72,11 +75,11 @@ function mapPicker(act, value, enabled = true) {
 }
 
 // ---------------------------------------------------------------- menu and settings
-const savedSingle = { bots: 1, level: 1, map: 0, target: 5, time: 90, ...prefs.get('single', {}) };
-const savedRoom = prefs.get('roomOpt', {});
+const savedSingle = { bots: 1, level: 1, map: 0, target: 5, time: 90, theme: THEME_RANDOM, weather: false, ...prefs.get('single', {}) };
+const savedRoom = { theme: THEME_RANDOM, ...prefs.get('roomOpt', {}) };
 let layout = { swap: false, k: 1, tank: false, back: true, full: true, ...prefs.get('layout', {}) };
-let feel = { volume: 2, vibrate: true, flash: true, trail: true, sparks: true, shake: true, tracks: true, ...prefs.get('feel', {}) };
-const EFFECTS = ['flash', 'trail', 'sparks', 'shake', 'tracks'];
+let feel = { volume: 2, vibrate: true, flash: true, trail: true, sparks: true, shake: true, tracks: true, marks: true, glow: true, themes: true, depth: 2, slides: true, ...prefs.get('feel', {}) };
+const EFFECTS = ['flash', 'trail', 'sparks', 'shake', 'tracks', 'marks', 'glow'];
 function applyFeel() { setSound(feel.volume, feel.vibrate); R.setEffects(feel); }
 const myName = () => $('name').value.trim() || T('player');
 
@@ -113,13 +116,14 @@ function drawSettings() {
     stepper(T('swap'), 'layoutSwap', [[false, T('right')], [true, T('left')]], layout.swap) +
     stepper(T('size'), 'layoutK', [0.8, 1, 1.25].map((k, i) => [k, T('sizes')[i]]), layout.k) +
     `<h3>${T('soundHead')}</h3>` + stepper(T('volume'), 'feel_volume', named(T('volumes')), feel.volume) + onOff('vibrate') +
+    `<h3>${T('lookHead')}</h3>` + onOff('themes') + stepper(T('depth'), 'feel_depth', named(T('depths')), feel.depth) + onOff('slides') +
     `<h3>${T('effectsHead')}</h3>` + EFFECTS.map(onOff).join('') + `<div class="note">${T('effectsNote')}</div>`;
   const notes = [T('controlNotes')[+layout.tank], T('turnNote')];
   if (!layout.tank) notes.push(T('backNotes')[+!layout.back], T('speedNotes')[+!layout.full]);
   $('powers').innerHTML = `<h3>${T('howTo')}</h3><canvas id="demo"></canvas><ul class="note">${notes.map(n => `<li>${n}</li>`).join('')}</ul><h3>${T('powers')}</h3>` + T('pw').slice(1).map((n, i) =>
     `<div class="pw"><img src="${R.iconUrl(i + 1)}" alt=""><div>${n}<br><small>${T('pwDesc')[i + 1]}</small></div></div>`).join('');
 }
-for (const key of ['volume', 'vibrate', ...EFFECTS]) {
+for (const key of ['volume', 'vibrate', 'themes', 'depth', 'slides', ...EFFECTS]) {
   handlers['feel_' + key] = (v) => {
     feel[key] = JSON.parse(v); prefs.set('feel', feel); applyFeel(); drawSettings();
     if (key === 'volume') { unlockSound(); play('shot', 0.8); }
@@ -137,6 +141,9 @@ const targetText = (n, rounds) => n ? T(rounds ? 'nRounds' : 'nPoints', n) : T('
 /** Only information: any number up to SLOTS can be played on every map. */
 const manyWarning = (n, map) => n > MANY ? `<div class="warn">${T('many', MANY)}${map === 0 ? ' ' + T('manySmall') : ''}</div>` : '';
 
+const themeStepper = (act, v, enabled) => stepper(T('theme'), act, named(T('themes')), v, enabled);
+const weatherStepper = (act, v, enabled) => stepper(T('weather'), act, [[false, T('off')], [true, T('on')]], v, enabled) + (v ? `<div class="note">${T('weatherNote')}</div>` : '');
+
 // ---------------------------------------------------------------- single player
 function drawSingle() {
   const o = savedSingle;
@@ -144,15 +151,15 @@ function drawSingle() {
     stepper('Bot', 'sBots', Array.from({ length: SLOTS - 1 }, (_, i) => [i + 1, String(i + 1)]), o.bots) + manyWarning(o.bots + 1, o.map) +
     stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) +
     stepper(T('target'), 'sTarget', TARGETS.map(n => [n, targetText(n, o.bots === 1)]), o.target) +
-    stepper(T('time'), 'sTime', TIME_OPTIONS(), o.time) + `</div><div class="wide">` + mapPicker('sMap', o.map) + '</div></div>';
-  drawPreviews($('singleBody').querySelector('.maps'));
+    stepper(T('time'), 'sTime', TIME_OPTIONS(), o.time) + themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather) + `</div><div class="wide">` + mapPicker('sMap', o.map) + '</div></div>';
+  drawPreviews($('singleBody').querySelector('.maps'), o.theme);
 }
-for (const [act, key] of [['sBots', 'bots'], ['sLevel', 'level'], ['sTarget', 'target'], ['sMap', 'map'], ['sTime', 'time']]) {
+for (const [act, key] of [['sBots', 'bots'], ['sLevel', 'level'], ['sTarget', 'target'], ['sMap', 'map'], ['sTime', 'time'], ['sTheme', 'theme'], ['sWeather', 'weather']]) {
   handlers[act] = (v) => { savedSingle[key] = JSON.parse(v); prefs.set('single', savedSingle); drawSingle(); };
 }
 handlers.startSingle = () => {
   const o = savedSingle;
-  startWorker({ bots: Array(o.bots).fill(o.level), opt: { mode: 0, time: o.time, target: o.target, map: o.map } }, 'single');
+  startWorker({ bots: Array(o.bots).fill(o.level), opt: { mode: 0, time: o.time, target: o.target, map: o.map, theme: o.theme, weather: o.weather } }, 'single');
 };
 
 // ---------------------------------------------------------------- rooms: open, find, connect
@@ -265,13 +272,13 @@ function drawRoom() {
       (bot && host ? `<button data-act="rmBot" data-v="${p.s}">&#10005;</button>` : '') + '</div>';
   }).join('') + (host && players.length < SLOTS ? `<button data-act="addBot">+ ${T('addBot')}</button>` : '');
   const st = (label, key, options) => stepper(T(label), 'opt_' + key, options, opt[key], host);
-  $('roomOpts').innerHTML = mapPicker('opt_map', opt.map, host) + st('mode', 'mode', [[0, T('ffa')], [1, T('teams')]]) +
+  $('roomOpts').innerHTML = mapPicker('opt_map', opt.map, host) + themeStepper('opt_theme', opt.theme, host) + weatherStepper('opt_weather', opt.weather, host) + st('mode', 'mode', [[0, T('ffa')], [1, T('teams')]]) +
     (teams ? st('split', 'pick', [[0, T('splitPick')], [1, T('splitAuto')]]) + st('ff', 'ff', [[false, T('off')], [true, T('on')]]) : '') +
     st('time', 'time', TIME_OPTIONS()) +
     st('target', 'target', TARGETS.map(n => [n, targetText(n, teams || players.length === 2)]));
-  drawPreviews($('roomOpts').querySelector('.maps'));
+  drawPreviews($('roomOpts').querySelector('.maps'), opt.theme);
 }
-for (const key of ['map', 'mode', 'pick', 'ff', 'time', 'target']) {
+for (const key of ['map', 'theme', 'weather', 'mode', 'pick', 'ff', 'time', 'target']) {
   handlers['opt_' + key] = (v) => {
     const value = { [key]: JSON.parse(v) };
     prefs.set('roomOpt', Object.assign(savedRoom, value));
@@ -302,6 +309,7 @@ function onState(m) {
 function onShown(a, b) {
   if (lastFx < 0) lastFx = b.fx.reduce((n, f) => Math.max(n, f[0]), 0);
   for (const f of b.fx) if (f[0] > lastFx) { lastFx = f[0]; effect(f); }
+  if (a && a.maze === b.maze && !a.storm && b.storm) feedLine('<b>' + T('storms')[stormName(R.theme())] + '</b>');
   if (a && a.maze === b.maze) for (const c of changes(a, b)) happened(c, b);
 }
 const mix = (a, b, k) => a + (b - a) * k;
@@ -357,17 +365,21 @@ function happened({ what, x, y, owner, bullet, angle, phase }, st) {
   } else if (phase === 'matchover') play('win');
 }
 
+function feedLine(html) {
+  const d = document.createElement('div');
+  d.innerHTML = html;
+  $('feed').append(d);
+  while ($('feed').children.length > 4) $('feed').firstChild.remove();
+  setTimeout(() => d.remove(), 5000);
+}
 function effect([, kind, x, y, a, b]) {
   if (kind === 'kill') {
     R.burst(x, y, [R.colorOf(b), '#f5b041', '#555'], 36, 110);
     soundAt('boom', x, y, 1); shakeAt(x, y, b === myId ? 5 : 2.5);
     if (b === myId) { vibrate(250); diedAt = performance.now(); if (a !== myId) watching = a; }
-    const d = document.createElement('div');
-    d.innerHTML = a === b ? T('killSelf', nameTag(a)) : nameTag(a) + ' &#10132; ' + nameTag(b);
-    $('feed').append(d);
-    while ($('feed').children.length > 4) $('feed').firstChild.remove();
-    setTimeout(() => d.remove(), 5000);
-  } else if (kind === 'boom') { R.burst(x, y, ['#f39c12', '#e74c3c', '#f7dc6f'], 30, 130); soundAt('boom', x, y, 0.8); shakeAt(x, y, 3); }
+    R.crater(x, y, 1);
+    feedLine(a === b ? T('killSelf', nameTag(a)) : nameTag(a) + ' &#10132; ' + nameTag(b));
+  } else if (kind === 'boom') { R.burst(x, y, ['#f39c12', '#e74c3c', '#f7dc6f'], 30, 130); R.crater(x, y, 0.8); soundAt('boom', x, y, 0.8); shakeAt(x, y, 3); }
   else if (kind === 'puff') { R.burst(x, y, ['#999', '#ccc'], 10, 40); soundAt('puff', x, y, 0.5); }
   else if (kind === 'shield') { R.burst(x, y, ['#5dade2', '#aed6f1'], 22, 90); soundAt('shield', x, y, 0.8); if (a === myId) vibrate(80); }
   else if (kind === 'reveal') R.burst(x, y, ['#ccd'], 12, 50);
@@ -437,7 +449,7 @@ function frame(now) {
   const dt = Math.min(0.1, (now - lastFrame) / 1000);
   lastFrame = now;
   if (screen === 'settings') drawDemo($('demo'), layout, dt);
-  if (screen !== 'game' || !joined) return;
+  if (screen !== 'game' || !joined) { stormSound('', 0); return; }
   if (dt > 0) fps = fps * 0.95 + 0.05 / dt;
   sendInput();
   const st = sample(performance.now());
@@ -447,9 +459,11 @@ function frame(now) {
   if (dead) { const ids = living(st); if (!ids.includes(watching) && ids.length) watching = ids[0]; }
   const cam = camera(st, dead && watching >= 0 ? watching : myId, dt, dead), time = now / 1000;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const [shx, shy] = R.shakeOffset(time);
+  R.setCloseScale(sw / cam.w * dpr);
+  stormSound(stormName(R.theme()), paused || st.phase === 'matchover' ? 0 : st.storm);
+  const [shx, shy] = R.shakeOffset(time), eye = st.tanks[dead && watching >= 0 ? watching : myId];
   if (dead && fullMap) drawWhole(st, time);
-  else R.drawScene(ctx, { x: 0, y: 0, w: sw, h: sh }, cam.cx + shx, cam.cy + shy, sw / cam.w, st, time);
+  else R.drawScene(ctx, { x: 0, y: 0, w: sw, h: sh }, cam.cx + shx, cam.cy + shy, sw / cam.w, st, time, eye && [eye[0], eye[1]]);
   if (!dead) {
     placeMini();
     miniAlpha += ((now < miniUntil ? 1 : MINI_ALPHA) - miniAlpha) * Math.min(1, dt * 10);
@@ -565,5 +579,22 @@ function sendInput() {
 initInput(canvas, $('fire'), [$('turnL'), $('turnR')], () => {}, () => { if (screen === 'game' && joined && !paused) link.send({ t: 'fire' }); });
 
 addEventListener('pointerdown', unlockSound, true); addEventListener('pointerup', unlockSound, true);
-applyTexts(); applyLayout(); applyFeel(); resize();
+// ---------------------------------------------------------------- pictures behind the menu
+const SLIDES = 8, SLIDE_TIME = 6500;
+let slide = Math.floor(Math.random() * SLIDES);
+/** Pictures of the game fade into each other; they are loaded and changed only while the menu is open. */
+function nextSlide() {
+  const box = $('slides'), on = feel.slides && screen === 'menu' && !document.hidden;
+  box.classList.toggle('on', feel.slides);
+  if (!on) return;
+  slide = (slide + 1) % SLIDES;
+  const img = new Image();
+  img.onload = () => {
+    box.append(img); img.offsetWidth; img.className = 'show'; // offsetWidth: start the transition from the hidden state
+    setTimeout(() => { while (box.children.length > 1) box.firstChild.remove(); }, 2000);
+  };
+  img.src = `slides/${slide}.webp`;
+}
+setInterval(nextSlide, SLIDE_TIME);
+applyTexts(); applyLayout(); applyFeel(); nextSlide(); resize();
 requestAnimationFrame(frame);

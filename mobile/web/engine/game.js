@@ -1,7 +1,7 @@
 // The game itself: tanks, bullets, power-ups, rounds, lobby and scoring. Runs only on the host's phone (host.js).
 // Port of labirent_tank/game.py + party.py; the parts that differ on purpose are marked "phone version".
 import {
-  C, SLOTS, MAPS, input, VIEW_W, VIEW_H, viewCenter, isWeapon, ITEM_R, GATLING_R, BOMB_R, SHARD_R, MISSILE_R, MINE_R,
+  C, SLOTS, MAPS, input, VIEW_W, VIEW_H, viewCenter, THEME_COUNT, THEME_RANDOM, STORM_VIEW, isWeapon, ITEM_R, GATLING_R, BOMB_R, SHARD_R, MISSILE_R, MINE_R,
   PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM, PW_COUNT,
   K_NORMAL, K_GATLING, K_SHARD, K_BOMB, K_MISSILE,
 } from './settings.js';
@@ -39,7 +39,7 @@ export class Game {
     this.score = this.slots.map(() => 0);
     this.bots = this.slots.map(() => null);
     this.host = -1; this.joinSeq = 0;
-    this.opt = { mode: 0, pick: 0, ff: false, time: 90, target: 10, map: 1 };
+    this.opt = { mode: 0, pick: 0, ff: false, time: 90, target: 10, map: 1, theme: 0, weather: false };
     this.teamScore = [0, 0]; this.inMatch = false; this.matchOver = false; this.duel = false;
     this.roundTime = 0; this.roundWinner = -1; this.winnerTeam = -1; this.draw = false;
     this.eventId = 0; this.bulletId = 0; this.mazeId = 0; this.events = [];
@@ -62,7 +62,10 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- maze
-  newMaze() { const [c, r] = MAPS[this.opt.map]; this.generateMaze(c, r, this.rng.range(ALGO_COUNT)); }
+  newMaze() {
+    this.theme = this.opt.theme === THEME_RANDOM ? this.rng.range(THEME_COUNT) : this.opt.theme;
+    const [c, r] = MAPS[this.opt.map]; this.generateMaze(c, r, this.rng.range(ALGO_COUNT));
+  }
   generateMaze(cols, rows, algo) { this.setMaze(generate(cols, rows, algo, C.braid_chance, this.rng)); }
   setMaze(M, walls = buildWalls(M, C.cell_size, C.wall_t)) {
     this.M = M; this.walls = walls;
@@ -71,7 +74,7 @@ export class Game {
     this.mazeId++; this.navCache = new Map();
   }
   mazeMsg() {
-    return { t: 'maze', id: this.mazeId, cols: this.M.cols, rows: this.M.rows, walls: this.walls };
+    return { t: 'maze', id: this.mazeId, cols: this.M.cols, rows: this.M.rows, walls: this.walls, theme: this.theme };
   }
   open(c, r, dc, dr) { return F.openDir(this.M, c, r, dc, dr); }
   cellOf(x, y) {
@@ -83,6 +86,7 @@ export class Game {
   /** Phone version: is (x, y) inside what tank t's screen shows? */
   inView(t, x, y) {
     if (!this.vision) return true;
+    if (this.storm > 0.5 && hyp(x - t.x, y - t.y) > STORM_VIEW) return false;
     const [cx, cy] = viewCenter(t.x, t.y, this.M.cols * C.cell_size, this.M.rows * C.cell_size);
     return Math.abs(x - cx) <= VIEW_W / 2 && Math.abs(y - cy) <= VIEW_H / 2;
   }
@@ -126,6 +130,7 @@ export class Game {
       if (this.timer <= 0) { this.phase = 'playing'; this.timer = 0; }
       return;
     }
+    this.updateStorm(dt);
     this.plansLeft = this.plansPerTick;
     for (const b of this.bots) if (b) b.think(this, dt);
     for (let i = 0; i < SLOTS; i++) this.updateTank(i, dt);
@@ -142,7 +147,21 @@ export class Game {
     }
   }
 
+  /** Phone version: a storm comes up without warning, shortens everybody's sight for a while and calms down again. */
+  updateStorm(dt) {
+    if (!this.opt.weather || this.phase !== 'playing') return;
+    if (this.stormIn > 0) {
+      this.stormIn -= dt;
+      if (this.stormIn <= 0) { this.stormAge = 0; this.stormLength = 10 + this.rng.random() * 8; }
+      return;
+    }
+    this.stormAge += dt;
+    this.storm = F.clamp(Math.min(this.stormAge, this.stormLength - this.stormAge) / 2, 0, 1); // 2 s to come up and to calm down
+    if (this.stormAge >= this.stormLength) { this.storm = 0; this.stormIn = 15 + this.rng.random() * 15; }
+  }
+
   clearRoundObjects() {
+    this.storm = 0; this.stormIn = this.opt.weather ? 8 + this.rng.random() * 14 : 0;
     this.bullets = []; this.pending = []; this.mines = []; this.items = []; this.beams = [];
     this.itemTimer = (C.item_min_delay + this.rng.random() * (C.item_max_delay - C.item_min_delay)) * 0.5;
   }
@@ -628,7 +647,8 @@ export class Game {
     else if (!lobby) return;
     else if (m.t === 'settings') {
       const o = { ...this.opt, ...m.v }, map = this.opt.map;
-      this.opt = { mode: int(o.mode, 0, 1), pick: int(o.pick, 0, 1), ff: !!o.ff, time: int(o.time, 0, 600), target: int(o.target, 0, 100), map: int(o.map, 0, MAPS.length - 1) };
+      this.opt = { mode: int(o.mode, 0, 1), pick: int(o.pick, 0, 1), ff: !!o.ff, time: int(o.time, 0, 600), target: int(o.target, 0, 100), map: int(o.map, 0, MAPS.length - 1),
+        theme: int(o.theme, 0, THEME_RANDOM), weather: !!o.weather };
       if (this.opt.map !== map) { this.newMaze(); this.broadcast(this.mazeMsg()); }
     } else if (m.t === 'addbot') this.addSlot('', int(m.v, 0, BOT_LEVELS.length - 1));
     else if (m.t === 'rmbot') { if (s && s.bot >= 0) this.leave(m.s); return; }
@@ -686,7 +706,7 @@ export class Game {
       beams: this.beams.map(b => [b.owner, r2(b.t / C.laser_show), b.pts.map(r1)]),
       aims: this.tanks.map((t, i) => t.alive && t.charge > 0 ? [i, this.laserPath(i).pts.map(r1)] : null).filter(Boolean),
       rt: limit ? Math.max(0, r1(this.opt.time - this.roundTime)) : -1,
-      rw: this.roundWinner, wt: this.winnerTeam, draw: this.draw, mo: this.matchOver, ts: this.teamScore.slice(),
+      rw: this.roundWinner, wt: this.winnerTeam, draw: this.draw, mo: this.matchOver, ts: this.teamScore.slice(), storm: r2(this.storm),
       fx: this.events.map(e => [e.id, e.kind, r1(e.x), r1(e.y), e.a, e.b]),
     };
   }

@@ -10,14 +10,11 @@ sounds or feels gets its own on/off switch in the settings.
 
 The owner likes the sounds and sees a stable 60 FPS with all effects on (0.7).
 
-## 2. Look
-- [ ] Map themes (floor and wall colors: desert, snow, night, ...)
-- [ ] Depth: walls with height and shadow. **It must stay obvious where a bullet bounces:** the sharp, bright edge of a wall
-  is exactly its collision edge; the side face is drawn inside the wall's rectangle, and only a soft shadow on the floor
-  may lie outside it
-- [ ] Live maze with bots playing behind the main menu
+## 2. Look (done in 0.9)
+- [x] Themes, wall depth, floor painted once per round, craters and dust, glow, storms, pictures behind the menu
+- [ ] Fine-tuning of themes after the owner's feedback (low priority)
 
-The tanks stay as they are: the owner has other plans for them.
+The owner does not want real-time light and shadows. The tanks stay as they are: the owner has other plans for them.
 
 ## 3. Play and technology
 - [ ] Reconnect automatically after a lost connection and get the score back

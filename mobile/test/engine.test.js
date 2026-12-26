@@ -175,7 +175,7 @@ test('lobby: rights, settings, bots, teams, start and leaving', () => {
   const a = g.join('  A<b>li  '), b = g.join('Veli');
   assert.strictEqual(g.slots[a].name, 'Abli'); assert.strictEqual(g.host, a);
   g.message(b, { t: 'settings', v: { map: 2 } }); assert.strictEqual(g.opt.map, 1);
-  g.message(a, { t: 'settings', v: { map: 2, time: 'x', target: 3 } }); assert.deepStrictEqual(g.opt, { mode: 0, pick: 0, ff: false, time: 0, target: 3, map: 2 });
+  g.message(a, { t: 'settings', v: { map: 2, time: 'x', target: 3 } }); assert.deepStrictEqual(g.opt, { mode: 0, pick: 0, ff: false, time: 0, target: 3, map: 2, theme: 0, weather: false });
   assert.deepStrictEqual([g.M.cols, g.M.rows], MAPS[2]);
   for (let i = 0; i < SLOTS + 1; i++) g.message(a, { t: 'addbot', v: 1 });
   assert.strictEqual(g.count(), SLOTS); assert.strictEqual(new Set(g.slots.map(s => s.color)).size, SLOTS); assert.strictEqual(g.join('late'), -1);
@@ -207,6 +207,20 @@ test('as many tanks as possible fit on every map', () => {
     for (let i = 0; i < SLOTS; i++) for (let j = 0; j < i; j++) assert(Math.hypot(at[i][0] - at[j][0], at[i][1] - at[j][1]) > 2 * C.tank_r, 'tanks start on each other');
     run(g, 20); assert(g.slots.some(s => s.kills > 0), 'nobody was hit');
   }
+});
+test('storms: only when switched on, come and go, shorten the sight of bots', () => {
+  const calm = match({ levels: [1, 1, 1], map: 2 }); run(calm, 60); assert.strictEqual(calm.storm, 0);
+  const g = room(14, 7, [[3, 3], [9, 3]]); g.opt.weather = true; g.stormIn = 1;
+  assert(g.inView(g.tanks[0], g.tanks[1].x, g.tanks[1].y));
+  let max = 0, starts = 0, was = 0, t = 0;
+  for (; t < 60 * 90; t++) { g.step(DT); if (g.storm && !was) starts++; was = g.storm; if (g.storm === 1 && !max) { max = 1; assert(!g.inView(g.tanks[0], g.tanks[1].x, g.tanks[1].y)); } assert(g.storm >= 0 && g.storm <= 1); }
+  assert(max === 1 && starts >= 2, starts + ' storms');
+});
+test('themes: the chosen one, or a new one for every round', () => {
+  const g = match({ levels: [0, 0] }), seen = new Set();
+  g.opt.theme = 3; g.newRound(); assert.strictEqual(g.mazeMsg().theme, 3);
+  g.opt.theme = 5; for (let i = 0; i < 40; i++) { g.newRound(); seen.add(g.mazeMsg().theme); }
+  assert.deepStrictEqual([...seen].sort(), [0, 1, 2, 3, 4]);
 });
 test('long matches: numbers stay sane and rounds end by hits', () => {
   for (const [map, n, team] of [[0, 2, false], [1, 4, false], [1, 2, false], [2, 8, false], [2, 6, true], [2, 2, false]]) {

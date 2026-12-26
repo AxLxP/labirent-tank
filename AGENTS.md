@@ -267,6 +267,13 @@ A separate, self-contained version for phones; the Python version does not chang
   comparing two states on each phone, so the protocol has no messages for them. They run when a state is shown, not when it
   arrives. An opponent's mine makes no sound and an invisible opponent leaves no track marks: effects must not give away
   what the player cannot see. Every effect has a switch in the settings (`lt_feel`) and an upper limit in number.
+- **Look:** `ground.js` paints floor and walls once per round into one picture (at most 8 million pixels, 4096 per side); a frame
+  only copies the visible part and then the visible walls again above the tanks. Do not draw into it during a round: that would
+  copy all of it. Do not draw floor or wall details per frame. The wall's rectangle is exactly the collision edge; everything
+  except the soft shadow stays inside it.
+- **Themes and storms:** the host chooses `opt.theme` (0-4, 5 = new every round) and `opt.weather`; the `maze` message carries
+  `theme`, the state carries `storm` (0..1). The game decides when a storm comes; it also shortens the bots' sight (`inView`,
+  `STORM_VIEW`). Each phone can switch themes off (`lt_feel.themes`), but never storms: that would be an advantage.
 - **Done:** connection test, engine, single player, rooms; the owner played both modes on a Redmi Note 13 (host) and a Galaxy
   Tab S6 Lite without any stutter, and is happy with the controls. **Next:** `mobile/TODO.md`, which records the
   owner's wishes: start an item only when the owner asks for it.
@@ -297,6 +304,11 @@ A separate, self-contained version for phones; the Python version does not chang
   otherwise they search the maze.
 - The player (in a room: the host) picks the map size (small / medium / large), never automatically by player count.
   Every size has a preview showing the maze and the tank to scale.
+- Look: five themes, chosen by whoever sets up the match and the same for all players; walls with depth, but it must stay
+  obvious where bullets bounce; tracks and craters that fit the ground. As little work per frame as possible.
+- Storms that fit the theme (downpour, sandstorm, blizzard, fog) come up suddenly and make seeing harder, for more competition;
+  on or off is chosen when the match is set up. No real-time light and shadows.
+- Behind the menu: pictures of the game that fade into each other, not a live game.
 - Sounds are deep and full, not shrill. Phone speakers hardly play anything below 250 Hz, so the weight must come from 200-600 Hz.
 - The host's phone must not get too much work; bot computations can be spread over the connected phones if needed.
 
