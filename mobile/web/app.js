@@ -1,5 +1,5 @@
 // The app on every phone: menus, connection to the game (host.js), and the game screen (camera, HUD, spectating).
-import { C, MAPS, VIEW_W, VIEW_H, viewCenter } from './engine/settings.js';
+import { SLOTS, MANY, C, MAPS, VIEW_W, VIEW_H, viewCenter } from './engine/settings.js';
 import { generate, buildWalls, Rng } from './engine/maze.js';
 import { normAngle } from './engine/physics.js';
 import * as R from './render.js';
@@ -134,11 +134,14 @@ const TARGETS = [3, 5, 10, 20, 0];
 const TIME_OPTIONS = () => [60, 90, 120, 180, 0].map(n => [n, n ? T('secs', n) : T('unlimited')]);
 const targetText = (n, rounds) => n ? T(rounds ? 'nRounds' : 'nPoints', n) : T('unlimited');
 
+/** Only information: any number up to SLOTS can be played on every map. */
+const manyWarning = (n, map) => n > MANY ? `<div class="warn">${T('many', MANY)}${map === 0 ? ' ' + T('manySmall') : ''}</div>` : '';
+
 // ---------------------------------------------------------------- single player
 function drawSingle() {
   const o = savedSingle;
   $('singleBody').innerHTML = `<div class="cols"><div>` +
-    stepper('Bot', 'sBots', [1, 2, 3, 4, 5, 6, 7].map(n => [n, String(n)]), o.bots) +
+    stepper('Bot', 'sBots', Array.from({ length: SLOTS - 1 }, (_, i) => [i + 1, String(i + 1)]), o.bots) + manyWarning(o.bots + 1, o.map) +
     stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) +
     stepper(T('target'), 'sTarget', TARGETS.map(n => [n, targetText(n, o.bots === 1)]), o.target) +
     stepper(T('time'), 'sTime', TIME_OPTIONS(), o.time) + `</div><div class="wide">` + mapPicker('sMap', o.map) + '</div></div>';
@@ -253,14 +256,14 @@ function drawRoom() {
   $('roomInfo').innerHTML = [info, why ? T(why) : host ? '' : esc(T('waitHost', hostName))].filter(Boolean).join('<br>');
   $('bStart').style.display = host ? '' : 'none';
   $('bStart').disabled = !!why;
-  $('roomPlayers').innerHTML = `<h3>${T('players')} ${players.length}/8</h3>` + players.map(p => {
+  $('roomPlayers').innerHTML = `<h3>${T('players')} ${players.length}/${SLOTS}</h3>` + manyWarning(players.length, opt.map) + players.map(p => {
     const bot = p.bot >= 0, tag = p.s === myId ? T('you') : p.s === roster.host ? T('hostTag') : '';
     const canTeam = teams && opt.pick === 0 && (host || p.s === myId);
     return `<div class="pl"><i style="background:${esc(p.c)}"></i><span>${esc(p.n)} <small>${tag}</small></span>` +
       (canTeam ? `<button data-act="team" data-v="${p.s}">&#8644;</button>` : '') +
       (bot ? `<button data-act="botLevel" data-v="${p.s}"${host ? '' : ' disabled'}>${T('levels')[p.bot]}</button>` : '') +
       (bot && host ? `<button data-act="rmBot" data-v="${p.s}">&#10005;</button>` : '') + '</div>';
-  }).join('') + (host && players.length < 8 ? `<button data-act="addBot">+ ${T('addBot')}</button>` : '');
+  }).join('') + (host && players.length < SLOTS ? `<button data-act="addBot">+ ${T('addBot')}</button>` : '');
   const st = (label, key, options) => stepper(T(label), 'opt_' + key, options, opt[key], host);
   $('roomOpts').innerHTML = mapPicker('opt_map', opt.map, host) + st('mode', 'mode', [[0, T('ffa')], [1, T('teams')]]) +
     (teams ? st('split', 'pick', [[0, T('splitPick')], [1, T('splitAuto')]]) + st('ff', 'ff', [[false, T('off')], [true, T('on')]]) : '') +
@@ -331,7 +334,7 @@ function sample(now) {
 }
 
 // ---------------------------------------------------------------- effects and kill messages
-const nameTag = (i) => `<b style="color:${esc(R.colorOf(i))}">${esc((bySlot[i] || { n: '?' }).n)}</b>`;
+const nameTag = (i) => `<b style="color:${R.textColor(R.colorOf(i))}">${esc((bySlot[i] || { n: '?' }).n)}</b>`;
 /** Plays a sound at a place on the map: quieter with distance (silent about a screen away), left or right. */
 function soundAt(name, x, y, gain) {
   if (!focus) return;
@@ -504,7 +507,7 @@ function hud(st, dead) {
 function drawList() {
   const st = snaps[snaps.length - 1], { opt, players, teamScore } = roster, teams = opt.mode === 1;
   const score = (p) => st ? st.score[p.s] : 0;
-  const row = (p) => `<tr class="${p.s === myId ? 'me' : ''} ${st && !st.tanks[p.s][3] ? 'out' : ''}"><td><b style="color:${esc(p.c)}">${esc(p.n)}</b>${p.bot >= 0 ? ` <small>${T('levels')[p.bot]}</small>` : ''}</td><td>${p.k} / ${p.d}</td><td>${teams ? '' : score(p)}</td></tr>`;
+  const row = (p) => `<tr class="${p.s === myId ? 'me' : ''} ${st && !st.tanks[p.s][3] ? 'out' : ''}"><td><b style="color:${R.textColor(p.c)}">${esc(p.n)}</b>${p.bot >= 0 ? ` <small>${T('levels')[p.bot]}</small>` : ''}</td><td>${p.k} / ${p.d}</td><td>${teams ? '' : score(p)}</td></tr>`;
   const head = (a, b) => `<tr><th>${a}</th><th>${T('kd')}</th><th>${b}</th></tr>`;
   const body = teams ? [0, 1].map(t => head(T('teamNames')[t], teamScore[t]) + players.filter(p => p.tm === t).map(row).join('')).join('')
     : head(T('players'), T('score')) + players.slice().sort((a, b) => score(b) - score(a)).map(row).join('');

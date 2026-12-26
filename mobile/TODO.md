@@ -8,7 +8,7 @@ sounds or feels gets its own on/off switch in the settings.
 - [x] Deeper sounds (0.7): the owner found the first ones too shrill
 - [ ] Vibration: the owner hardly felt it in 0.6 and will say more after further tests
 
-The owner saw no stutter with all effects on (0.6).
+The owner likes the sounds and sees a stable 60 FPS with all effects on (0.7).
 
 ## 2. Look
 - [ ] Map themes (floor and wall colors: desert, snow, night, ...)
@@ -26,6 +26,4 @@ The tanks stay as they are: the owner has other plans for them.
 - [ ] Statistics on the phone (wins, hits, best streak), with a reset button
 
 ## 4. Later
-- [ ] More than 8 tanks, with a warning about performance (the owner's idea, not decided). The engine needs about 2.3 times
-  the time for 16 tanks as for 8; it also needs more colors that can be told apart, and room on the small map
 - [ ] New game modes, for example capture the flag or holding an area

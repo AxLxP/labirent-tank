@@ -177,8 +177,8 @@ test('lobby: rights, settings, bots, teams, start and leaving', () => {
   g.message(b, { t: 'settings', v: { map: 2 } }); assert.strictEqual(g.opt.map, 1);
   g.message(a, { t: 'settings', v: { map: 2, time: 'x', target: 3 } }); assert.deepStrictEqual(g.opt, { mode: 0, pick: 0, ff: false, time: 0, target: 3, map: 2 });
   assert.deepStrictEqual([g.M.cols, g.M.rows], MAPS[2]);
-  for (let i = 0; i < 9; i++) g.message(a, { t: 'addbot', v: 1 });
-  assert.strictEqual(g.count(), SLOTS); assert.strictEqual(g.join('late'), -1);
+  for (let i = 0; i < SLOTS + 1; i++) g.message(a, { t: 'addbot', v: 1 });
+  assert.strictEqual(g.count(), SLOTS); assert.strictEqual(new Set(g.slots.map(s => s.color)).size, SLOTS); assert.strictEqual(g.join('late'), -1);
   g.message(a, { t: 'rmbot', s: b }); assert(g.slots[b]); g.message(a, { t: 'rmbot', s: 7 }); assert(!g.slots[7]);
   g.message(a, { t: 'botlevel', s: 3, v: 3 }); assert.strictEqual(g.bots[3].level, 3);
   g.message(a, { t: 'settings', v: { mode: 1 } });
@@ -200,6 +200,14 @@ test('players can leave at any moment', () => {
     for (const i of [2, 4, 0, 5]) { run(g, 2 + seed / 3); if (g.slots[i]) g.leave(i); g.state(); }
   }
 });
+test('as many tanks as possible fit on every map', () => {
+  for (const map of [0, 1, 2]) {
+    const g = match({ levels: Array(SLOTS).fill(1), map, seed: 3 });
+    const at = g.tanks.map(t => [t.x, t.y]);
+    for (let i = 0; i < SLOTS; i++) for (let j = 0; j < i; j++) assert(Math.hypot(at[i][0] - at[j][0], at[i][1] - at[j][1]) > 2 * C.tank_r, 'tanks start on each other');
+    run(g, 20); assert(g.slots.some(s => s.kills > 0), 'nobody was hit');
+  }
+});
 test('long matches: numbers stay sane and rounds end by hits', () => {
   for (const [map, n, team] of [[0, 2, false], [1, 4, false], [1, 2, false], [2, 8, false], [2, 6, true], [2, 2, false]]) {
     const g = match({ levels: Array(n).fill(1), map, team, seed: 3 + map, time: 90 }), len = [];
@@ -215,7 +223,7 @@ test('long matches: numbers stay sane and rounds end by hits', () => {
   }
 });
 test('speed', () => {
-  for (const [n, level] of [[2, 2], [8, 2], [8, 3]]) {
+  for (const [n, level] of [[2, 2], [8, 3], [SLOTS, 3]]) {
     const g = match({ levels: Array(n).fill(level), map: 2, seed: 8 }), ts = [];
     for (let k = 0; k < 3600; k++) { const t = performance.now(); g.step(DT); JSON.stringify(g.state()); ts.push(performance.now() - t); }
     ts.sort((a, b) => a - b);

@@ -29,6 +29,12 @@ function darkOf(i) {
   const n = parseInt(c.slice(1), 16), f = (v) => Math.round(v * 0.62).toString(16).padStart(2, '0');
   return (darkCache[c] = '#' + f(n >> 16 & 255) + f(n >> 8 & 255) + f(n & 255));
 }
+/** The color for writing on a dark background: dark colors are mixed with white until they can be read. */
+export function textColor(c) {
+  const n = parseInt(c.slice(1), 16) || 0, rgb = [n >> 16 & 255, n >> 8 & 255, n & 255];
+  const light = 0.3 * rgb[0] + 0.59 * rgb[1] + 0.11 * rgb[2], mix = Math.max(0, (95 - light) / (255 - light));
+  return '#' + rgb.map(v => Math.round(v + (255 - v) * mix).toString(16).padStart(2, '0')).join('');
+}
 /** Yourself or a teammate: you see their invisible tanks and hidden mines. */
 export const friend = (i) => i === myId || (teamMode && !!roster[i] && !!roster[myId] && roster[i].tm === roster[myId].tm);
 

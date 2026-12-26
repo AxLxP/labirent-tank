@@ -284,7 +284,9 @@ A separate, self-contained version for phones; the Python version does not chang
   An earlier aiming zone inside the joystick was too small to be useful and was removed. Reversing and speed can be changed
   in the settings (turn around first; proportional speed), next to an animated demo and an explanation of the chosen options (`demo.js`, uses the real steering code). The owner first asked for an arrow-key-like joystick
   (up/down drives, left/right turns), tried it and found it uncomfortable; it is still available in the settings.
-- Single player: 1-7 bots, number and difficulty chosen by the player.
+- Single player: 1-15 bots, number and difficulty chosen by the player.
+- Up to 16 tanks in a match, bots included (`SLOTS`; the PC version stays at 8). Above 8 the page shows a warning about
+  performance, on the small map also about the space. It never forbids adding more.
 - Overview map in the corner with the maze, yourself and teammates, never opponents. Nearly transparent, so a tank behind it
   stays visible; touching it makes it opaque for a few seconds.
 - After being hit: watch the other players in the close view (arrows switch between them) or see the whole map; a button next

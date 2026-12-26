@@ -1,7 +1,8 @@
 // Tunables of the phone version. Same names and default values as labirent_tank/settings.py.
 const DEG = Math.PI / 180;
 export const TICK_RATE = 60;
-export const SLOTS = 8; // most players in a match, bots included
+export const SLOTS = 16; // most players in a match, bots included
+export const MANY = 8; // with more than this the page warns, but it never forbids
 
 export const PW_NONE = 0, PW_LASER = 1, PW_GATLING = 2, PW_FRAG = 3, PW_HOMING = 4, PW_MINE = 5,
   PW_SHIELD = 6, PW_SPEED = 7, PW_INVIS = 8, PW_AIM = 9, PW_COUNT = 10;

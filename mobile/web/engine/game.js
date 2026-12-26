@@ -13,7 +13,9 @@ import { Bot, BOT_LEVELS } from './bot.js';
 const { hyp, DIRS } = F;
 const r1 = (v) => Math.round(v * 10) / 10, r2 = (v) => Math.round(v * 100) / 100;
 const TEAM_COLORS = ['#e0483e', '#3d84e0'];
-const FFA_PALETTE = ['#e6194b', '#4363d8', '#2fa84f', '#f58231', '#911eb4', '#1ba3c6', '#f032e6', '#9a6324'];
+const FFA_PALETTE = ['#e6194b', '#4363d8', '#2fa84f', '#f58231', '#911eb4', '#1ba3c6', '#f032e6', '#9a6324',
+  // chosen by computation: as different from each other, the floor and the walls as the first eight are
+  '#f0b4ff', '#c3e100', '#0f4b00', '#78002d', '#00f0e1', '#0000c3', '#b478a5', '#006978'];
 
 export const newTank = (x = 0, y = 0, a = 0, alive = false) => ({
   x, y, a, alive, cooldown: 0, weapon: PW_NONE, ammo: 0, wtime: 0, wstarted: false, charge: 0, passive: PW_NONE, ptime: 0, rev: false, // rev: see steer.js
