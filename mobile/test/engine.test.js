@@ -202,6 +202,18 @@ test('a match ends at the target and returns to the lobby', () => {
   const g = match({ levels: [3, 0], seed: 5 }); g.opt.target = 1; g.opt.time = 60;
   assert(run(g, 400, () => g.phase === 'matchover')); assert(run(g, 12, () => g.phase === 'lobby'));
 });
+test('result: 3 s after the last hit everybody gets what each player did', () => {
+  for (const team of [false, true]) {
+    const all = [], g = new Cup({ random: lcg(7), broadcast: (m) => all.push(m) });
+    g.join('P0'); g.message(0, { t: 'settings', v: { mode: team ? 1 : 0, map: 0, target: 2 } }); for (let k = 0; k < 3; k++) g.message(0, { t: 'addbot', v: 3 });
+    g.message(0, { t: 'start' });
+    assert(run(g, 900, () => g.matchOver)); const score = g.score.slice(), ts = g.teamScore.slice();
+    let t = 0; while (g.phase !== 'lobby') { g.step(DT); t += DT; } assert(t > 2.8 && t < 3.2, 'took ' + t);
+    const m = all.filter(x => x.t === 'result'); assert.strictEqual(m.length, 1); assert(all.indexOf(m[0]) < all.length - 1 && all[all.length - 1].t === 'roster');
+    const { players } = m[0]; assert.strictEqual(players.length, 4); assert.deepStrictEqual(m[0].ts, ts);
+    assert(players.some(p => p.k) && players.some(p => p.d) && players.every(p => p.sc === score[p.s])); if (!team) assert(players.some(p => p.w));
+  }
+});
 test('players can leave at any moment', () => {
   for (let seed = 1; seed <= 12; seed++) {
     const g = match({ levels: [1, 2, 1, 1, 0, 1], team: seed % 2 === 0, seed });
@@ -375,6 +387,7 @@ test('tournament: bots play it to the end; fast forward and speed', () => {
     ms.sort((a, b) => a - b); console.log(`   ${bots} bots, ${mode === 2 ? '1v1' : '2v2'}: average ${(ms.reduce((a, b) => a + b, 0) / ms.length).toFixed(2)} ms, 95%: ${ms[Math.floor(ms.length * 0.95)].toFixed(2)}, 99%: ${ms[Math.floor(ms.length * 0.99)].toFixed(2)}`);
     g.host = 0; const t = performance.now(); let steps = 0;
     while (g.cup.phase !== 'end' && steps < 20000) { if (g.cup.phase === 'play' && !g.cup.fast) g.message(0, { t: 'fast' }); g.step(DT); steps++; }
+    const { stat, rank } = g.cupMsg(); assert(rank && Object.keys(stat).length === bots && Object.values(stat).some(([k]) => k) && Object.values(stat).some(([, d]) => d));
     assert.strictEqual(g.cup.phase, 'end'); console.log(`   the rest fast: ${((performance.now() - t) / 1000).toFixed(1)} s of computing, times ${g.cup.ms.map(m => m.sa + ':' + m.sb + (m.lot ? 'L' : '')).join(' ')}`);
   }
 });

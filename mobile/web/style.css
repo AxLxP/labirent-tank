@@ -124,7 +124,14 @@ ul.note { margin: 0; padding-left: 18px; opacity: .8; } ul.note li { margin-bott
 .podium div { flex: 0 1 150px; min-width: 0; text-align: center; font-weight: 700; } .podium span { display: block; padding: 4px; overflow: hidden; text-overflow: ellipsis; }
 .podium b { display: block; border-radius: 10px 10px 0 0; font-size: 30px; color: #1d2128; padding-top: 6px; } .podium .mine span { color: #8cc4ff; }
 .p1 b { height: 130px; background: #e8bd3c; } .p2 b { height: 92px; background: #b9c3cf; } .p3 b { height: 62px; background: #c98a54; }
-#cupBody table { flex: 1; display: block; overflow-y: auto; touch-action: pan-y; border-collapse: collapse; font-size: 14px; } #cupBody td { padding: 4px 10px; } #cupBody td:first-child { opacity: .7; text-align: right; } #cupBody tr.me td { background: #2c5583; opacity: 1; }
+.rank { flex: 1.3; min-width: 0; overflow-y: auto; touch-action: pan-y; }
+.rank table, #result table { width: 100%; border-collapse: collapse; font-size: 14px; } .rank td, .rank th, #result td, #result th { padding: 5px 8px; text-align: right; }
+.rank th, #result th { opacity: .65; font-weight: 400; font-size: 12px; } .rank td:nth-child(2), #result td:first-child, #result th:first-child { text-align: left; } .rank td:first-child { opacity: .7; }
+.rank tr.me td, #result tr.me td { background: rgba(255,255,255,.13); opacity: 1; } #result tr + tr td, .rank tr + tr td { border-top: 1px solid #2b323d; }
+/* what everybody did in the match, over the screen that comes after it */
+#result { position: fixed; inset: 0; z-index: 20; display: none; flex-direction: column; gap: 8px; padding: 10px var(--r) 10px var(--l); background: #171a20; } #result.on { display: flex; }
+#result .body { flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; display: flex; gap: 24px; align-items: flex-start; } #result .body > div { flex: 1; min-width: 0; } #result .body > div:only-child { max-width: 640px; margin: 0 auto; }
+#result h3 { margin: 0; padding: 4px 8px; display: flex; justify-content: space-between; font-size: 17px; }
 #nextMatch, #fast { white-space: nowrap; font-size: 14px; padding: 0 12px; display: none; } #nextMatch { background: rgba(43,49,59,.9); } #nextMatch.on, #fast.on { display: block; }
 /* whole map: everything moves into the corners, next to the map */
 .full #watch div { display: none; } .full #watch { left: auto; right: var(--r); transform: none; }

@@ -307,6 +307,10 @@ A separate, self-contained version for phones; the Python version does not chang
   them, the maze never changes. Points are in `score` (alone) or `teamScore`; hits give none. The state has `area` (`at`, `on` 0 empty /
   1 held / 2 contested, `h` side that holds it, `left` seconds and `next` in the last 10 s, `arrow`, `g`, `back`, `safe`), the roster `ah`
   (seconds inside), fx kinds `own` (`a` new side, `b` the one before, -1 nobody), `soon`, `moved`. `Area.job` tells the bots what to do.
+- **End of a match:** 3 s after the last hit or point (`match_over_time`; in the modes with rounds the last round's end is 1 s of it, `LAST_ROUND`)
+  the game sends `result` (`mode duel ts` and `players`: the roster's fields plus `w` rounds won, `sc` points) and goes back to the lobby.
+  `showResult` shows it over the room or the setup screen until it is closed or the next match starts. **A new mode gets its own columns
+  there.** In a tournament the final ranking shows the hits instead (`stat` in the `cup` message). The PC version still waits 9 s.
 - **Done:** connection test, engine, single player, rooms; the owner played both modes on a Redmi Note 13 (host) and a Galaxy
   Tab S6 Lite without any stutter, and is happy with the controls. **Next:** `mobile/TODO.md`, which records the
   owner's wishes: start an item only when the owner asks for it.
@@ -358,6 +362,8 @@ A separate, self-contained version for phones; the Python version does not chang
   inside gets 1 point per second whatever the difference, nobody when it is equal. The walls never change during a match. A small arrow
   to the area can be switched on or off at the setup, for all players; the overview map always shows it. Color of the holder, white when
   empty, blinking when contested; the next place is shown 10 s before. Only short small texts.
+- After a match: back after 3 s, then a page with what everybody did in it: hits, times hit, and how much he did for the goal of
+  that kind of game (flags, time in the area, rounds won).
 - Settings: everything that `settings.txt` offers can be changed in the app; categories open and close one at a time. In a room the host's
   rules count for everybody and guests see what was changed. Bots searching for opponents on big maps is a setting, on by default.
 - Behind the menu: pictures of the game that fade into each other, a new one every 2.5 s, not a live game.

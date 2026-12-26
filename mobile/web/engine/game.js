@@ -27,6 +27,7 @@ export const newTank = (x = 0, y = 0, a = 0, alive = false) => ({
 });
 const cleanName = (s) => [...String(s || '')].filter(ch => ch >= ' ' && ch !== '\x7f' && !'<>&"\'`'.includes(ch)).join('').trim().slice(0, 14).trim();
 const int = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.trunc(+v) || 0));
+const LAST_ROUND = 1; // s until the last round's end gives way to the match result; part of match_over_time
 
 export class Game {
   /** broadcast(message): sends to every player. random: tests pass their own. */
@@ -596,7 +597,7 @@ export class Game {
 
   endRound(winner, team, draw) {
     this.roundWinner = winner; this.winnerTeam = team; this.draw = draw;
-    if (winner >= 0) this.score[winner]++;
+    if (winner >= 0) { this.score[winner]++; this.slots[winner].won = (this.slots[winner].won || 0) + 1; }
     if (team >= 0) this.teamScore[team]++;
     this.phase = 'roundover'; this.timer = C.round_over_time;
     const { target, mode } = this.opt;
@@ -605,9 +606,15 @@ export class Game {
   }
 
   endMatch() {
-    this.phase = 'matchover'; this.timer = C.match_over_time;
+    this.phase = 'matchover'; this.timer = C.match_over_time - (this.live ? 0 : LAST_ROUND);
     this.clearRoundObjects();
     this.sendRoster();
+  }
+
+  /** What everybody did in the finished match; shown when the phones are back in the lobby. w: rounds won, sc: points. */
+  result() {
+    const { players, opt } = this.roster();
+    return { t: 'result', mode: opt.mode, duel: this.duel, ts: this.teamScore.slice(), players: players.map(p => ({ ...p, w: this.slots[p.s].won || 0, sc: this.score[p.s] })) };
   }
 
   /** Match timers. True: the normal step is skipped. */
@@ -615,13 +622,13 @@ export class Game {
     if (this.phase === 'lobby') { this.fireQ.fill(false); return true; }
     if (this.phase === 'matchover') {
       this.timer -= dt;
-      if (this.timer <= 0) { this.toLobby(); this.sendRoster(); }
+      if (this.timer <= 0) { this.broadcast(this.result()); this.toLobby(); this.sendRoster(); }
       return true;
     }
     if (this.phase === 'playing') {
       this.roundTime += dt;
       if (!this.live && this.opt.time > 0 && this.roundTime >= this.opt.time) this.endRound(-1, -1, true);
-    } else if (this.phase === 'roundover' && this.matchOver && this.timer - dt <= 0) {
+    } else if (this.phase === 'roundover' && this.matchOver && this.timer - dt <= Math.max(0, C.round_over_time - LAST_ROUND)) {
       this.endMatch();
       return true;
     }
@@ -714,7 +721,7 @@ export class Game {
       this.rng.shuffle(all);
       all.forEach((s, k) => { s.team = k % 2; });
     }
-    for (const s of this.slots) if (s) s.kills = s.deaths = s.caps = s.returns = s.held = 0;
+    for (const s of this.slots) if (s) s.kills = s.deaths = s.caps = s.returns = s.held = s.won = 0;
     this.score.fill(0); this.teamScore = [0, 0];
     this.inMatch = true; this.matchOver = false;
     this.assignColors();

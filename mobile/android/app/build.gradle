@@ -11,7 +11,7 @@ android {
         minSdk 24
         targetSdk 36
         versionCode((System.getenv('BUILD_NUMBER') ?: '1') as int)
-        versionName '0.16'
+        versionName '0.17'
     }
     // Permanent key from the GitHub Secrets (see mobile/README.md); without it a temporary debug key is used
     def keystore = System.getenv('KEYSTORE_FILE')

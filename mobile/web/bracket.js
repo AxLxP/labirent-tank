@@ -44,6 +44,8 @@ export function drawLines(box, cup) {
 export function rankHtml(cup, myId) {
   const place = (r) => r[0] === r[1] ? r[0] + '.' : `${r[0]}–${r[1]}.`, e = (r) => cup.ents[r[2]];
   const step = (n) => { const r = cup.rank.find(x => x[0] === n); return r ? `<div class="p${n}${e(r).s.includes(myId) ? ' mine' : ''}"><span>${e(r).n.map(esc).join('<br>')}</span><b>${n}</b></div>` : ''; };
-  return `<div class="podium">${step(2)}${step(1)}${step(3)}</div><table>` +
-    cup.rank.slice().sort((a, b) => a[0] - b[0]).map(r => `<tr class="${e(r).s.includes(myId) ? 'me' : ''}"><td>${place(r)}</td><td>${entrantName(e(r))}</td></tr>`).join('') + '</table>';
+  const rounds = (k) => cup.ms.reduce(([w, l], m) => m.a === k ? [w + m.sa, l + m.sb] : m.b === k ? [w + m.sb, l + m.sa] : [w, l], [0, 0]).join(' : ');
+  const stat = (r, n) => e(r).s.map(i => (cup.stat[i] || [0, 0])[n]).join('<br>');
+  return `<div class="podium">${step(2)}${step(1)}${step(3)}</div><div class="rank"><table><tr><th></th><th></th><th>${T('hits')}</th><th>${T('gotHit')}</th><th>${T('rounds')}</th></tr>` +
+    cup.rank.slice().sort((a, b) => a[0] - b[0]).map(r => `<tr class="${e(r).s.includes(myId) ? 'me' : ''}"><td>${place(r)}</td><td>${e(r).n.map(esc).join('<br>')}</td><td>${stat(r, 0)}</td><td>${stat(r, 1)}</td><td>${rounds(r[2])}</td></tr>`).join('') + '</table></div>';
 }

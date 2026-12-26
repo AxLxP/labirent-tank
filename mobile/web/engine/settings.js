@@ -17,7 +17,7 @@ export const ITEM_R = 9, GATLING_R = 2, BOMB_R = 5, SHARD_R = 1.8, MISSILE_R = 3
 /** The values change with the rules of the match (rules.js): never keep one of them outside of a function. */
 export const C = {
   cell_size: 40, wall_t: 5, tank_r: 9.75, tank_hit_r: 9.75 * (9.1 / 9.75), barrel: 9.75 * (14.5 / 9.75), bullet_r: 2.8,
-  turn_speed: 195 * DEG, fire_cooldown: 0.2, round_over_time: 3, start_time: 1.2, match_over_time: 9,
+  turn_speed: 195 * DEG, fire_cooldown: 0.2, round_over_time: 3, start_time: 1.2, match_over_time: 3,
   tank_speed: 100, tank_back_ratio: 0.7, tank_back_speed: 100 * 0.7, bullet_speed: 150, bullet_life: 9, max_bullets: 8, max_bounces: 10,
   braid_chance: 0.85,
   item_min_delay: 4, item_max_delay: 8, item_max: 10, item_life: 15,

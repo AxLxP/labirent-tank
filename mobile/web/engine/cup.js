@@ -10,7 +10,7 @@ export const isCup = (mode) => mode === CUP1 || mode === CUP2;
 export const cupSize = (n) => n <= 4 ? 4 : n <= 8 ? 8 : n <= 16 ? 16 : 32;
 export const matchTime = (wins) => 60 + 60 * wins; // seconds of play; then whoever leads goes through
 const GOLDEN = 45;       // a tie after that: the next hit wins; still nothing after GOLDEN seconds: a lot decides
-const DRAW_TIME = 9, BREAK_TIME = 7, SHOW_RESULT = 3.5;
+const DRAW_TIME = 9, BREAK_TIME = 7, SHOW_RESULT = 2; // the last round's end takes 1 s before that
 const FAST_MS = 9;       // fast forward: computing time per step
 const int = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.trunc(+v) || 0));
 
@@ -135,7 +135,7 @@ export class Cup extends Game {
       if (st === bits - 1 && bits > 1) { legs.push([ms.length]); ms.push({ ...ms[ms.length - 1], id: ms.length, third: true }); }
       legs.push(leg);
     }
-    this.cup = { ents: tree, ms, legs, leg: -1, live: [], phase: 'draw', left: DRAW_TIME, fast: false, view: new Map(), key: '' };
+    this.cup = { ents: tree, ms, legs, leg: -1, live: [], phase: 'draw', left: DRAW_TIME, fast: false, view: new Map(), key: '', stat: {} };
     this.phase = 'cup'; this.inMatch = true;
     this.sendRoster(); this.sendCup();
   }
@@ -181,6 +181,7 @@ export class Cup extends Game {
   finish(m, e) {
     const c = this.cup, [w, l] = m.winner === 0 ? [e.a, e.b] : [e.b, e.a];
     e.w = w; e.on = false; e.lot = m.lot;
+    m.slots.forEach((s, i) => { if (s) { const [k, d] = c.stat[i] || [0, 0]; c.stat[i] = [k + s.kills, d + s.deaths]; } });
     const put = (x, ent) => { x[e.k % 2 ? 'b' : 'a'] = ent; };
     const up = c.ms.find(x => !x.third && x.st === e.st + 1 && x.k === e.k >> 1);
     if (up && !e.third) {
@@ -236,7 +237,7 @@ export class Cup extends Game {
     const c = this.cup;
     return { t: 'cup', phase: c.phase, left: Math.max(0, Math.round(c.left)), leg: c.legs[Math.max(0, c.phase === 'break' ? c.leg + 1 : c.leg)], fast: c.fast, wins: this.opt.wins, two: this.opt.mode === CUP2, ms: c.ms,
       ents: c.ents.map(e => ({ s: e.slots, no: e.no, n: e.slots.map(i => this.slots[i].name), c: e.slots.map(i => this.slots[i].color), bot: e.slots.map(i => this.slots[i].bot) })),
-      rank: c.phase === 'end' ? this.ranking() : null };
+      rank: c.phase === 'end' ? this.ranking() : null, stat: c.phase === 'end' ? c.stat : null }; // stat: slot -> [hits, times hit]
   }
   sendCup() { if (this.cup) this.sendMany(this.humans(), this.cupMsg()); }
   /** For somebody who joins while a tournament runs: watches. */

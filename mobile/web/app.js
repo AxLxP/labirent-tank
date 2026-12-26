@@ -28,7 +28,7 @@ function show(s) {
   for (const el of document.querySelectorAll('.screen')) el.classList.toggle('on', el.id === s);
   document.body.classList.toggle('playing', s === 'game');
   if (s !== 'game') document.body.classList.remove('dead', 'full');
-  if (s === 'game') resize(); else { release(); closePanels(); }
+  if (s === 'game') { $('result').classList.remove('on'); resize(); } else { release(); closePanels(); }
 }
 const handlers = {}; // data-act name -> function(value, element)
 document.addEventListener('click', (e) => {
@@ -359,6 +359,7 @@ function receive(m) {
   else if (m.t === 'state') onState(m);
   else if (m.t === 'pong') { const d = performance.now() - m.c; ping = ping ? ping * 0.8 + d * 0.2 : d; }
   else if (m.t === 'roster') onRoster(m);
+  else if (m.t === 'result') showResult(m);
 }
 setInterval(() => { if (joined) link.send({ t: 'ping', c: performance.now() }); }, 1000);
 
@@ -544,8 +545,16 @@ function happened({ what, x, y, owner, bullet, angle, phase }, st) {
   else if (what === 'mine') { if (R.friend(owner)) soundAt('mine', x, y, 0.6); } // opponents must not hear it
   else if (phase === 'roundover') {
     const team = hasTeams(roster.opt.mode);
-    play(st.draw || (st.rw < 0 && st.wt < 0) ? 'draw' : (team ? st.wt === (bySlot[myId] || {}).tm : st.rw === myId) ? 'win' : 'lose');
-  } else if (phase === 'matchover') { const [a, b] = st.ts, me = bySlot[myId]; play(st.area && !hasTeams(roster.opt.mode) ? (Math.max(...st.score) === st.score[myId] ? 'win' : 'lose') : !(st.flag || st.area) || !me ? 'win' : a === b ? 'draw' : (a > b ? 0 : 1) === me.tm ? 'win' : 'lose'); }
+    if (!st.mo) play(st.draw || (st.rw < 0 && st.wt < 0) ? 'draw' : (team ? st.wt === (bySlot[myId] || {}).tm : st.rw === myId) ? 'win' : 'lose');
+  } else if (phase === 'matchover') play(matchSound(st));
+}
+
+function matchSound(st) {
+  const me = bySlot[myId];
+  if (!me) return 'win'; // only watching
+  if (st.cup && cup) { const m = cup.ms[st.cup.m]; return cup.ents[st.cup.w ? m.b : m.a].s.includes(myId) ? 'win' : 'lose'; }
+  const teams = hasTeams(roster.opt.mode), v = teams ? st.ts : roster.players.map(p => st.score[p.s]), mine = teams ? st.ts[me.tm] : st.score[myId], best = Math.max(...v);
+  return mine < best ? 'lose' : v.filter(x => x === best).length > 1 ? 'draw' : 'win';
 }
 
 function feedLine(html) {
@@ -814,6 +823,26 @@ handlers.list = () => {
   if (cup) { if (cup.phase === 'play' && $('cup').classList.toggle('on')) { closePanels(); cupShown = ''; drawCup(); showMine(); } return; }
   closePanels('list'); if ($('list').classList.toggle('on')) drawList(); };
 
+/** After a match, over the lobby or the setup screen: what everybody did in it (message `result`, engine/game.js). */
+function showResult({ mode, duel, ts, players }) {
+  const teams = hasTeams(mode), all = teams ? ts : players.map(p => p.sc), best = Math.max(...all), first = all.indexOf(best);
+  const title = all.lastIndexOf(best) !== first ? T('draw') : T('matchWon', teams ? T('teamNames')[first] : players[first].n);
+  // the columns belong to the kind of game: [title, value, text]; the last ones are its goal and decide the order
+  const cols = [['hits', p => p.k], ['gotHit', p => p.d]], secs = (n) => T('secs', n);
+  if (mode === FLAG) cols.push(['flagsSaved', p => p.fr], ['flagsWon', p => p.fc]);
+  else if (isArea(mode)) cols.push(['areaTime', p => p.ah, secs]);
+  else if (!teams) cols.push(['roundsWon', p => p.w]);
+  if (!teams && !duel) cols.push(['score', p => p.sc]);
+  const goal = teams && !(mode === FLAG || isArea(mode)) ? cols[0][1] : cols[cols.length - 1][1];
+  const table = (list) => `<table><tr><th>${teams ? '' : T('players')}</th>${cols.map(c => `<th>${T(c[0])}</th>`).join('')}</tr>` +
+    list.sort((a, b) => goal(b) - goal(a) || b.k - a.k || a.d - b.d).map(p => `<tr class="${p.s === myId ? 'me' : ''}"><td><b style="color:${R.textColor(p.c)}">${esc(p.n)}</b>${p.bot >= 0 ? ` <small>${T('levels')[p.bot]}</small>` : ''}</td>` +
+      cols.map(([, value, text]) => `<td>${text ? text(value(p)) : value(p)}</td>`).join('') + '</tr>').join('') + '</table>';
+  $('result').innerHTML = `<header><h2>${esc(title)}</h2><button class="go" data-act="closeResult">${T('close')}</button></header><div class="body">` +
+    (teams ? [0, 1].map(t => `<div><h3 style="color:${['#ff7a70', '#7db4ff'][t]}"><span>${T('teamNames')[t]}</span><span>${ts[t]}</span></h3>${table(players.filter(p => p.tm === t))}</div>`).join('') : `<div>${table(players.slice())}</div>`) + '</div>';
+  $('result').classList.add('on');
+}
+handlers.closeResult = () => $('result').classList.remove('on');
+
 function closePanels(except) {
   for (const id of ['list', 'gameMenu']) if (id !== except) $(id).classList.remove('on');
   setPaused(false);
@@ -839,6 +868,7 @@ handlers.back = () => window.onBack();
 
 /** Android's back button. False: nothing to go back from, the app closes. */
 window.onBack = () => {
+  if ($('result').classList.contains('on')) { handlers.closeResult(); return true; }
   if (screen === 'menu') return false;
   if (screen === 'game') { if ($('list').classList.contains('on')) closePanels(); else if (cup && cup.phase === 'play' && $('cup').classList.contains('on')) handlers.list(); else handlers.menu(); }
   else if (screen === 'room') leave();
