@@ -3,13 +3,9 @@
 Agreed with the owner, **not to be started until the owner says so**. Every item that changes how the game looks,
 sounds or feels gets its own on/off switch in the settings.
 
-## 1. Sound, vibration, effects
-- [ ] Sounds (generated in code, no files): shot, bounce, explosion, power-up, end of round
-- [ ] Short vibration when firing and when hit
-- [ ] Muzzle flash, bullet trails, sparks at bounces, light screen shake at explosions, track marks
-
-The owner wants these only if they do not slow the game down: limit the number of particles and marks, and compare the
-FPS in the player list with everything on and off on a real phone.
+## 1. Sound, vibration, effects (done in 0.6)
+- [x] Sounds, vibration, muzzle flash, bullet trails, bounce sparks, screen shake, track marks; each with its own switch
+- [ ] Compare the FPS in the player list with everything on and off on a real phone
 
 ## 2. Look
 - [ ] Map themes (floor and wall colors: desert, snow, night, ...)

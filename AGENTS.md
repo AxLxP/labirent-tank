@@ -263,6 +263,10 @@ A separate, self-contained version for phones; the Python version does not chang
   reverse; see `steer.js`), fixed map sizes (`MAPS`), and 1 point per round won when only two tanks play. The parity test turns the first two off.
 - **Connections:** the host's own screen talks to `host.js` by `postMessage`, guests through the relay. Single player uses the
   same worker without a relay. All phones need the same `versionName`; raise it when messages or rules change.
+- **Sounds and effects:** `sound.js` computes all sounds by formula. `changes.js` finds shots, bounces, lasers and mines by
+  comparing two states on each phone, so the protocol has no messages for them. They run when a state is shown, not when it
+  arrives. An opponent's mine makes no sound and an invisible opponent leaves no track marks: effects must not give away
+  what the player cannot see. Every effect has a switch in the settings (`lt_feel`) and an upper limit in number.
 - **Done:** connection test, engine, single player, rooms; the owner played both modes on a Redmi Note 13 (host) and a Galaxy
   Tab S6 Lite without any stutter, and is happy with the controls. **Next:** `mobile/TODO.md`, which records the
   owner's wishes: start an item only when the owner asks for it.

@@ -4,6 +4,8 @@ import assert from 'assert';
 import fs from 'fs';
 import { Game } from '../web/engine/game.js';
 import { Bot } from '../web/engine/bot.js';
+import { synth } from '../web/sound.js';
+import { changes } from '../web/changes.js';
 import { fromStick, turnSpeed } from '../web/input.js';
 import * as F from '../web/engine/physics.js';
 import { C, SLOTS, MAPS, VIEW_W, VIEW_H, viewCenter, PW_NONE, PW_INVIS, PW_SHIELD } from '../web/engine/settings.js';
@@ -108,6 +110,27 @@ test('touch input: joystick positions and turn buttons', () => {
   assert(fromStick(0.4, 0, { ...lay, full: false }).m < 0.5); assert.strictEqual(fromStick(1, 0, { ...lay, full: false }).m, 1);
   assert.deepStrictEqual(fromStick(0.1, -1, { tank: true }), { m: 1, r: 0 });
   assert(turnSpeed(0) < 0.35 && turnSpeed(0.1) < 0.6); assert.strictEqual(turnSpeed(1), 1);
+});
+test('sounds: loud enough, never clipped, no click at the end', () => {
+  for (const [name, d] of Object.entries(synth(48000))) {
+    const peak = d.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    assert(d.every(Number.isFinite) && peak > 0.2 && peak <= 1 && Math.abs(d[d.length - 1]) < 0.01, name + ' ' + peak);
+  }
+});
+test('shots and bounces are found by comparing states', () => {
+  const g = match({ levels: [2, 2, 2, 2], map: 1, seed: 4 }), n = { shot: 0, bounce: 0 };
+  let prev = g.state(), shots = 0, bounces = 0;
+  const bullet = g.bullet, seen = new Map();
+  g.bullet = function (...a) { if (a[7] !== 2) shots++; return bullet.apply(this, a); };
+  for (let k = 0; k < 60 * 25; k++) {
+    g.step(DT);
+    for (const b of g.bullets) if (b.kind !== 4) { if (b.bounces > (seen.get(b.id) || 0)) bounces++; seen.set(b.id, b.bounces); }
+    const st = g.state();
+    if (st.maze === prev.maze) for (const c of changes(prev, st)) if (c.what in n) n[c.what]++;
+    prev = st;
+  }
+  assert(shots > 5 && Math.abs(n.shot - shots) <= 2, `${n.shot} of ${shots} shots`);
+  assert(bounces > 20 && Math.abs(n.bounce - bounces) <= bounces * 0.03 + 1, `${n.bounce} of ${bounces} bounces`);
 });
 test('camera stays near the map', () => {
   assert.deepStrictEqual(viewCenter(400, 250, 800, 520), [400, 250]);

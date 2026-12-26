@@ -5,6 +5,8 @@ import { normAngle } from './engine/physics.js';
 import * as R from './render.js';
 import { drawStickAt, drawDemo, restartDemo } from './demo.js';
 import { touch, current, initInput, release, setLayout, stickRadius } from './input.js';
+import { changes } from './changes.js';
+import { setSound, unlockSound, silence, play, vibrate } from './sound.js';
 import { T, esc, lang, setLang, prefs } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -73,6 +75,9 @@ function mapPicker(act, value, enabled = true) {
 const savedSingle = { bots: 1, level: 1, map: 0, target: 5, time: 90, ...prefs.get('single', {}) };
 const savedRoom = prefs.get('roomOpt', {});
 let layout = { swap: false, k: 1, tank: false, back: true, full: true, ...prefs.get('layout', {}) };
+let feel = { volume: 2, vibrate: true, flash: true, trail: true, sparks: true, shake: true, tracks: true, ...prefs.get('feel', {}) };
+const EFFECTS = ['flash', 'trail', 'sparks', 'shake', 'tracks'];
+function applyFeel() { setSound(feel.volume, feel.vibrate); R.setEffects(feel); }
 const myName = () => $('name').value.trim() || T('player');
 
 function applyTexts() {
@@ -99,17 +104,27 @@ handlers.go = (v) => {
   else if (v === 'join') { $('joinWarn').textContent = ''; show('join'); if (LT) LT.search(true); listRooms(); roomTimer = setInterval(listRooms, 500); }
   else { show('settings'); drawSettings(); }
 };
+const onOff = (key) => stepper(T('feel')[key], 'feel_' + key, [[false, T('off')], [true, T('on')]], feel[key]);
 function drawSettings() {
   $('settingsBody').innerHTML = stepper(T('language'), 'lang', [['en', 'English'], ['tr', 'Türkçe']], lang) +
     stepper(T('control'), 'layoutTank', [[false, T('controls')[0]], [true, T('controls')[1]]], layout.tank) +
     (layout.tank ? '' : stepper(T('backLabel'), 'layoutBack', [[true, T('backs')[0]], [false, T('backs')[1]]], layout.back) +
       stepper(T('speedLabel'), 'layoutFull', [[true, T('speeds')[0]], [false, T('speeds')[1]]], layout.full)) +
     stepper(T('swap'), 'layoutSwap', [[false, T('right')], [true, T('left')]], layout.swap) +
-    stepper(T('size'), 'layoutK', [0.8, 1, 1.25].map((k, i) => [k, T('sizes')[i]]), layout.k);
+    stepper(T('size'), 'layoutK', [0.8, 1, 1.25].map((k, i) => [k, T('sizes')[i]]), layout.k) +
+    `<h3>${T('soundHead')}</h3>` + stepper(T('volume'), 'feel_volume', named(T('volumes')), feel.volume) + onOff('vibrate') +
+    `<h3>${T('effectsHead')}</h3>` + EFFECTS.map(onOff).join('') + `<div class="note">${T('effectsNote')}</div>`;
   const notes = [T('controlNotes')[+layout.tank], T('turnNote')];
   if (!layout.tank) notes.push(T('backNotes')[+!layout.back], T('speedNotes')[+!layout.full]);
   $('powers').innerHTML = `<h3>${T('howTo')}</h3><canvas id="demo"></canvas><ul class="note">${notes.map(n => `<li>${n}</li>`).join('')}</ul><h3>${T('powers')}</h3>` + T('pw').slice(1).map((n, i) =>
     `<div class="pw"><img src="${R.iconUrl(i + 1)}" alt=""><div>${n}<br><small>${T('pwDesc')[i + 1]}</small></div></div>`).join('');
+}
+for (const key of ['volume', 'vibrate', ...EFFECTS]) {
+  handlers['feel_' + key] = (v) => {
+    feel[key] = JSON.parse(v); prefs.set('feel', feel); applyFeel(); drawSettings();
+    if (key === 'volume') { unlockSound(); play('shot', 0.8); }
+    if (key === 'vibrate') vibrate(60);
+  };
 }
 handlers.lang = (v) => { setLang(JSON.parse(v)); applyTexts(); drawSettings(); };
 const setLay = (k) => (v) => { layout[k] = JSON.parse(v); prefs.set('layout', layout); applyLayout(); restartDemo(); drawSettings(); };
@@ -270,8 +285,8 @@ handlers.startMatch = () => link.send({ t: 'start' });
 // ---------------------------------------------------------------- state buffer and interpolation
 // States are shown slightly in the past, so there is normally a newer one to move towards. The delay adapts to
 // how unevenly the messages arrive.
-let snaps = [], base = null, jitter = 0, delay = 20, shownT = 0;
-function resetClock() { snaps = []; base = null; jitter = 0; shownT = 0; }
+let snaps = [], shownState = null, base = null, jitter = 0, delay = 20, shownT = 0;
+function resetClock() { snaps = []; shownState = null; base = null; jitter = 0; shownT = 0; }
 function onState(m) {
   const now = performance.now(), off = now - m.st;
   if (base === null || off - base > 1000) { base = off; snaps = []; shownT = 0; }
@@ -279,8 +294,12 @@ function onState(m) {
   jitter = Math.max(off - base, jitter * 0.997);
   snaps.push(m);
   if (snaps.length > 40) snaps.shift();
-  if (lastFx < 0) lastFx = m.fx.reduce((a, f) => Math.max(a, f[0]), 0);
-  for (const f of m.fx) if (f[0] > lastFx) { lastFx = f[0]; effect(f); }
+}
+/** Called when state b takes the place of a on the screen, so sounds and effects fit the picture. */
+function onShown(a, b) {
+  if (lastFx < 0) lastFx = b.fx.reduce((n, f) => Math.max(n, f[0]), 0);
+  for (const f of b.fx) if (f[0] > lastFx) { lastFx = f[0]; effect(f); }
+  if (a && a.maze === b.maze) for (const c of changes(a, b)) happened(c, b);
 }
 const mix = (a, b, k) => a + (b - a) * k;
 function sample(now) {
@@ -288,6 +307,7 @@ function sample(now) {
   delay += (Math.min(250, Math.max(20, jitter + 20)) - delay) * 0.1;
   const t = shownT = Math.max(shownT, now - base - delay);
   while (snaps.length > 1 && snaps[1].st <= t) snaps.shift();
+  if (shownState !== snaps[0]) { onShown(shownState, snaps[0]); shownState = snaps[0]; }
   const a = snaps[0], b = snaps[1];
   if (!b || t <= a.st) return a;
   const k = Math.min(1, (t - a.st) / (b.st - a.st)), next = new Map(b.bullets.map(x => [x[6], x]));
@@ -312,20 +332,43 @@ function sample(now) {
 
 // ---------------------------------------------------------------- effects and kill messages
 const nameTag = (i) => `<b style="color:${esc(R.colorOf(i))}">${esc((bySlot[i] || { n: '?' }).n)}</b>`;
+/** Plays a sound at a place on the map: quieter with distance (silent about a screen away), left or right. */
+function soundAt(name, x, y, gain) {
+  if (!focus) return;
+  const dx = x - focus.c[0], dy = y - focus.c[1], near = 1 - Math.hypot(dx, dy) / VIEW_W;
+  if (near > 0) play(name, gain * near * near, dx / VIEW_W * 1.5);
+}
+function shakeAt(x, y, size) { if (focus) R.shake(size * (1 - Math.hypot(x - focus.c[0], y - focus.c[1]) / (VIEW_W * 0.7))); }
+
+function happened({ what, x, y, owner, bullet, angle, phase }, st) {
+  if (what === 'shot') {
+    soundAt(['shot', 'gatling', '', 'shot', 'missile'][bullet], x, y, bullet === 1 ? 0.45 : 0.7);
+    R.flash(x, y, angle, bullet === 1 ? 0.8 : 1.3);
+    if (owner === myId) vibrate(bullet === 1 ? 10 : 18);
+  } else if (what === 'bounce') { soundAt('bounce', x, y, 0.35); R.sparks(x, y, owner); }
+  else if (what === 'laser') { soundAt('laser', x, y, 0.9); if (owner === myId) vibrate(40); }
+  else if (what === 'mine') { if (R.friend(owner)) soundAt('mine', x, y, 0.6); } // opponents must not hear it
+  else if (phase === 'roundover') {
+    const team = roster.opt.mode === 1;
+    play(st.draw || (st.rw < 0 && st.wt < 0) ? 'draw' : (team ? st.wt === (bySlot[myId] || {}).tm : st.rw === myId) ? 'win' : 'lose');
+  } else if (phase === 'matchover') play('win');
+}
+
 function effect([, kind, x, y, a, b]) {
   if (kind === 'kill') {
     R.burst(x, y, [R.colorOf(b), '#f5b041', '#555'], 36, 110);
-    if (b === myId) { diedAt = performance.now(); if (a !== myId) watching = a; }
+    soundAt('boom', x, y, 1); shakeAt(x, y, b === myId ? 5 : 2.5);
+    if (b === myId) { vibrate(250); diedAt = performance.now(); if (a !== myId) watching = a; }
     const d = document.createElement('div');
     d.innerHTML = a === b ? T('killSelf', nameTag(a)) : nameTag(a) + ' &#10132; ' + nameTag(b);
     $('feed').append(d);
     while ($('feed').children.length > 4) $('feed').firstChild.remove();
     setTimeout(() => d.remove(), 5000);
-  } else if (kind === 'boom') R.burst(x, y, ['#f39c12', '#e74c3c', '#f7dc6f'], 30, 130);
-  else if (kind === 'puff') R.burst(x, y, ['#999', '#ccc'], 10, 40);
-  else if (kind === 'shield') R.burst(x, y, ['#5dade2', '#aed6f1'], 22, 90);
+  } else if (kind === 'boom') { R.burst(x, y, ['#f39c12', '#e74c3c', '#f7dc6f'], 30, 130); soundAt('boom', x, y, 0.8); shakeAt(x, y, 3); }
+  else if (kind === 'puff') { R.burst(x, y, ['#999', '#ccc'], 10, 40); soundAt('puff', x, y, 0.5); }
+  else if (kind === 'shield') { R.burst(x, y, ['#5dade2', '#aed6f1'], 22, 90); soundAt('shield', x, y, 0.8); if (a === myId) vibrate(80); }
   else if (kind === 'reveal') R.burst(x, y, ['#ccd'], 12, 50);
-  else if (kind === 'pick' && R.friend(a)) R.floater(x, y, b);
+  else if (kind === 'pick' && R.friend(a)) { R.floater(x, y, b); if (a === myId) play('pick', 0.6); }
 }
 
 // ---------------------------------------------------------------- camera, spectating
@@ -396,13 +439,14 @@ function frame(now) {
   sendInput();
   const st = sample(performance.now());
   if (!st) return;
-  if (!paused) R.updateEffects(dt);
+  if (!paused) R.updateEffects(dt, st);
   const me = st.tanks[myId], dead = !(me && me[3]) && now - diedAt > 1000;
   if (dead) { const ids = living(st); if (!ids.includes(watching) && ids.length) watching = ids[0]; }
   const cam = camera(st, dead && watching >= 0 ? watching : myId, dt, dead), time = now / 1000;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const [shx, shy] = R.shakeOffset(time);
   if (dead && fullMap) drawWhole(st, time);
-  else R.drawScene(ctx, { x: 0, y: 0, w: sw, h: sh }, cam.cx, cam.cy, sw / cam.w, st, time);
+  else R.drawScene(ctx, { x: 0, y: 0, w: sw, h: sh }, cam.cx + shx, cam.cy + shy, sw / cam.w, st, time);
   if (!dead) {
     placeMini();
     miniAlpha += ((now < miniUntil ? 1 : MINI_ALPHA) - miniAlpha) * Math.min(1, dt * 10);
@@ -505,6 +549,7 @@ window.onBack = () => {
   return true;
 };
 document.addEventListener('visibilitychange', () => {
+  silence(document.hidden);
   release();
   if (document.hidden && screen === 'game' && link && link.kind === 'single') openMenu();
 });
@@ -516,5 +561,6 @@ function sendInput() {
 }
 initInput(canvas, $('fire'), [$('turnL'), $('turnR')], () => {}, () => { if (screen === 'game' && joined && !paused) link.send({ t: 'fire' }); });
 
-applyTexts(); applyLayout(); resize();
+addEventListener('pointerdown', unlockSound, true); addEventListener('pointerup', unlockSound, true);
+applyTexts(); applyLayout(); applyFeel(); resize();
 requestAnimationFrame(frame);

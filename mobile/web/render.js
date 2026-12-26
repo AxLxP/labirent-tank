@@ -7,13 +7,15 @@ import { T } from './i18n.js';
 export const PW_COLOR = ['', '#8e44ad', '#e67e22', '#c0392b', '#d35400', '#5d6d7e', '#2e86de', '#27ae60', '#7f8fa6', '#16a085'];
 let ctx = null; // canvas being drawn on
 let maze = null, world = null, W = 0, H = 0;
-let particles = [], floaters = [];
+let particles = [], floaters = [], flashes = [], tracks = [], trails = new Map(), lastTrack = [], shaking = 0;
+let fx = { flash: true, trail: true, sparks: true, shake: true, tracks: true }; // switched in the settings
 let roster = {}, myId = -1, teamMode = false;
 
 export function setMaze(m) {
   maze = m; world = buildWorld(m.walls, m.cols, m.rows, C.cell_size);
   W = m.cols * C.cell_size; H = m.rows * C.cell_size;
   particles = []; floaters = []; aimCache = {};
+  flashes = []; tracks = []; lastTrack = []; trails = new Map(); shaking = 0;
 }
 export const mapSize = () => [W, H];
 /** players: slot -> { n, c, tm } */
@@ -169,14 +171,85 @@ function drawLabels(st, s) {
 }
 
 // ---------------- Effects ----------------
+const MAX_PARTICLES = 300, MAX_TRACKS = 500, TRACK_TIME = 5, FLASH_TIME = 0.08, TRAIL_POINTS = 8;
+export function setEffects(f) { fx = f; }
+export function flash(x, y, a, size) { if (fx.flash) flashes.push({ x, y, a, size, life: FLASH_TIME }); }
+export function sparks(x, y, owner) { if (fx.sparks) burst(x, y, ['#ffd166', '#fff3c4', colorOf(owner)], 5, 70); }
+/** Shakes the picture a little; size in world units. */
+export function shake(size) { if (fx.shake) shaking = Math.min(5, Math.max(shaking, size)); }
+export function shakeOffset(time) { return [Math.sin(time * 71) * shaking, Math.cos(time * 59) * shaking]; }
+
+/** Remembers where bullets and tanks were, for the trails and the track marks. */
+function follow(st) {
+  const old = trails;
+  trails = new Map();
+  if (fx.trail) for (const b of st.bullets) {
+    const t = old.get(b[6]) || [], n = t.length;
+    if (!n || Math.abs(b[0] - t[n - 2]) + Math.abs(b[1] - t[n - 1]) > 3) { t.push(b[0], b[1]); if (t.length > TRAIL_POINTS * 2) t.splice(0, 2); }
+    trails.set(b[6], t);
+  }
+  if (!fx.tracks) { tracks = []; return; }
+  st.tanks.forEach(([x, y, a, alive, , , passive], i) => {
+    if (!alive || (passive === PW_INVIS && !friend(i))) { lastTrack[i] = null; return; } // marks would give it away
+    const l = lastTrack[i];
+    if (l && Math.abs(x - l[0]) + Math.abs(y - l[1]) < 5) return;
+    lastTrack[i] = [x, y];
+    if (l) tracks.push({ x, y, c: Math.cos(a), s: Math.sin(a), life: TRACK_TIME });
+  });
+  if (tracks.length > MAX_TRACKS) tracks.splice(0, tracks.length - MAX_TRACKS);
+}
+function drawTracks(x0, y0, x1, y1) {
+  const side = C.tank_r * 0.6, half = C.tank_r * 0.2;
+  ctx.strokeStyle = '#6b5f48'; ctx.lineWidth = 1.6;
+  for (let step = 0; step < 3; step++) { // three strengths, so that everything is drawn in three strokes
+    ctx.globalAlpha = 0.1 + step * 0.09;
+    ctx.beginPath();
+    for (const m of tracks) {
+      if (Math.min(2, Math.floor(m.life / TRACK_TIME * 3)) !== step || m.x < x0 || m.x > x1 || m.y < y0 || m.y > y1) continue;
+      for (const o of [-side, side]) {
+        ctx.moveTo(m.x - m.s * (o - half), m.y + m.c * (o - half)); ctx.lineTo(m.x - m.s * (o + half), m.y + m.c * (o + half));
+      }
+    }
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+function drawTrails(st) {
+  ctx.lineCap = ctx.lineJoin = 'round';
+  for (const b of st.bullets) {
+    const t = trails.get(b[6]);
+    if (!t || t.length < 4) continue;
+    ctx.strokeStyle = b[3] === K_MISSILE ? '#999' : colorOf(b[2]); ctx.lineWidth = b[3] === K_GATLING || b[3] === K_SHARD ? 1.6 : 3;
+    ctx.globalAlpha = 0.18; polyline([...t, b[0], b[1]]); ctx.stroke();
+    ctx.globalAlpha = 0.3; polyline([...t.slice(-6), b[0], b[1]]); ctx.stroke();
+  }
+  ctx.globalAlpha = 1; ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
+}
+function drawFlashes() {
+  for (const f of flashes) {
+    const k = f.life / FLASH_TIME;
+    ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.a); ctx.scale(f.size, f.size); ctx.globalAlpha = k;
+    for (const [c, r] of [['#ff9f1c', 1], ['#fff3c4', 0.55]]) {
+      ctx.fillStyle = c; ctx.beginPath();
+      ctx.moveTo(-1 * r, 0); ctx.lineTo(2 * r, -3.2 * r); ctx.lineTo(3.5 * r, -1.4 * r); ctx.lineTo(9 * r, 0); ctx.lineTo(3.5 * r, 1.4 * r); ctx.lineTo(2 * r, 3.2 * r);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
+}
 export function burst(x, y, cols, n, speed) {
+  n = Math.min(n, MAX_PARTICLES - particles.length);
   for (let k = 0; k < n; k++) {
     const a = Math.random() * Math.PI * 2, sp = 15 + Math.random() * speed, life = 0.4 + Math.random() * 0.6;
     particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life, max: life, r: 1 + Math.random() * 2.5, c: cols[k % cols.length] });
   }
 }
 export function floater(x, y, kind) { floaters.push({ x, y: y - 14, text: T('pw')[kind] + '!', color: PW_COLOR[kind], life: 1.3 }); }
-export function updateEffects(dt) {
+export function updateEffects(dt, st) {
+  follow(st);
+  for (const l of [flashes, tracks]) for (const e of l) e.life -= dt;
+  flashes = flashes.filter(e => e.life > 0); tracks = tracks.filter(e => e.life > 0);
+  shaking = shaking < 0.1 ? 0 : shaking * Math.exp(-9 * dt);
   const f = Math.pow(0.04, dt);
   for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= f; p.vy *= f; p.life -= dt; }
   particles = particles.filter(p => p.life > 0);
@@ -284,6 +357,7 @@ export function drawScene(c, r, cx, cy, s, st, time) {
   for (let x = C.cell_size; x < W; x += C.cell_size) if (x > x0 && x < x1) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
   for (let y = C.cell_size; y < H; y += C.cell_size) if (y > y0 && y < y1) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
   ctx.stroke();
+  if (tracks.length) drawTracks(x0, y0, x1, y1);
 
   if (st) {
     for (const [x, y, owner, armed, hidden] of st.mines) {
@@ -310,7 +384,9 @@ export function drawScene(c, r, cx, cy, s, st, time) {
 
   if (st) {
     drawAimLine(st);
+    drawTrails(st);
     for (const b of st.bullets) drawBullet(b, time);
+    drawFlashes();
     ctx.save();
     ctx.setLineDash([4, 4]); ctx.lineWidth = 1; ctx.globalAlpha = 0.65;
     for (const [own, pts] of st.aims) {
