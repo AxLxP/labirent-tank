@@ -29,7 +29,10 @@ header .go { min-width: 130px; }
 #slides img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transform: scale(1.02); transition: opacity 1.6s, transform 9s linear; }
 #slides img.show { opacity: .62; transform: scale(1.1); }
 #slides::after { content: ''; position: absolute; inset: 0; background: radial-gradient(rgba(20,23,29,.62), rgba(20,23,29,.2)); }
-.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(560px, 92%); }
+.tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; width: min(690px, 96%); }
+.tiles button { grid-column: span 2; padding: 0 8px; } .tiles button:nth-child(n+4) { grid-column: span 3; }
+#first { align-items: center; justify-content: center; text-align: center; } #first p { margin: 0; max-width: 520px; line-height: 1.5; opacity: .85; }
+#first div { display: flex; gap: 12px; margin-top: 8px; }
 .tiles button { min-height: 66px; font-size: 18px; font-weight: 700; }
 .tiles small { display: block; font-weight: 400; font-size: 12px; opacity: .7; }
 
@@ -72,6 +75,15 @@ ul.note { margin: 0; padding-left: 18px; opacity: .8; } ul.note li { margin-bott
 #watch.on { display: flex; }
 #watch span { min-width: 140px; text-align: center; font-size: 14px; white-space: nowrap; }
 #viewMode { background: rgba(47,127,214,.85); white-space: nowrap; font-size: 14px; padding: 0 12px; }
+/* tutorial */
+#tutBox { top: 8px; left: 50%; transform: translateX(-50%); width: min(430px, 50%); padding: 8px 12px; border-radius: 12px; background: rgba(12,14,18,.82); font-size: 14px; line-height: 1.35; }
+#tutBox:empty { display: none; } #tutBox h3 { opacity: 1; color: #8cc4ff; } #tutBox p { margin: 3px 0 0; }
+#tutBox > button { float: right; min-height: 36px; font-size: 13px; margin-left: 8px; padding: 0 12px; }
+#tutBox .ok { color: #7ee29a; font-weight: 700; font-size: 17px; } #tutBox .bad { color: #ffb36b; font-weight: 700; }
+#tutBox div { display: flex; gap: 10px; margin-top: 10px; }
+.tut #top { display: none; }
+@keyframes hint { 50% { box-shadow: 0 0 0 7px rgba(111,177,245,.75); } }
+[data-hint=turn] .turn, [data-hint=fire] #fire { animation: hint 1.1s infinite; }
 /* whole map: everything moves into the corners, next to the map */
 .full #watch div { display: none; } .full #watch { left: auto; right: var(--r); transform: none; }
 .full #top { left: var(--l); transform: none; }

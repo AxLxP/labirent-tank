@@ -12,14 +12,15 @@ The owner likes the sounds and sees a stable 60 FPS with all effects on (0.7).
 
 ## 2. Look (done in 0.9)
 - [x] Themes, wall depth, floor painted once per round, craters and dust, glow, storms, pictures behind the menu
+- [x] 60 FPS on the owner's phone, storms included; the owner likes the maps (rooms not tried yet)
 - [ ] Fine-tuning of themes after the owner's feedback (low priority)
 
 The owner does not want real-time light and shadows. The tanks stay as they are: the owner has other plans for them.
 
 ## 3. Play and technology
 - [ ] Reconnect automatically after a lost connection and get the score back
-- [ ] Tutorial at the first start (joystick, turn buttons, fire, power-ups), also reachable later. Important to the owner.
-  From then on every new feature that a player has to know goes into the tutorial in the same change
+- [x] Tutorial in nine short tasks (0.10), offered at the first start and in the menu. Important to the owner:
+  every new feature that a player has to know goes into the tutorial in the same change
 - [ ] Statistics on the phone (wins, hits, best streak), with a reset button
 
 ## 4. Later

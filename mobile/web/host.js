@@ -2,6 +2,7 @@
 // thread. The host's own screen talks to it with postMessage, the other phones over the relay (Relay.java
 // describes the "id|text" prefixes). In single player there is no relay.
 import { Game } from './engine/game.js';
+import { Tutorial } from './engine/tutorial.js';
 import { TICK_RATE } from './engine/settings.js';
 
 const LOCAL = 0;             // connection id of the host's own screen; the relay counts from 1
@@ -18,7 +19,7 @@ onmessage = (e) => {
   const m = e.data;
   if (m.cmd === 'open') {
     version = m.version;
-    game = new Game({ broadcast });
+    game = m.tutorial ? new Tutorial({ broadcast, names: m.tutorial }) : new Game({ broadcast });
     if (!m.url) { start(m); return; }
     ws = new WebSocket(m.url);
     ws.onopen = () => { setInterval(() => ws.send('.'), 2000); start(m); };

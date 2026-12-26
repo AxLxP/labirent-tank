@@ -4,6 +4,7 @@ import assert from 'assert';
 import fs from 'fs';
 import { Game } from '../web/engine/game.js';
 import { Bot } from '../web/engine/bot.js';
+import { Tutorial, LESSONS } from '../web/engine/tutorial.js';
 import { synth } from '../web/sound.js';
 import { changes } from '../web/changes.js';
 import { fromStick, turnSpeed } from '../web/input.js';
@@ -221,6 +222,29 @@ test('themes: the chosen one, or a new one for every round', () => {
   g.opt.theme = 3; g.newRound(); assert.strictEqual(g.mazeMsg().theme, 3);
   g.opt.theme = 5; for (let i = 0; i < 40; i++) { g.newRound(); seen.add(g.mazeMsg().theme); }
   assert.deepStrictEqual([...seen].sort(), [0, 1, 2, 3, 4]);
+});
+test('tutorial: every lesson can be done, in this order', () => {
+  const g = new Tutorial({ random: lcg(3), names: { target: 'T', bot: 'B' } });
+  g.join('A'); g.message(0, { t: 'start' });
+  const me = () => g.tanks[0], id = () => g.state().tut.id, done = [];
+  const pass = (sec, act = () => {}) => { const n = g.n; assert(run(g, sec, () => { act(); return g.n !== n || g.finished; }), 'stuck in ' + id()); done.push(LESSONS[n].id); };
+  const drive = () => { const m = g.mark(); g.setInput(0, m ? { m: 1, d: Math.atan2(m[1] - me().y, m[0] - me().x), b: true } : {}); };
+  // around the wall of the first lesson the marks can be reached in straight lines; the dead end too, in reverse
+  pass(20, drive); const a0 = me().a; pass(10, () => { drive(); assert(Math.abs(F.normAngle(me().a - a0)) < 0.5 || g.n !== 1); });
+  const [x0, y0] = [me().x, me().y];
+  pass(10, () => { if (g.n !== 2) return; drive(); assert(me().x === x0 && me().y === y0, 'drove'); const m = g.mark(); if (m) g.setInput(0, { m: 1, r: Math.sign(F.normAngle(Math.atan2(m[1] - me().y, m[0] - me().x) - me().a)) * 0.4 }); });
+  const point = (t) => { me().a = Math.atan2(t.y - me().y, t.x - me().x); };
+  g.setInput(0, {});
+  pass(20, () => { const t = g.tanks.find((q, i) => i && q.alive); if (t && !g.bullets.length && g.n === 3) { me().x = t.x - 90; me().y = t.y; point(t); g.fire(0); } });
+  let k = 0, retries = 0; // some angle hits by a bounce; hitting oneself starts the lesson again
+  pass(200, () => { if (g.retryIn > 0) retries++; if (!g.bullets.length && !(g.retryIn > 0) && g.n === 4) { me().a = -1.2 + (k++ % 40) * 0.03; g.fire(0); } });
+  pass(20, () => { if (!me().weapon && g.n === 5 && g.items[0] && !g.doneIn) { me().x = g.items[0].x; me().y = g.items[0].y; } else if (g.n === 5) { const t = g.tanks[1]; if (t.alive) { point(t); g.fire(0); } } });
+  run(g, 5); assert.strictEqual(g.items.length, 9); assert.strictEqual(id(), 'powers'); g.message(0, { t: 'skip' });
+  assert(g.state().storm === 0); run(g, 0.1); assert(g.state().storm === 1);
+  pass(20, () => { if (g.n === 7 && g.tanks[1].alive && !g.bullets.length) { me().x = g.tanks[1].x - 60; me().y = g.tanks[1].y; point(g.tanks[1]); g.fire(0); } });
+  g.hitTank(0, 1); assert(g.state().tut.hit); run(g, 2); assert(me().alive && g.state().tut.retry && id() === 'duel'); // hit: once more
+  g.hitTank(1, 0); run(g, 3); assert(g.state().tut.end);
+  assert.deepStrictEqual(done, ['move', 'back', 'turn', 'fire', 'bounce', 'laser', 'storm']);
 });
 test('long matches: numbers stay sane and rounds end by hits', () => {
   for (const [map, n, team] of [[0, 2, false], [1, 4, false], [1, 2, false], [2, 8, false], [2, 6, true], [2, 2, false]]) {

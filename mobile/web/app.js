@@ -88,7 +88,7 @@ function applyTexts() {
   for (const el of document.querySelectorAll('[data-t]')) el.textContent = T(el.dataset.t);
   $('name').placeholder = T('name');
   $('ver').textContent = 'v' + VERSION;
-  $('tiles').innerHTML = ['single', 'host', 'join', 'settings'].map(k =>
+  $('tiles').innerHTML = ['single', 'host', 'join', 'tutorial', 'settings'].map(k =>
     `<button data-act="go" data-v="${k}"${k === 'single' ? ' class="go"' : ''}>${T(k)}${k === 'settings' ? '' : `<small>${T(k + 'Sub')}</small>`}</button>`).join('');
 }
 function applyLayout() {
@@ -105,8 +105,20 @@ handlers.go = (v) => {
   if (v === 'single') { show('single'); drawSingle(); }
   else if (v === 'host') openRoom();
   else if (v === 'join') { $('joinWarn').textContent = ''; show('join'); if (LT) LT.search(true); listRooms(); roomTimer = setInterval(listRooms, 500); }
+  else if (v === 'tutorial') startTutorial();
   else { show('settings'); drawSettings(); }
 };
+// The tutorial is a single player game with its own rules (engine/tutorial.js). It is offered once, at the first start.
+let tutorial = false;
+function startTutorial() {
+  prefs.set('tutorialSeen', true);
+  startWorker({ tutorial: { target: T('tutTarget'), bot: 'Bot' } }, 'single');
+  tutorial = true;
+}
+handlers.tutYes = startTutorial;
+handlers.tutNo = () => { prefs.set('tutorialSeen', true); show('menu'); };
+handlers.tutSkip = () => link.send({ t: 'skip' });
+handlers.tutPlay = () => { leave(); show('single'); drawSingle(); };
 const onOff = (key) => stepper(T('feel')[key], 'feel_' + key, [[false, T('off')], [true, T('on')]], feel[key]);
 function drawSettings() {
   $('settingsBody').innerHTML = stepper(T('language'), 'lang', [['en', 'English'], ['tr', 'Türkçe']], lang) +
@@ -216,7 +228,8 @@ function connect(addr) {
 /** Ends whatever is running and goes back to the menu (single player: to its setup screen). */
 function leave(why) {
   clearTimeout(connectTimer);
-  const kind = link && link.kind;
+  const kind = tutorial ? 'tutorial' : link && link.kind;
+  tutorial = false;
   if (link) link.close();
   link = null; joined = false; roster = null; snaps = []; paused = false;
   if (kind === 'single' && !why) { show('single'); drawSingle(); } else show('menu');
@@ -435,6 +448,7 @@ function camera(st, id, dt, dead) {
   const [W, H] = R.mapSize(), [vw, vh] = viewSize(), t = st.tanks[id] || [W / 2, H / 2];
   const c = viewCenter(t[0], t[1], W, H, vw, vh);
   if (dead) c[1] = Math.max(c[1], t[1] - vh / 2 + 85 * vh / sh); // keep the watched tank above the buttons
+  if (st.tut) c[1] = Math.min(c[1], H <= vh ? H / 2 - 24 : Infinity, t[1] + vh / 2 - 95); // below the box with the task
   if (focus && focus.id !== id) shift = [focus.c[0] - c[0], focus.c[1] - c[1]];
   else if (!focus) shift = [0, 0];
   focus = { id, c: [c[0] + shift[0], c[1] + shift[1]] };
@@ -455,7 +469,7 @@ function frame(now) {
   const st = sample(performance.now());
   if (!st) return;
   if (!paused) R.updateEffects(dt, st);
-  const me = st.tanks[myId], dead = !(me && me[3]) && now - diedAt > 1000;
+  const me = st.tanks[myId], dead = !st.tut && !(me && me[3]) && now - diedAt > 1000;
   if (dead) { const ids = living(st); if (!ids.includes(watching) && ids.length) watching = ids[0]; }
   const cam = camera(st, dead && watching >= 0 ? watching : myId, dt, dead), time = now / 1000;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -476,12 +490,36 @@ function drawStick() {
   const s = touch.stick, Rr = stickRadius();
   const l = $('turnL'), r = $('turnR'); // it rests between the turn buttons
   const x = s ? s.x : (l.offsetLeft + r.offsetLeft + r.offsetWidth) / 2, y = s ? s.y : l.offsetTop + l.offsetHeight / 2;
+  if (!s && document.body.dataset.hint === 'stick') {
+    const k = (performance.now() / 1100) % 1;
+    ctx.globalAlpha = 1 - k; ctx.strokeStyle = '#6fb1f5'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(x, y, Rr * (0.9 + 0.3 * k), 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+  }
   drawStickAt(ctx, x, y, Rr, s ? s.dx : 0, s ? s.dy : 0, !!s);
 }
 
 // ---------------------------------------------------------------- HUD
 const shown = {};
 function put(id, html) { if (shown[id] !== html) { shown[id] = html; $(id).innerHTML = html; } }
+let tutWas = {};
+/** The box with the task; the controls that it is about are highlighted. */
+function drawTutorial(t, me) {
+  document.body.classList.toggle('tut', !!t);
+  const hint = t && !t.ok && !t.end ? { move: 'stick', back: 'stick', turn: 'turn', bounce: 'turn', fire: 'fire', laser: me[4] ? 'fire' : '' }[t.id] || '' : '';
+  document.body.dataset.hint = hint;
+  if (!t) { if (tutWas.id) put('tutBox', ''); tutWas = {}; return; }
+  if (t.id === tutWas.id && t.got > tutWas.got && !t.ok) play('pick', 0.6);
+  if (t.ok && !tutWas.ok) play('win', 0.6);
+  tutWas = t;
+  if (t.end) {
+    put('tutBox', `<h2>${T('tutEnd')}</h2><p>${T('tutEndText')}</p><div><button data-act="tutPlay" class="go">${T('single')}</button><button data-act="leaveGame">${T('menu')}</button></div>`);
+    return;
+  }
+  const [title, text] = T('tut')[t.id](layout), held = me[4] || me[6], last = t.n === t.of - 1;
+  const more = t.id === 'powers' && held ? `<p><b>${T('pw')[held]}:</b> ${T('pwDesc')[held]}</p>` : '';
+  const note = t.hit ? T('tutHit') : t.ok ? T('tutOk') : '';
+  put('tutBox', `<button data-act="tutSkip" class="${t.id === 'powers' ? 'go' : ''}">${T(t.id === 'powers' ? 'tutNext' : 'tutSkip')}</button><h3>${t.n + 1}/${t.of} · ${title}</h3>` +
+    (note ? `<p class="${t.ok ? 'ok' : 'bad'}">${note}</p>` : `<p>${text}</p>${more}`));
+}
 function hud(st, dead) {
   if (!roster) return;
   const me = st.tanks[myId], teams = roster.opt.mode === 1, ps = roster.players;
@@ -500,7 +538,9 @@ function hud(st, dead) {
     const v = teams ? st.ts : ps.map(p => st.score[p.s]), best = Math.max(...v), first = v.indexOf(best);
     msg = (v.lastIndexOf(best) !== first ? T('draw') : esc(T('matchWon', teams ? T('teamNames')[first] : ps[first].n))) + `<small>${T('backLobby')}</small>`;
   } else if (!st.part[myId]) msg = `<small>${T('late')}</small>`;
+  if (st.tut) msg = '';
   put('msg', paused ? '' : msg);
+  drawTutorial(st.tut, me);
 
   document.body.classList.toggle('dead', dead);
   document.body.classList.toggle('full', dead && fullMap);
@@ -596,5 +636,5 @@ function nextSlide() {
   img.src = `slides/${slide}.webp`;
 }
 setInterval(nextSlide, SLIDE_TIME);
-applyTexts(); applyLayout(); applyFeel(); nextSlide(); resize();
+applyTexts(); applyLayout(); applyFeel(); if (!prefs.get('tutorialSeen')) show('first'); nextSlide(); resize();
 requestAnimationFrame(frame);

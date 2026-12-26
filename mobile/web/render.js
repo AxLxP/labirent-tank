@@ -390,6 +390,14 @@ function drawBullet(b, time) {
   }
 }
 
+/** Tutorial: the place to go to or the tank to aim at. */
+function drawMark([x, y], time) {
+  const r = 15 + 2.5 * Math.sin(time * 5);
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
+  ctx.strokeStyle = ctx.fillStyle = '#2f7fd6'; ctx.lineWidth = 2.6; ctx.stroke();
+  ctx.globalAlpha = 0.22; ctx.fill(); ctx.globalAlpha = 1;
+}
+
 // ---------------- The scene ----------------
 /** Draws the map into the rectangle r { x, y, w, h } (CSS pixels) with (cx, cy) in the middle at scale s.
  *  st: interpolated state (or null). sight: [x, y] of the tank whose sight a storm shortens, or null. */
@@ -407,6 +415,7 @@ export function drawScene(c, r, cx, cy, s, st, time, sight = null) {
   if (craters.length) drawCraters(x0, y0, x1, y1);
 
   if (st) {
+    if (st.tut && st.tut.mark && !st.tut.ok) drawMark(st.tut.mark, time);
     for (const [x, y, owner, armed, hidden] of st.mines) {
       if (hidden && !friend(owner)) continue;
       ctx.globalAlpha = hidden ? 0.45 : 1;
