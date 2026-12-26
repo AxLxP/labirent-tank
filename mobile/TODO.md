@@ -31,5 +31,6 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
 - [ ] Holding an area, planned for 0.16. Decided by the owner: one area that moves; two teams or everybody for himself, chosen at the
   setup; the side with more tanks inside gets the points, nobody when it is equal. Proposed, waiting for the owner's go-ahead: yard of
   3 x 3 cells, 1 point per second, moves every 60 s (new place shown 10 s before, not too far away on big maps), 100 points or 5 minutes,
-  back 3 s after a hit at a place away from opponents, arrow and overview map show the area, bots play it, a tutorial lesson
+  back 3 s after a hit at a place away from opponents, overview map shows the area, bots play it, a tutorial lesson. The arrow to the area can be switched on or off at the setup (owner).
+  The maze does not change during a match: several yards are part of it from the start, the area moves from one to another
 - [ ] (postponed by the owner) Reconnect after a lost connection, see section 3
