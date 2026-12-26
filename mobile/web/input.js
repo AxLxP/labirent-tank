@@ -1,7 +1,9 @@
-// Touch controls: a joystick that works like the arrow keys, but proportionally (up/down drives, left/right
-// turns, both together drive a curve), and the fire button. A keyboard works too (WASD/arrows + Space).
+// Touch controls: joystick and fire button. Two joystick styles (a setting):
+// - direction (default): the tank goes where the joystick points on the screen; a light push only turns it (to aim)
+// - tank: like the arrow keys, but proportionally: up/down drives, left/right turns, both together drive a curve
+// A keyboard works too (WASD/arrows + Space).
 export const touch = { stick: null, fire: false }; // stick: { x, y (center), dx, dy (-1..1) }
-let onChange = () => {}, onFire = () => {}, layout = { swap: false, k: 1 };
+let onChange = () => {}, onFire = () => {}, layout = { swap: false, k: 1, tank: false };
 let stickId = null, fireId = null;
 const keys = new Set();
 const KEY = { ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', Space: 'f', Enter: 'f' };
@@ -13,9 +15,17 @@ export const setLayout = (l) => { layout = l; };
 const DEAD = 0.2, FULL = 0.8;
 export function axis(v) { const a = Math.abs(v); return a <= DEAD ? 0 : Math.sign(v) * Math.min(1, (a - DEAD) / (FULL - DEAD)); }
 
-/** Current input as the engine wants it: m = drive, r = turn (-1..1), f = fire held. */
+// Direction style: from TURN on the tank turns, from DRIVE on it also drives, at FULL_PUSH with full speed.
+const TURN = 0.2, DRIVE = 0.45, FULL_PUSH = 0.85;
+
+/** Current input as the engine wants it: m = drive, r = turn (-1..1) or d = direction (map angle), f = fire held. */
 export function current() {
   const s = touch.stick, has = (k) => keys.has(k) ? 1 : 0, r2 = (v) => Math.round(v * 100) / 100 + 0;
+  if (s && !layout.tank) {
+    const push = Math.hypot(s.dx, s.dy), f = touch.fire || keys.has('f');
+    if (push < TURN) return { t: 'in', m: 0, r: 0, f };
+    return { t: 'in', m: r2(Math.min(1, Math.max(0, (push - DRIVE) / (FULL_PUSH - DRIVE)))), d: r2(Math.atan2(s.dy, s.dx)), f };
+  }
   return { t: 'in', m: r2(s ? axis(-s.dy) : has('u') - has('d')), r: r2(s ? axis(s.dx) : has('r') - has('l')), f: touch.fire || keys.has('f') };
 }
 

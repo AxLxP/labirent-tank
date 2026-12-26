@@ -11,7 +11,7 @@ android {
         minSdk 24
         targetSdk 36
         versionCode((System.getenv('BUILD_NUMBER') ?: '1') as int)
-        versionName '0.2'
+        versionName '0.3'
     }
     buildFeatures { buildConfig true }
     compileOptions {

@@ -18,6 +18,7 @@ function show(s) {
   screen = s;
   for (const el of document.querySelectorAll('.screen')) el.classList.toggle('on', el.id === s);
   document.body.classList.toggle('playing', s === 'game');
+  if (s !== 'game') document.body.classList.remove('dead', 'full');
   if (s === 'game') resize(); else { release(); closePanels(); }
 }
 const handlers = {}; // data-act name -> function(value, element)
@@ -70,7 +71,7 @@ function mapPicker(act, value, enabled = true) {
 // ---------------------------------------------------------------- menu and settings
 const savedSingle = { bots: 1, level: 1, map: 0, target: 5, time: 90, ...prefs.get('single', {}) };
 const savedRoom = prefs.get('roomOpt', {});
-let layout = { swap: false, k: 1, ...prefs.get('layout', {}) };
+let layout = { swap: false, k: 1, tank: false, ...prefs.get('layout', {}) };
 const myName = () => $('name').value.trim() || T('player');
 
 function applyTexts() {
@@ -99,6 +100,7 @@ handlers.go = (v) => {
 };
 function drawSettings() {
   $('settingsBody').innerHTML = stepper(T('language'), 'lang', [['en', 'English'], ['tr', 'Türkçe']], lang) +
+    stepper(T('control'), 'layoutTank', [[false, T('controls')[0]], [true, T('controls')[1]]], layout.tank) + `<div class="note">${T('controlNotes')[+layout.tank]}</div>` +
     stepper(T('swap'), 'layoutSwap', [[false, T('right')], [true, T('left')]], layout.swap) +
     stepper(T('size'), 'layoutK', [0.8, 1, 1.25].map((k, i) => [k, T('sizes')[i]]), layout.k);
   $('powers').innerHTML = `<h3>${T('powers')}</h3>` + T('pw').slice(1).map((n, i) =>
@@ -106,7 +108,7 @@ function drawSettings() {
 }
 handlers.lang = (v) => { setLang(JSON.parse(v)); applyTexts(); drawSettings(); };
 const setLay = (k) => (v) => { layout[k] = JSON.parse(v); prefs.set('layout', layout); applyLayout(); drawSettings(); };
-handlers.layoutSwap = setLay('swap'); handlers.layoutK = setLay('k');
+handlers.layoutSwap = setLay('swap'); handlers.layoutK = setLay('k'); handlers.layoutTank = setLay('tank');
 
 const TARGETS = [3, 5, 10, 20, 0];
 const TIME_OPTIONS = () => [60, 90, 120, 180, 0].map(n => [n, n ? T('secs', n) : T('unlimited')]);
@@ -322,11 +324,13 @@ function effect([, kind, x, y, a, b]) {
 }
 
 // ---------------------------------------------------------------- camera, spectating
-// Alive: the camera follows your tank and the corner shows the overview map. After you are hit, the big view shows
-// another player and the corner the whole map with everybody; touching the corner swaps the two.
+// Alive: the camera follows your tank; the overview map in the corner is nearly transparent (a tank may be behind it)
+// and becomes opaque for a while when touched. After you are hit: another player or the whole map, chosen by a button.
 const canvas = $('view'), ctx = canvas.getContext('2d');
 let sw = 0, sh = 0, dpr = 1, mini = { x: 0, y: 0, w: 0, h: 0 };
 let watching = -1, fullMap = false, diedAt = -1e9, focus = null, shift = [0, 0], fps = 60;
+const MINI_ALPHA = 0.28, MINI_TIME = 4000; // overview map: normal opacity; how long it stays opaque after a touch (ms)
+let miniUntil = 0, miniAlpha = MINI_ALPHA;
 
 /** Size of the visible part of the map (world units): fills the screen and is the same for everybody at most. */
 function viewSize(w = innerWidth, h = innerHeight) { const s = Math.max(w / VIEW_W, h / VIEW_H); return [w / s, h / s]; }
@@ -339,16 +343,22 @@ addEventListener('resize', () => {
   if (screen === 'single') drawSingle(); else if (screen === 'room' && roster) drawRoom();
 });
 
-function placeMini(dead) {
-  const [W, H] = R.mapSize(), max = sw * (dead ? 0.27 : 0.17), k = Math.min(max / W, sh * (dead ? 0.42 : 0.34) / H);
-  let w = W * k, h = H * k;
-  if (dead && fullMap) { w = max; const [vw, vh] = viewSize(); h = max * vh / vw; }
+function placeMini() {
+  const [W, H] = R.mapSize(), k = Math.min(sw * 0.17 / W, sh * 0.34 / H), w = W * k, h = H * k;
   const el = $('mini');
-  if (el.w !== w || el.h !== h) { el.w = w; el.h = h; el.style.width = w + 2 + 'px'; el.style.height = h + 2 + 'px'; }
-  el.classList.toggle('tap', dead);
-  mini = { x: el.offsetLeft + 1, y: el.offsetTop + 1, w, h };
+  if (el.w !== w || el.h !== h) { el.w = w; el.h = h; el.style.width = w + 'px'; el.style.height = h + 'px'; }
+  mini = { x: el.offsetLeft, y: el.offsetTop, w, h };
 }
-$('mini').addEventListener('click', () => { fullMap = !fullMap; });
+// pointerdown: a second finger gets no click while the first one holds the joystick
+$('mini').addEventListener('pointerdown', () => { const now = performance.now(); miniUntil = miniUntil > now ? 0 : now + MINI_TIME; });
+handlers.viewMode = () => { fullMap = !fullMap; };
+
+/** The whole map with everybody, in the free area between the buttons: beside them or above/below them. */
+function drawWhole(st, time) {
+  const [W, H] = R.mapSize(), fit = (w, h) => Math.min(w / (W + 10), h / (H + 10));
+  const beside = fit(sw - 280, sh), between = fit(sw, sh - 2 * 60);
+  R.drawScene(ctx, { x: 0, y: 0, w: sw, h: sh }, W / 2, H / 2, Math.max(beside, between), st, time);
+}
 
 const living = (st) => st.tanks.map((t, i) => t[3] && bySlot[i] ? i : -1).filter(i => i >= 0);
 function step(d) {
@@ -358,9 +368,10 @@ function step(d) {
 handlers.prev = () => step(-1); handlers.next = () => step(1);
 
 /** Middle of the close view. The camera glides when it changes to another tank. */
-function camera(st, id, dt) {
+function camera(st, id, dt, dead) {
   const [W, H] = R.mapSize(), [vw, vh] = viewSize(), t = st.tanks[id] || [W / 2, H / 2];
   const c = viewCenter(t[0], t[1], W, H, vw, vh);
+  if (dead) c[1] = Math.max(c[1], t[1] - vh / 2 + 85 * vh / sh); // keep the watched tank above the buttons
   if (focus && focus.id !== id) shift = [focus.c[0] - c[0], focus.c[1] - c[1]];
   else if (!focus) shift = [0, 0];
   focus = { id, c: [c[0] + shift[0], c[1] + shift[1]] };
@@ -382,15 +393,16 @@ function frame(now) {
   if (!paused) R.updateEffects(dt);
   const me = st.tanks[myId], dead = !(me && me[3]) && now - diedAt > 1000;
   if (dead) { const ids = living(st); if (!ids.includes(watching) && ids.length) watching = ids[0]; }
-  const cam = camera(st, dead && watching >= 0 ? watching : myId, dt), time = now / 1000;
-  const [W, H] = R.mapSize(), all = { x: 0, y: 0, w: sw, h: sh };
-  const close = (r, labels) => R.drawScene(ctx, r, cam.cx, cam.cy, r.w / cam.w, st, time, labels);
-  const whole = (r, labels) => R.drawScene(ctx, r, W / 2, H / 2, Math.min(r.w / (W + 10), r.h / (H + 10)), st, time, labels);
-  placeMini(dead);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  if (dead && fullMap) { whole(all, true); close(mini, false); }
-  else { close(all, true); if (dead) whole(mini, false); else R.drawMiniMap(ctx, mini, st, cam, dpr); }
-  if (!dead) drawStick();
+  const cam = camera(st, dead && watching >= 0 ? watching : myId, dt, dead), time = now / 1000;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (dead && fullMap) drawWhole(st, time);
+  else R.drawScene(ctx, { x: 0, y: 0, w: sw, h: sh }, cam.cx, cam.cy, sw / cam.w, st, time);
+  if (!dead) {
+    placeMini();
+    miniAlpha += ((now < miniUntil ? 1 : MINI_ALPHA) - miniAlpha) * Math.min(1, dt * 10);
+    R.drawMiniMap(ctx, mini, st, cam, dpr, miniAlpha);
+    drawStick();
+  }
   hud(st, dead);
 }
 function drawStick() {
@@ -428,7 +440,9 @@ function hud(st, dead) {
   put('msg', paused ? '' : msg);
 
   document.body.classList.toggle('dead', dead);
-  $('watch').classList.toggle('on', dead && !fullMap && st.phase !== 'matchover' && watching >= 0);
+  document.body.classList.toggle('full', dead && fullMap);
+  $('watch').classList.toggle('on', dead && st.phase !== 'matchover' && watching >= 0);
+  put('viewMode', T(fullMap ? 'watchPlayers' : 'wholeMap'));
   if (dead) put('watchName', T('watching') + ' ' + nameTag(watching));
   const weapon = me[4], key = weapon + ',' + me[5];
   if (shown.fire !== key) {

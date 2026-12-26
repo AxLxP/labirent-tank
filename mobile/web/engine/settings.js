@@ -25,8 +25,9 @@ export const C = {
   shield_time: 8, speed_time: 6, speed_mul: 1.6, invis_time: 5, aim_time: 8,
 };
 
-/** What a player (or bot) wants to do: move and turn are -1..1 (share of the full speed), f = fire held. */
-export const input = (m = 0, t = 0, f = false) => ({ m, t, f });
+/** What a player (or bot) wants to do: move and turn are -1..1 (share of the full speed), f = fire held.
+ *  With a direction d (map angle) instead, the tank turns there by itself and m (0..1) is only how fast it drives. */
+export const input = (m = 0, t = 0, f = false, d = null) => ({ m, t, f, d });
 
 // ---- phone version only ----
 export const MAPS = [[14, 9], [20, 13], [28, 18]]; // small, medium, large (columns, rows)

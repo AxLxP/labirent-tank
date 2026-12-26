@@ -181,7 +181,14 @@ export class Game {
       t.ptime -= dt;
       if (t.ptime <= 0) { t.passive = PW_NONE; t.ptime = 0; }
     }
-    F.simMove(this.W, this.P, t, inp.m, inp.t, t.passive === PW_SPEED ? C.speed_mul : 1, dt);
+    const mul = t.passive === PW_SPEED ? C.speed_mul : 1;
+    let { m, t: turn } = inp;
+    if (inp.d !== null) { // phone version: turn towards the direction; drive once it is within 60 degrees, faster the closer
+      const diff = F.normAngle(inp.d - t.a), most = C.turn_speed * (1 + (mul - 1) * 0.4) * dt;
+      turn = most > 0 ? F.clamp(diff / most, -1, 1) : 0;
+      m *= Math.max(0, Math.cos(diff) * 2 - 1);
+    }
+    F.simMove(this.W, this.P, t, m, turn, mul, dt);
     this.handleFire(i, dt);
     this.pickupItems(i);
   }
@@ -607,7 +614,7 @@ export class Game {
 
   setInput(i, m) {
     const f = (v) => F.clamp(+v || 0, -1, 1);
-    this.inputs[i] = input(f(m.m), f(m.r), !!m.f);
+    this.inputs[i] = Number.isFinite(m.d) ? input(Math.max(0, f(m.m)), 0, !!m.f, m.d) : input(f(m.m), f(m.r), !!m.f);
   }
   fire(i) { this.fireQ[i] = true; }
 

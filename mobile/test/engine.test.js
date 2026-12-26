@@ -78,6 +78,17 @@ test('joystick: speed and turning follow how far it is pushed', () => {
   near(go(0, 0.25)[1], C.turn_speed * DT / 4, 1e-6, 'slow turn'); near(go(9, -9)[1], -C.turn_speed * DT, 1e-6, 'limits');
   assert.deepStrictEqual(go('x', NaN), [0, 0]);
 });
+test('joystick by direction: the tank turns to it and drives there', () => {
+  const go = (d, m, sec, a = 0) => { const g = room(20, 13, [[10, 6], [0, 0]]), t = g.tanks[0], x = t.x, y = t.y; t.a = a; g.setInput(0, { m, d }); run(g, sec); return [t.x - x, t.y - y, t.a]; };
+  for (const start of [0, 1.5, 3, -2]) for (const d of [0, Math.PI / 2, -2.5, 3.1]) {
+    const [x, y, a] = go(d, 1, 1.5, start);
+    near(F.normAngle(a - d), 0, 1e-6, 'heading'); near(F.normAngle(Math.atan2(y, x) - d), 0, 0.35, 'way');
+    assert(Math.hypot(x, y) > 50);
+  }
+  assert.deepStrictEqual(go(1, 0, 1).slice(0, 2), [0, 0]); near(go(1, 0, 1)[2], 1, 1e-6, 'light push only turns');
+  near(go(0, 0.5, 1)[0], C.tank_speed / 2, 0.01, 'half speed'); near(go(0, -1, 1)[0], 0, 0, 'no driving away');
+  assert(Math.abs(go(Math.PI / 2, 1, 1)[0]) < 9, 'a turn must fit into a corridor');
+});
 test('camera stays near the map', () => {
   assert.deepStrictEqual(viewCenter(400, 250, 800, 520), [400, 250]);
   assert.deepStrictEqual(viewCenter(0, 520, 800, 520), [VIEW_W / 2 - 120, 545 - VIEW_H / 2]);

@@ -1,4 +1,4 @@
-// Drawing: the map with everything on it, for the big view and the small window. Tank, bullet and icon shapes are
+// Drawing: the map with everything on it, and the overview map. Tank, bullet and icon shapes are
 // the same as in the PC client (labirent_tank/static/index.html).
 import { C, K_GATLING, K_SHARD, K_BOMB, K_MISSILE, PW_LASER, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM } from './engine/settings.js';
 import { buildWorld, stepBounce, barrelClear } from './engine/physics.js';
@@ -270,8 +270,8 @@ function drawBullet(b, time) {
 
 // ---------------- The scene ----------------
 /** Draws the map into the rectangle r { x, y, w, h } (CSS pixels) with (cx, cy) in the middle at scale s.
- *  st: interpolated state (or null); labels: names above the tanks. */
-export function drawScene(c, r, cx, cy, s, st, time, labels = true) {
+ *  st: interpolated state (or null). */
+export function drawScene(c, r, cx, cy, s, st, time) {
   if (!maze) return;
   ctx = c;
   ctx.save();
@@ -325,7 +325,7 @@ export function drawScene(c, r, cx, cy, s, st, time, labels = true) {
       }
     }
     ctx.restore();
-    if (labels) drawLabels(st, s);
+    drawLabels(st, s);
   }
   for (const p of particles) {
     ctx.globalAlpha = p.life / p.max; ctx.fillStyle = p.c;
@@ -339,9 +339,9 @@ export function drawScene(c, r, cx, cy, s, st, time, labels = true) {
   ctx.restore();
 }
 
-/** Simple overview for the corner: walls, your team and the frame of what you see; never opponents. */
+/** Simple overview for the corner (alpha: how opaque): walls, your team and the frame of what you see; never opponents. */
 let miniWalls = null, miniKey = '';
-export function drawMiniMap(c, r, st, view, dpr) {
+export function drawMiniMap(c, r, st, view, dpr, alpha) {
   if (!maze) return;
   const s = Math.min(r.w / W, r.h / H), key = maze.id + ',' + s + ',' + dpr;
   if (key !== miniKey) { // the walls do not change during a round
@@ -355,11 +355,12 @@ export function drawMiniMap(c, r, st, view, dpr) {
   }
   c.save();
   c.translate(r.x, r.y);
-  c.globalAlpha = 0.85; c.drawImage(miniWalls, 0, 0, W * s, H * s); c.globalAlpha = 1;
+  c.globalAlpha = alpha; c.drawImage(miniWalls, 0, 0, W * s, H * s);
   c.beginPath(); c.rect(0, 0, W * s, H * s); c.clip();
   c.fillStyle = 'rgba(47,127,214,.16)'; c.strokeStyle = '#2f7fd6'; c.lineWidth = 1.2;
   const x = (view.cx - view.w / 2) * s, y = (view.cy - view.h / 2) * s;
   c.fillRect(x, y, view.w * s, view.h * s); c.strokeRect(x, y, view.w * s, view.h * s);
+  c.globalAlpha = Math.max(alpha, 0.7);
   if (st) st.tanks.forEach((t, i) => {
     if (!t[3] || !friend(i)) return;
     c.fillStyle = colorOf(i); c.strokeStyle = '#fff'; c.lineWidth = i === myId ? 1.4 : 0.6;

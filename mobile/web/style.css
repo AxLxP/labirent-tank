@@ -48,10 +48,9 @@ header .go { min-width: 130px; }
 
 /* game screen: lets touches through to the canvas except on its buttons */
 #game { padding: 0; pointer-events: none; }
-#game button, #game .panel, #mini.tap { pointer-events: auto; }
+#game button, #game .panel, #mini { pointer-events: auto; }
 #game > * { position: absolute; }
-#mini { top: 8px; left: var(--l); border-radius: 6px; border: 1px solid rgba(255,255,255,.5); }
-#mini.tap { border: 2px solid #6fb1f5; }
+#mini { top: 8px; left: var(--l); }
 #top { top: 8px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; padding: 4px 14px; border-radius: 10px;
   background: rgba(12,14,18,.72); font-weight: 700; font-variant-numeric: tabular-nums; }
 #right { top: 8px; right: var(--r); display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
@@ -60,9 +59,14 @@ header .go { min-width: 130px; }
 #msg { top: 26%; left: 50%; transform: translateX(-50%); text-align: center; font-size: 22px; font-weight: 800; padding: 8px 20px; border-radius: 12px; background: rgba(12,14,18,.75); white-space: nowrap; }
 #msg small { display: block; font-size: 13px; font-weight: 400; opacity: .8; }
 #msg:empty, #passive:empty { display: none; }
-#watch { bottom: 12px; left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 10px; background: rgba(12,14,18,.75); border-radius: 12px; }
+#watch { bottom: 12px; left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 8px; }
+#watch div { display: flex; align-items: center; gap: 6px; background: rgba(12,14,18,.75); border-radius: 12px; }
 #watch.on { display: flex; }
-#watch span { min-width: 150px; text-align: center; font-size: 14px; }
+#watch span { min-width: 140px; text-align: center; font-size: 14px; white-space: nowrap; }
+#viewMode { background: rgba(47,127,214,.85); white-space: nowrap; font-size: 14px; padding: 0 12px; }
+/* whole map: everything moves into the corners, next to the map */
+.full #watch div { display: none; } .full #watch { left: auto; right: var(--r); transform: none; }
+.full #top { left: var(--l); transform: none; }
 #fire { right: calc(var(--r) + 14px); bottom: 22px; width: calc(96px * var(--k)); height: calc(96px * var(--k)); border-radius: 50%; padding: 0;
   background: rgba(200,60,50,.55); border: 2px solid rgba(255,255,255,.7); touch-action: none; }
 #fire.down { background: rgba(230,80,60,.9); }
@@ -73,7 +77,7 @@ header .go { min-width: 130px; }
 #passive img { width: 30px; }
 .swap #fire { right: auto; left: calc(var(--l) + 14px); }
 .swap #passive { right: auto; left: calc(var(--l) + 34px + 96px * var(--k)); }
-.dead #fire, .dead #passive { display: none; }
+.dead #fire, .dead #passive, .dead #mini { display: none; }
 .panel { display: none; inset: 0; margin: auto; width: min(460px, 90%); height: fit-content; max-height: 92%; overflow-y: auto; touch-action: pan-y;
   background: rgba(20,23,29,.95); border: 1px solid #44505f; border-radius: 14px; padding: 14px 18px; }
 .panel.on { display: block; }
