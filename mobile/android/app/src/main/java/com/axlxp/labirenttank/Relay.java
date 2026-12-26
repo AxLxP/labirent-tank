@@ -28,8 +28,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Players send and receive plain messages. Messages to/from the host carry a prefix:
  *   relay -> host:  "+7|ip" player 7 connected, "-7|" player 7 left, "7|text" message from player 7
  *   host -> relay:  "7|text" to player 7, "*|text" to everybody, "~|text" to everybody but droppable
- *                   (skipped for a player whose connection is behind), "!7|" disconnect player 7,
- *                   "." keep-alive
+ *                   (skipped for a player whose connection is behind), "~7|text" the same for one player,
+ *                   "!7|" disconnect player 7, "." keep-alive
  *
  * Plain Java without Android classes, so it can be tested on a computer (mobile/test).
  */
@@ -165,21 +165,21 @@ public final class Relay {
         while (bar < m.length && bar < 12 && m[bar] != '|') bar++;
         if (bar == 0 || bar >= m.length || m[bar] != '|') return; // "." keep-alive or malformed
         byte kind = m[0];
-        if (kind == '*' || kind == '~') {
+        if (kind == '*' || (kind == '~' && bar == 1)) {
             byte[] f = frame(1, m, bar + 1);
             for (Conn c : clients.values()) c.sendFrame(f, kind == '*');
             return;
         }
-        boolean kick = kind == '!';
+        boolean kick = kind == '!', droppable = kind == '~';
         int id = 0;
-        for (int i = kick ? 1 : 0; i < bar; i++) {
+        for (int i = kick || droppable ? 1 : 0; i < bar; i++) {
             if (m[i] < '0' || m[i] > '9') return;
             id = id * 10 + (m[i] - '0');
         }
         Conn c = clients.get(id);
         if (c == null) return;
         if (kick) c.close();
-        else c.sendFrame(frame(1, m, bar + 1), true);
+        else c.sendFrame(frame(1, m, bar + 1), !droppable);
     }
 
     private static byte[] text(String s) {

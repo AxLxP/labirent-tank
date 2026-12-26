@@ -279,6 +279,13 @@ A separate, self-contained version for phones; the Python version does not chang
   know gets a lesson, or goes into one, in the same change** (owner's wish); a test plays through all of them.
 - **Test area:** `engine/practice.js` (`Practice extends Game`), opened from the settings ("Try it out") and going back to them: a small
   maze, standing targets, one of every power-up; theme, storm and maze change while playing. Owner's wish: players test their settings there.
+- **Tournament:** `engine/cup.js`. `Cup extends Game` is what `host.js` always runs: normally the plain game with its lobby
+  (`opt.mode` 0 free-for-all, 1 teams, 2 tournament 1v1, 3 tournament 2v2). A tournament makes one `CupMatch` (a small `Game` with
+  its own maze) per match of the stage and steps them all; slot numbers are the same in the lobby and in every match. Everybody gets
+  only the messages of the match he sees (`view`, `sendMany`, relay prefix `~id|`); the message `cup` carries the whole tree, the
+  state has `cup` (`m` match, `g` golden hit, `w` winner side, `run`, `f` fast forward possible). `mazeId` is different in every match.
+  Client -> game: `watch` (next match), and from the host `next` (start now), `fast`, `cupteam {s, v}`, `cuplots`.
+  The tree and the podium are built in `bracket.js`.
 - **Done:** connection test, engine, single player, rooms; the owner played both modes on a Redmi Note 13 (host) and a Galaxy
   Tab S6 Lite without any stutter, and is happy with the controls. **Next:** `mobile/TODO.md`, which records the
   owner's wishes: start an item only when the owner asks for it.
@@ -313,6 +320,11 @@ A separate, self-contained version for phones; the Python version does not chang
   obvious where bullets bounce; tracks and craters that fit the ground. As little work per frame as possible.
 - Storms that fit the theme (downpour, sandstorm, blizzard, fog) come up suddenly and make seeing harder, for more competition;
   on or off is chosen when the match is set up. No real-time light and shadows.
+- Tournament like a world cup: 1v1, or 2v2 where the teams advance and are ranked. Knockout, all matches of a stage at the same
+  time, whoever is finished watches; the losers of the semi-finals play for the 3rd place just before the final. Bots fill up to 4, 8
+  or 16 tanks. 2v2: the host puts the teams together or leaves them to the lot. Proposed by the assistant and accepted: 1/2/3/5 rounds
+  to win, a match clock (then the leader goes through, after a tie a golden hit, then a lot), people are drawn apart from each other,
+  a bot takes over for somebody who leaves, fast forward when only bots are playing.
 - Behind the menu: pictures of the game that fade into each other, not a live game.
 - Sounds are deep and full, not shrill. Phone speakers hardly play anything below 250 Hz, so the weight must come from 200-600 Hz.
 - The host's phone must not get too much work; bot computations can be spread over the connected phones if needed.

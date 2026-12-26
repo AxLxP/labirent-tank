@@ -4,6 +4,7 @@ import assert from 'assert';
 import fs from 'fs';
 import { Game } from '../web/engine/game.js';
 import { Bot } from '../web/engine/bot.js';
+import { Cup, matchTime } from '../web/engine/cup.js';
 import { Practice } from '../web/engine/practice.js';
 import { Tutorial, LESSONS } from '../web/engine/tutorial.js';
 import { synth } from '../web/sound.js';
@@ -282,6 +283,91 @@ test('map picture: painted again in the next game, although its maze has the sam
   assert.strictEqual(a.id, b.id);
   assert(paints(a, 1) && !paints(a, 1) && paints(b, 2));
   delete globalThis.document; delete globalThis.Path2D;
+});
+/** Tournament with these many people (they do nothing) and bots; the messages each slot got. */
+function cupGame(people, mode, seed, opt = {}) {
+  const got = {}, all = [];
+  const g = new Cup({ random: lcg(seed), broadcast: (m) => all.push(m), sendMany: (to, m) => to.forEach(i => (got[i] = got[i] || []).push(m)) });
+  for (let k = 0; k < people; k++) g.join('P' + k);
+  g.message(0, { t: 'settings', v: { mode, map: 0, wins: 1, level: 1, ...opt } });
+  return { g, got, all };
+}
+const cupRun = (g, sec, until) => { for (let n = 0; n < sec * 60; n++) { if (until()) return true; g.step(DT); } return until(); };
+/** Lets side `side(match)` win every round at once. */
+const decide = (g, side) => { for (const m of g.cup.live) if (m.phase === 'playing') m.hitTank(m.sides[1 - side(m)][0], m.sides[side(m)][0]), m.sides[1 - side(m)][1] !== undefined && m.hitTank(m.sides[1 - side(m)][1], m.sides[side(m)][0]); };
+
+test('tournament: draw, stages, 3rd place and ranking for every size', () => {
+  for (const [people, mode, ents, stages] of [[1, 2, 4, 2], [5, 2, 8, 3], [9, 2, 16, 4], [1, 3, 2, 1], [6, 3, 4, 2], [16, 3, 8, 3]]) {
+    const { g, got } = cupGame(people, mode, people + mode);
+    g.message(0, { t: 'start' });
+    const c = g.cup;
+    assert(c.phase === 'draw' && c.ents.length === ents && c.ms.length === (ents === 2 ? 1 : ents) && c.legs.length === (ents === 2 ? 1 : stages + 1));
+    assert.strictEqual(new Set(c.ents.flatMap(e => e.slots)).size, mode === 3 ? 2 * ents : ents);
+    if (mode === 2 && people <= ents / 2) for (const m of c.ms.filter(m => m.st === 0)) assert([m.a, m.b].filter(e => g.slots[c.ents[e].slots[0]].bot < 0).length <= 1, 'people met in the first stage');
+    assert(cupRun(g, 200, () => { if (c.phase === 'play') decide(g, () => 0); return c.phase === 'end'; }), 'no end');
+    const rank = g.ranking(), places = rank.map(r => r[0]);
+    assert.strictEqual(new Set(rank.map(r => r[2])).size, ents);
+    assert.deepStrictEqual(places, { 2: [1, 2], 4: [1, 2, 3, 4], 8: [1, 2, 3, 4, 5, 5, 5, 5], 16: [1, 2, 3, 4, 5, 5, 5, 5, 9, 9, 9, 9, 9, 9, 9, 9] }[ents]);
+    if (ents > 2) assert(c.legs[c.legs.length - 2].length === 1 && c.ms[c.legs[c.legs.length - 2][0]].third); // just before the final
+    for (let i = 0; i < people; i++) assert.strictEqual(got[i].filter(m => m.t === 'cup').pop().rank.length, ents);
+    g.message(0, { t: 'lobby' });
+    assert(g.phase === 'lobby' && !g.cup && g.count() === people && !g.inMatch);
+    g.message(0, { t: 'start' }); assert(g.cup.phase === 'draw'); // once more
+  }
+});
+test('tournament: everybody sees his own match, then others; input goes to it', () => {
+  const { g, got } = cupGame(2, 2, 5); // two people, two bots: they are in different semi-finals
+  g.message(0, { t: 'start' }); g.message(1, { t: 'next' }); g.step(DT); assert(g.cup.phase === 'draw'); // host only
+  g.message(0, { t: 'next' }); g.step(DT); assert(g.cup.phase === 'play');
+  const [a, b] = [g.matchOf(0), g.matchOf(1)];
+  assert(a !== b && g.cup.view.get(0) === a && g.cup.view.get(1) === b && a.mazeId !== b.mazeId);
+  assert.strictEqual(got[0].filter(m => m.t === 'maze').pop().id, a.mazeId);
+  assert(cupRun(g, 5, () => a.phase === 'playing'));
+  const x = a.tanks[0].a; g.setInput(0, { m: 0, r: 1 }); g.step(DT); assert(a.tanks[0].a !== x);
+  g.message(0, { t: 'watch' }); assert(g.cup.view.get(0) === a); // not while playing
+  got[0].length = got[1].length = 0; g.sendStates(7);
+  assert(got[0][0].st === 7 && got[0][0].maze === a.mazeId && got[1][0].maze === b.mazeId);
+  a.hitTank(a.sides.flat().find(i => i !== 0), 0); // player 0 wins his match and watches the other one
+  assert(cupRun(g, 12, () => g.cup.view.get(0) === b)); assert(a.winner >= 0 && b.winner < 0 && !g.canFast());
+  g.message(0, { t: 'fast' }); assert(!g.cup.fast);
+  g.leave(1); assert(g.slots[1].bot >= 0 && b.bots[1] && g.canFast()); // a bot takes over, only bots are playing
+  g.message(0, { t: 'fast' }); assert(g.cup.fast);
+  assert(cupRun(g, 60, () => g.cup.phase === 'break')); assert(!g.cup.ms.some(m => m.st === 0 && m.w < 0));
+  const late = g.join('Late'); g.welcome(late); assert(got[late].some(m => m.t === 'cup'));
+  assert(cupRun(g, 20, () => g.cup.phase === 'play')); assert(g.cup.view.get(late)); g.leave(late); assert(!g.slots[late]);
+  g.message(0, { t: 'lobby' }); assert.strictEqual(g.count(), 1); // only player 0 is still here
+});
+test('tournament: clock, golden hit and lot', () => {
+  const { g } = cupGame(1, 2, 3, { wins: 2 }); g.message(0, { t: 'start' }); g.message(0, { t: 'next' }); g.step(DT);
+  const m = g.matchOf(0); for (const x of g.cup.live) x.bots.fill(null); // nobody moves
+  const total = matchTime(2);
+  assert(cupRun(g, total + 10, () => m.golden)); assert(m.winner < 0 && m.clock > 40);
+  assert(cupRun(g, 60, () => m.winner >= 0)); assert(m.lot && m.points(0) === m.points(1));
+  assert(cupRun(g, 20, () => g.cup.phase === 'break') && cupRun(g, 20, () => g.cup.phase === 'play'));
+  const n = g.cup.live[0], [p, q] = [n.sides[0][0], n.sides[1][0]]; n.bots.fill(null);
+  assert(cupRun(g, 9, () => n.phase === 'playing')); n.hitTank(p, q); n.clock = 0.01; // 0:1 when time is up
+  assert(cupRun(g, 15, () => n.winner >= 0)); assert(n.winner === 1 && !n.lot && !n.golden);
+});
+test('tournament: the host puts teams of two together, the rest by lot', () => {
+  const { g } = cupGame(5, 3, 9);
+  for (const [s, v] of [[0, 2], [3, 2], [4, 2], [1, 4]]) g.message(0, { t: 'cupteam', s, v }); // 4 does not fit any more
+  g.message(1, { t: 'cupteam', s: 1, v: 1 }); // not the host
+  assert.deepStrictEqual(g.roster().players.map(p => p.ct), [2, 4, 0, 2, 0]);
+  g.message(0, { t: 'start' });
+  const team = (no) => g.cup.ents.find(e => e.no === no).slots;
+  assert.deepStrictEqual(team(2).slice().sort(), [0, 3]); assert(team(4).includes(1) && g.cup.ents.every(e => e.slots.length === 2));
+  g.message(0, { t: 'next' }); g.step(DT); const m = g.matchOf(0); assert(m.has(3) && m.sameTeam(0, 3) && m.opt.mode === 1);
+});
+test('tournament: bots play it to the end; fast forward and speed', () => {
+  for (const [mode, seed] of [[2, 1], [3, 2]]) {
+    const { g } = cupGame(1, mode, seed, { wins: 1, level: 2 }); for (let k = 0; k < 15; k++) g.message(0, { t: 'addbot', v: 2 });
+    g.message(0, { t: 'start' }); g.message(0, { t: 'next' }); g.step(DT); g.leave(0); // only bots
+    const ms = []; for (let n = 0; n < 900; n++) { const t = performance.now(); g.step(DT); if (g.cup.phase === 'play') { g.sendStates(0); ms.push(performance.now() - t); } }
+    ms.sort((a, b) => a - b); console.log(`   16 bots, ${mode === 2 ? '1v1' : '2v2'}: average ${(ms.reduce((a, b) => a + b, 0) / ms.length).toFixed(2)} ms, 95%: ${ms[Math.floor(ms.length * 0.95)].toFixed(2)}, 99%: ${ms[Math.floor(ms.length * 0.99)].toFixed(2)}`);
+    g.host = 0; const t = performance.now(); let steps = 0;
+    while (g.cup.phase !== 'end' && steps < 20000) { if (g.cup.phase === 'play' && !g.cup.fast) g.message(0, { t: 'fast' }); g.step(DT); steps++; }
+    assert.strictEqual(g.cup.phase, 'end'); console.log(`   the rest fast: ${((performance.now() - t) / 1000).toFixed(1)} s of computing, times ${g.cup.ms.map(m => m.sa + ':' + m.sb + (m.lot ? 'L' : '')).join(' ')}`);
+  }
 });
 test('long matches: numbers stay sane and rounds end by hits', () => {
   for (const [map, n, team] of [[0, 2, false], [1, 4, false], [1, 2, false], [2, 8, false], [2, 6, true], [2, 2, false]]) {

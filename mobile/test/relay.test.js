@@ -54,6 +54,10 @@ async function main() {
   await until(() => a.got.length === 120, 'state messages');
   assert.deepStrictEqual(a.got.map(s => parseInt(s, 10)), [...Array(120).keys()]);
 
+  a.got.length = b.got.length = 0;
+  host.send('~1|droppable, only a'); await until(() => a.got.length === 1, 'droppable message to one player');
+  assert.deepStrictEqual([a.got, b.got], [['droppable, only a'], []]);
+
   host.got.length = 0;
   host.send('!2|'); await until(() => b.closed && host.got.includes('-2|'), 'kick');
   a.send('z'.repeat(70000)); await until(() => a.closed && host.got.includes('-1|'), 'message too big');

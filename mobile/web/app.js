@@ -9,6 +9,8 @@ import { changes } from './changes.js';
 import { THEMES } from './ground.js';
 import { stormName } from './storm.js';
 import { stormSound, setSound, unlockSound, silence, play, vibrate } from './sound.js';
+import { CUP1, CUP2, cupSize, matchTime } from './engine/cup.js';
+import { treeHtml, rankHtml, drawLines, stageName, entrantName } from './bracket.js';
 import { T, esc, lang, setLang, prefs } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -75,7 +77,7 @@ function mapPicker(act, value, enabled = true) {
 }
 
 // ---------------------------------------------------------------- menu and settings
-const savedSingle = { bots: 1, level: 1, map: 0, target: 5, time: 90, theme: THEME_RANDOM, weather: false, ...prefs.get('single', {}) };
+const savedSingle = { mode: 0, size: 8, wins: 3, bots: 1, level: 1, map: 0, target: 5, time: 90, theme: THEME_RANDOM, weather: false, ...prefs.get('single', {}) };
 const savedRoom = { theme: THEME_RANDOM, ...prefs.get('roomOpt', {}) };
 let layout = { swap: false, k: 1, tank: false, back: true, full: true, ...prefs.get('layout', {}) };
 let feel = { volume: 2, vibrate: true, flash: true, trail: true, sparks: true, shake: true, tracks: true, marks: true, glow: true, themes: true, depth: 2, slides: true, ...prefs.get('feel', {}) };
@@ -170,22 +172,25 @@ const manyWarning = (n, map) => n > MANY ? `<div class="warn">${T('many', MANY)}
 const themeStepper = (act, v, enabled) => stepper(T('theme'), act, named(T('themes')), v, enabled);
 const weatherStepper = (act, v, enabled) => stepper(T('weather'), act, [[false, T('off')], [true, T('on')]], v, enabled) + (v ? `<div class="note">${T('weatherNote')}</div>` : '');
 
+const WINS = () => [1, 2, 3, 5].map(n => [n, T('nRounds', n)]);
+const cupNote = (wins) => `<div class="note">${T('cupNote', wins, matchTime(wins))}</div>`;
+
 // ---------------------------------------------------------------- single player
 function drawSingle() {
-  const o = savedSingle;
-  $('singleBody').innerHTML = `<div class="cols"><div>` +
-    stepper('Bot', 'sBots', Array.from({ length: SLOTS - 1 }, (_, i) => [i + 1, String(i + 1)]), o.bots) + manyWarning(o.bots + 1, o.map) +
+  const o = savedSingle, kind = stepper(T('kind'), 'sMode', [0, CUP1, CUP2].map(n => [n, T('kinds')[n]]), o.mode);
+  $('singleBody').innerHTML = `<div class="cols"><div>` + kind + (o.mode ? stepper(T('entrants'), 'sSize', [4, 8, 16].map(n => [n, String(n)]), o.size) + manyWarning(o.size) +
+    stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) + stepper(T('winsLabel'), 'sWins', WINS(), o.wins) + cupNote(o.wins) + themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather) : stepper('Bot', 'sBots', Array.from({ length: SLOTS - 1 }, (_, i) => [i + 1, String(i + 1)]), o.bots) + manyWarning(o.bots + 1, o.map) +
     stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) +
     stepper(T('target'), 'sTarget', TARGETS.map(n => [n, targetText(n, o.bots === 1)]), o.target) +
-    stepper(T('time'), 'sTime', TIME_OPTIONS(), o.time) + themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather) + `</div><div class="wide">` + mapPicker('sMap', o.map) + '</div></div>';
+    stepper(T('time'), 'sTime', TIME_OPTIONS(), o.time) + themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather)) + `</div><div class="wide">` + mapPicker('sMap', o.map) + '</div></div>';
   drawPreviews($('singleBody').querySelector('.maps'), o.theme);
 }
-for (const [act, key] of [['sBots', 'bots'], ['sLevel', 'level'], ['sTarget', 'target'], ['sMap', 'map'], ['sTime', 'time'], ['sTheme', 'theme'], ['sWeather', 'weather']]) {
+for (const [act, key] of [['sMode', 'mode'], ['sSize', 'size'], ['sWins', 'wins'], ['sBots', 'bots'], ['sLevel', 'level'], ['sTarget', 'target'], ['sMap', 'map'], ['sTime', 'time'], ['sTheme', 'theme'], ['sWeather', 'weather']]) {
   handlers[act] = (v) => { savedSingle[key] = JSON.parse(v); prefs.set('single', savedSingle); drawSingle(); };
 }
 handlers.startSingle = () => {
   const o = savedSingle;
-  startWorker({ bots: Array(o.bots).fill(o.level), opt: { mode: 0, time: o.time, target: o.target, map: o.map, theme: o.theme, weather: o.weather } }, 'single');
+  startWorker({ bots: Array(o.mode ? o.size - 1 : o.bots).fill(o.level), opt: { mode: o.mode, wins: o.wins, level: o.level, ff: false, time: o.time, target: o.target, map: o.map, theme: o.theme, weather: o.weather } }, 'single');
 };
 
 // ---------------------------------------------------------------- rooms: open, find, connect
@@ -245,7 +250,7 @@ function leave(why) {
   const kind = special || (link && link.kind);
   special = '';
   if (link) link.close();
-  link = null; joined = false; roster = null; snaps = []; paused = false;
+  link = null; joined = false; roster = null; snaps = []; paused = false; setCup(null);
   if (kind === 'single' && !why) { show('single'); drawSingle(); } else if (kind === 'practice' && !why) { show('settings'); drawSettings(); $('settingsBody').scrollTop = settingsAt; } else show('menu');
   $('menuWarn').textContent = why ? T(why) : '';
 }
@@ -260,7 +265,8 @@ function receive(m) {
     if (link.kind === 'single') { link.send({ t: 'start' }); }
   } else if (m.t === 'closed') leave('lost');
   else if (!joined) return;
-  else if (m.t === 'maze') { R.setMaze(m); resetClock(); focus = null; }
+  else if (m.t === 'cup') setCup(m);
+  else if (m.t === 'maze') { if (cup) { lastFx = -1; watching = -1; } R.setMaze(m); resetClock(); focus = null; }
   else if (m.t === 'state') onState(m);
   else if (m.t === 'pong') { const d = performance.now() - m.c; ping = ping ? ping * 0.8 + d * 0.2 : d; }
   else if (m.t === 'roster') onRoster(m);
@@ -270,6 +276,7 @@ setInterval(() => { if (joined) link.send({ t: 'ping', c: performance.now() }); 
 function onRoster(m) {
   const was = roster && roster.inMatch;
   roster = m;
+  if (!m.inMatch) setCup(null);
   bySlot = Object.fromEntries(m.players.map(p => [p.s, p]));
   R.setPlayers(bySlot, myId, m.opt.mode === 1);
   if (m.inMatch) { if (screen !== 'game') show('game'); if ($('list').classList.contains('on')) drawList(); }
@@ -280,32 +287,33 @@ function onRoster(m) {
 // ---------------------------------------------------------------- room screen
 const isHost = () => roster && roster.host === myId;
 function drawRoom() {
-  const { opt, players } = roster, host = isHost(), teams = opt.mode === 1;
+  const { opt, players } = roster, host = isHost(), teams = opt.mode === 1, isCup = opt.mode >= CUP1, pairs = opt.mode === CUP2;
   let info = '';
   if (link.kind === 'host') {
     const ips = (LT.ips() || '').split(',').filter(Boolean);
     info = ips.length ? T('address') + ': <b>' + ips.map(ip => esc(ip + ':' + link.port)).join(' · ') + '</b>' : T('noNet');
   }
   const why = roster.cannotStart, hostName = (bySlot[roster.host] || { n: '' }).n;
-  $('roomInfo').innerHTML = [info, why ? T(why) : host ? '' : esc(T('waitHost', hostName))].filter(Boolean).join('<br>');
+  $('roomInfo').innerHTML = [info, isCup ? T('cupFill', cupSize(players.length), cupSize(players.length) - players.length) : '', why ? T(why) : host ? '' : esc(T('waitHost', hostName))].filter(Boolean).join('<br>');
   $('bStart').style.display = host ? '' : 'none';
   $('bStart').disabled = !!why;
-  $('roomPlayers').innerHTML = `<h3>${T('players')} ${players.length}/${SLOTS}</h3>` + manyWarning(players.length, opt.map) + players.map(p => {
+  $('roomPlayers').innerHTML = `<h3>${T('players')} ${players.length}/${SLOTS}</h3>` + manyWarning(players.length, isCup ? -1 : opt.map) + players.map(p => {
     const bot = p.bot >= 0, tag = p.s === myId ? T('you') : p.s === roster.host ? T('hostTag') : '';
     const canTeam = teams && opt.pick === 0 && (host || p.s === myId);
     return `<div class="pl"><i style="background:${esc(p.c)}"></i><span>${esc(p.n)} <small>${tag}</small></span>` +
+      (pairs ? `<button data-act="cupTeam" data-v="${p.s}"${host ? '' : ' disabled'}>${T('cupTeam', p.ct)}</button>` : '') +
       (canTeam ? `<button data-act="team" data-v="${p.s}">&#8644;</button>` : '') +
       (bot ? `<button data-act="botLevel" data-v="${p.s}"${host ? '' : ' disabled'}>${T('levels')[p.bot]}</button>` : '') +
       (bot && host ? `<button data-act="rmBot" data-v="${p.s}">&#10005;</button>` : '') + '</div>';
-  }).join('') + (host && players.length < SLOTS ? `<button data-act="addBot">+ ${T('addBot')}</button>` : '');
+  }).join('') + (host && players.length < SLOTS ? `<button data-act="addBot">+ ${T('addBot')}</button>` : '') + (host && pairs && players.some(p => p.ct) ? `<button data-act="allLots">${T('allLots')}</button>` : '');
   const st = (label, key, options) => stepper(T(label), 'opt_' + key, options, opt[key], host);
-  $('roomOpts').innerHTML = mapPicker('opt_map', opt.map, host) + themeStepper('opt_theme', opt.theme, host) + weatherStepper('opt_weather', opt.weather, host) + st('mode', 'mode', [[0, T('ffa')], [1, T('teams')]]) +
-    (teams ? st('split', 'pick', [[0, T('splitPick')], [1, T('splitAuto')]]) + st('ff', 'ff', [[false, T('off')], [true, T('on')]]) : '') +
-    st('time', 'time', TIME_OPTIONS()) +
-    st('target', 'target', TARGETS.map(n => [n, targetText(n, teams || players.length === 2)]));
+  $('roomOpts').innerHTML = st('kind', 'mode', named(T('kinds'))) + mapPicker('opt_map', opt.map, host) + themeStepper('opt_theme', opt.theme, host) + weatherStepper('opt_weather', opt.weather, host) +
+    (teams ? st('split', 'pick', [[0, T('splitPick')], [1, T('splitAuto')]]) : '') + (teams || pairs ? st('ff', 'ff', [[false, T('off')], [true, T('on')]]) : '') +
+    (isCup ? st('winsLabel', 'wins', WINS()) + st('fillLevel', 'level', named(T('levels'))) + cupNote(opt.wins) : st('time', 'time', TIME_OPTIONS()) +
+    st('target', 'target', TARGETS.map(n => [n, targetText(n, teams || players.length === 2)])));
   drawPreviews($('roomOpts').querySelector('.maps'), opt.theme);
 }
-for (const key of ['map', 'theme', 'weather', 'mode', 'pick', 'ff', 'time', 'target']) {
+for (const key of ['map', 'theme', 'weather', 'mode', 'pick', 'ff', 'time', 'target', 'wins', 'level']) {
   handlers['opt_' + key] = (v) => {
     const value = { [key]: JSON.parse(v) };
     prefs.set('roomOpt', Object.assign(savedRoom, value));
@@ -317,6 +325,51 @@ handlers.addBot = () => link.send({ t: 'addbot', v: addLevel });
 handlers.rmBot = (s) => link.send({ t: 'rmbot', s: +s });
 handlers.botLevel = (s) => { addLevel = (bySlot[s].bot + 1) % 4; link.send({ t: 'botlevel', s: +s, v: addLevel }); };
 handlers.team = (s) => { const v = 1 - bySlot[s].tm; link.send(+s === myId ? { t: 'team', v } : { t: 'setteam', s: +s, v }); };
+handlers.cupTeam = (s) => { // the next team that still has a place; 0: by lot
+  const ps = roster.players, n = cupSize(ps.length) / 2, free = (v) => v === 0 || ps.filter(p => p.s !== +s && p.ct === v).length < 2;
+  let v = bySlot[s].ct;
+  do v = (v + 1) % (n + 1); while (!free(v));
+  link.send({ t: 'cupteam', s: +s, v });
+};
+handlers.allLots = () => link.send({ t: 'cuplots' });
+
+// ---------------------------------------------------------------- tournament (engine/cup.js, bracket.js)
+let cup = null, cupAt = 0, cupShown = '', goldenSeen = false;
+function setCup(m) {
+  const was = cup && cup.phase;
+  cup = m; cupAt = performance.now();
+  if (!m) { $('cup').classList.remove('on'); $('cup').innerHTML = ''; cupShown = ''; return; }
+  if (m.phase !== was) {
+    $('cup').classList.toggle('on', m.phase !== 'play');
+    if (m.phase !== 'play') { release(); if (paused) closePanels(); }
+    if (m.phase === 'end') play('win');
+  }
+  if ($('cup').classList.contains('on')) drawCup();
+}
+function drawCup() {
+  const wait = cup.phase === 'draw' || cup.phase === 'break', end = cup.phase === 'end', left = Math.max(0, Math.ceil(cup.left - (performance.now() - cupAt) / 1000));
+  const title = end ? T('cupEnd') : wait ? (cup.phase === 'draw' ? T('cupDraw') + ' · ' : '') + T('cupNext', stageName(cup, cup.ms[cup.leg[0]]), left) : T('cupNow');
+  const b = (act, t, cls = '') => `<button data-act="${act}" class="${cls}">${T(t)}</button>`;
+  const buttons = (end && isHost() ? b('toLobby', 'cupDone', 'go') : '') + (wait && isHost() ? b('cupNow', 'startNow', 'go') : '') + (cup.phase === 'play' ? b('list', 'close', 'go') : b('menu', 'menu'));
+  const small = end ? '' : cup.phase === 'play' ? `${T('net')}: ${ping.toFixed(0)} ms · ${T('fps')}: ${fps.toFixed(0)}` : `${T('winsLabel')}: ${T('nRounds', cup.wins)}`;
+  const seen = shownState && shownState.cup && cup.phase === 'play' ? shownState.cup.m : -1, body = end ? rankHtml(cup, myId) : treeHtml(cup, myId, seen);
+  if (!$('cupBody')) $('cup').innerHTML = '<header></header><div id="cupBody"></div>';
+  const head = $('cup').firstChild, html = `<h2>${title}<small>${small}</small></h2>${buttons}`;
+  if (head.html !== html) { head.html = html; head.innerHTML = html; }
+  if (cupShown !== body) { cupShown = body; $('cupBody').innerHTML = body; if (!end) drawLines($('cupBody'), cup); }
+}
+setInterval(() => { if (paused) cupAt += 250; if (cup && $('cup').classList.contains('on')) drawCup(); }, 250);
+handlers.cupNow = () => link.send({ t: 'next' });
+handlers.nextMatch = () => link.send({ t: 'watch' });
+handlers.fast = () => link.send({ t: 'fast' });
+/** Message at the end of a match: what the result means for you, or who won. */
+function cupResult(st) {
+  const m = cup.ms[st.cup.m], won = st.cup.w ? m.b : m.a, mine = cup.ents.findIndex(e => e.s.includes(myId)), end = Math.max(...cup.ms.map(x => x.st));
+  const note = st.cup.lot ? `<small>${T('lotWon')}</small>` : '';
+  if (mine !== m.a && mine !== m.b) return T('goesOn', entrantName(cup.ents[won])) + note;
+  const win = mine === won;
+  return (m.st === end ? T('placed')[(m.third ? 3 : 1) + !win] : win ? T('through') : m.st === end - 1 && cup.ms.length > 1 ? T('forThird') : T('out')) + note;
+}
 handlers.startMatch = () => link.send({ t: 'start' });
 
 // ---------------------------------------------------------------- state buffer and interpolation
@@ -488,7 +541,7 @@ function frame(now) {
   const cam = camera(st, dead && watching >= 0 ? watching : myId, dt, dead), time = now / 1000;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   R.setCloseScale(sw / cam.w * dpr);
-  stormSound(stormName(R.theme()), paused || st.phase === 'matchover' ? 0 : st.storm);
+  stormSound(stormName(R.theme()), paused || st.phase === 'matchover' || (cup && cup.phase !== 'play') ? 0 : st.storm);
   const [shx, shy] = R.shakeOffset(time), eye = st.tanks[dead && watching >= 0 ? watching : myId];
   if (dead && fullMap) drawWhole(st, time);
   else R.drawScene(ctx, { x: 0, y: 0, w: sw, h: sh }, cam.cx + shx, cam.cy + shy, sw / cam.w, st, time, eye && [eye[0], eye[1]]);
@@ -553,6 +606,16 @@ function hud(st, dead) {
     msg = (v.lastIndexOf(best) !== first ? T('draw') : esc(T('matchWon', teams ? T('teamNames')[first] : ps[first].n))) + `<small>${T('backLobby')}</small>`;
   } else if (!st.part[myId]) msg = `<small>${T('late')}</small>`;
   if (st.tut || st.practice) msg = '';
+  if (st.cup && cup) {
+    const m = cup.ms[st.cup.m], playing = st.part[myId];
+    if (st.phase === 'starting') msg = (st.cup.g ? T('golden') : playing ? T('getReady') : entrantName(cup.ents[m.a]) + ' – ' + entrantName(cup.ents[m.b])) + `<small>${stageName(cup, m)}</small>`;
+    else if (st.phase === 'matchover') msg = cupResult(st);
+    else if (st.phase === 'playing') msg = '';
+    if (st.cup.g && !goldenSeen) feedLine('<b>' + T('goldenNote') + '</b>');
+    goldenSeen = st.cup.g;
+  }
+  $('nextMatch').classList.toggle('on', !!st.cup && !st.part[myId] && st.cup.run > 1);
+  $('fast').classList.toggle('on', !!st.cup && st.cup.f && isHost());
   put('msg', paused ? '' : msg);
   drawTutorial(st.tut, me);
   document.body.classList.toggle('practice', !!st.practice);
@@ -560,7 +623,7 @@ function hud(st, dead) {
 
   document.body.classList.toggle('dead', dead);
   document.body.classList.toggle('full', dead && fullMap);
-  $('watch').classList.toggle('on', dead && st.phase !== 'matchover' && watching >= 0);
+  $('watch').classList.toggle('on', dead && (st.phase !== 'matchover' || !!st.cup) && watching >= 0);
   put('viewMode', T(fullMap ? 'watchPlayers' : 'wholeMap'));
   if (dead) put('watchName', T('watching') + ' ' + nameTag(watching));
   const weapon = me[4], key = weapon + ',' + me[5];
@@ -584,7 +647,9 @@ function drawList() {
   $('list').innerHTML = `<table>${body}</table><div class="note">${T('targetTag', targetText(opt.target, teams || players.length === 2))} · ${T('net')}: ${ping.toFixed(0)} ms · ${T('fps')}: ${fps.toFixed(0)}</div>`;
 }
 setInterval(() => { if ($('list').classList.contains('on') && roster) drawList(); }, 500);
-handlers.list = () => { closePanels('list'); if ($('list').classList.toggle('on')) drawList(); };
+handlers.list = () => {
+  if (cup) { if (cup.phase === 'play' && $('cup').classList.toggle('on')) { closePanels(); cupShown = ''; drawCup(); } return; }
+  closePanels('list'); if ($('list').classList.toggle('on')) drawList(); };
 
 function closePanels(except) {
   for (const id of ['list', 'gameMenu']) if (id !== except) $(id).classList.remove('on');
@@ -612,7 +677,7 @@ handlers.back = () => window.onBack();
 /** Android's back button. False: nothing to go back from, the app closes. */
 window.onBack = () => {
   if (screen === 'menu') return false;
-  if (screen === 'game') { if ($('list').classList.contains('on')) closePanels(); else handlers.menu(); }
+  if (screen === 'game') { if ($('list').classList.contains('on')) closePanels(); else if (cup && cup.phase === 'play' && $('cup').classList.contains('on')) handlers.list(); else handlers.menu(); }
   else if (screen === 'room') leave();
   else { // single, join, settings
     if (link) link.close();

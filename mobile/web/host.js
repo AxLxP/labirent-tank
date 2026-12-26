@@ -1,7 +1,7 @@
 // Web Worker on the host's phone: runs the game (engine/game.js) 60 times a second, away from the drawing
 // thread. The host's own screen talks to it with postMessage, the other phones over the relay (Relay.java
 // describes the "id|text" prefixes). In single player there is no relay.
-import { Game } from './engine/game.js';
+import { Cup } from './engine/cup.js';
 import { Tutorial } from './engine/tutorial.js';
 import { Practice } from './engine/practice.js';
 import { TICK_RATE } from './engine/settings.js';
@@ -16,11 +16,20 @@ function broadcast(m, droppable) {
   if (ws && ws.readyState === 1 && conns.size > 1) ws.send((droppable ? '~|' : '*|') + JSON.stringify(m));
 }
 
+/** To the players in these slots only (tournament: everybody sees his own match). */
+function sendMany(slots, m, droppable) {
+  let text = '';
+  for (const [id, slot] of conns) {
+    if (!slots.includes(slot)) continue;
+    if (id === LOCAL) postMessage(m); else if (ws && ws.readyState === 1) ws.send((droppable ? '~' : '') + id + '|' + (text = text || JSON.stringify(m)));
+  }
+}
+
 onmessage = (e) => {
   const m = e.data;
   if (m.cmd === 'open') {
     version = m.version;
-    game = m.tutorial ? new Tutorial({ broadcast, names: m.tutorial }) : m.practice ? new Practice({ broadcast, name: m.practice }) : new Game({ broadcast });
+    game = m.tutorial ? new Tutorial({ broadcast, names: m.tutorial }) : m.practice ? new Practice({ broadcast, name: m.practice }) : new Cup({ broadcast, sendMany });
     if (!m.url) { start(m); return; }
     ws = new WebSocket(m.url);
     ws.onopen = () => { setInterval(() => ws.send('.'), 2000); start(m); };
@@ -48,6 +57,7 @@ function join(id, name) {
   sendTo(id, { t: 'welcome', id: slot });
   sendTo(id, game.mazeMsg());
   sendTo(id, game.roster());
+  if (game.welcome) game.welcome(slot);
 }
 
 function fromRelay(s) {
@@ -80,10 +90,12 @@ function loop(last, next) {
   const now = performance.now();
   if (!paused) {
     game.step(Math.min(0.05, (now - last) / 1000));
+    const st = Math.round((now - offset) * 10) / 10;
     // in the lobby nothing moves: a few messages a second are enough
-    if (game.phase !== 'lobby' || lastPhase !== 'lobby' || ++tick % 15 === 0) {
+    if (game.cup) game.sendStates(st);
+    else if (game.phase !== 'lobby' || lastPhase !== 'lobby' || ++tick % 15 === 0) {
       const s = game.state();
-      s.st = Math.round((now - offset) * 10) / 10;
+      s.st = st;
       broadcast(s, true);
     }
     lastPhase = game.phase;

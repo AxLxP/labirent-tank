@@ -647,7 +647,7 @@ export class Game {
     else if (!lobby) return;
     else if (m.t === 'settings') {
       const o = { ...this.opt, ...m.v }, map = this.opt.map;
-      this.opt = { mode: int(o.mode, 0, 1), pick: int(o.pick, 0, 1), ff: !!o.ff, time: int(o.time, 0, 600), target: int(o.target, 0, 100), map: int(o.map, 0, MAPS.length - 1),
+      this.opt = { ...this.opt, mode: int(o.mode, 0, 3), pick: int(o.pick, 0, 1), ff: !!o.ff, time: int(o.time, 0, 600), target: int(o.target, 0, 100), map: int(o.map, 0, MAPS.length - 1),
         theme: int(o.theme, 0, THEME_RANDOM), weather: !!o.weather };
       if (this.opt.map !== map) { this.newMaze(); this.broadcast(this.mazeMsg()); }
     } else if (m.t === 'addbot') this.addSlot('', int(m.v, 0, BOT_LEVELS.length - 1));
