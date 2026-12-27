@@ -29,4 +29,9 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
 - [x] Capture the flag (0.14), alone or in a room; the decisions are in AGENTS.md
 - [x] Game rules in the settings, own and mega map sizes, 32 tanks, tournament for 32 (0.15); the owner likes it
 - [x] Holding an area (0.16), alone or in a room; the decisions are in AGENTS.md; not yet tried on the owner's phone
+- [ ] The owner's own default values, when the owner asks for it: write a file like `settings.txt` on `main` with every value of the phone
+  version (`engine/rules.js`, and the options of the match setup such as goals and times); the owner goes through it and changes
+  values; these then become the defaults. Mind: the parity test compares with Python matches recorded with the PC's defaults, and
+  the PC's defaults stay as they are unless the owner says otherwise. Until then the area goal stays at 100 points for everybody
+  for himself too
 - [ ] (postponed by the owner) Reconnect after a lost connection, see section 3
