@@ -67,7 +67,7 @@ header .go { min-width: 130px; }
 ul.note { margin: 0; padding-left: 18px; opacity: .8; } ul.note li { margin-bottom: 3px; }
 
 /* game screen: lets touches through to the canvas except on its buttons */
-#game { padding: 0; pointer-events: none; }
+#game { padding: 0; pointer-events: none; overflow: hidden; } /* hidden: nothing may make the page wider than the screen, it would be zoomed out */
 #game button, #game .panel, #mini { pointer-events: auto; }
 #game > * { position: absolute; }
 #mini { top: 8px; left: var(--l); }
@@ -145,7 +145,7 @@ ul.note { margin: 0; padding-left: 18px; opacity: .8; } ul.note li { margin-bott
 .shape { fill: rgba(20,23,28,.45); stroke: rgba(255,255,255,.7); stroke-width: 2; stroke-linejoin: round; } .turn.down .shape { fill: rgba(47,127,214,.85); }
 .glyph { fill: #fff; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
 /* the screen to move them on */
-#arrange { padding: 0; background: linear-gradient(rgba(23,26,32,.35), rgba(23,26,32,.35)), url(slides/0.webp) center / cover; } #parts { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#arrange { padding: 0; overflow: hidden; background: linear-gradient(rgba(23,26,32,.35), rgba(23,26,32,.35)), url(slides/0.webp) center / cover; } #parts { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
 #parts g { cursor: move; } #parts .fire { fill: rgba(200,60,50,.7); } #parts .swap { fill: rgba(35,120,75,.9); } #parts .knob { fill: rgba(255,255,255,.55); stroke: none; }
 #parts .sel .shape { stroke: #6fb1f5; stroke-width: 4; } #parts .bad .shape { stroke: #ff6a5a; stroke-dasharray: 7 5; } #parts .ghost { fill: rgba(12,14,18,.35); stroke: rgba(255,255,255,.35); stroke-dasharray: 5 5; pointer-events: none; }
 #partBar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 62%; display: flex; flex-direction: column; gap: 4px; align-items: center; padding: 6px 8px; border-radius: 12px; background: rgba(20,23,29,.92); }
