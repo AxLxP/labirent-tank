@@ -46,6 +46,12 @@ export class Bot {
     this.stuckT = 0; this.sx = this.sy = 0; this.unstickT = 0; this.unstickIn = null;
   }
 
+  /** The maze has changed: forgets every way, place and shot that was chosen for the old one. */
+  newWalls() {
+    this.path = []; this.pathFor = null; this.wander = this.lane = this.post = this.lastShot = this.dodgeIn = null;
+    this.aiming = false; this.solSince = -1; this.planT = this.dodgeT = this.stuckT = this.unstickT = 0;
+  }
+
   think(g, dt) {
     this.t += dt;
     g.inputs[this.id] = input();

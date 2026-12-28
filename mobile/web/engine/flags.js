@@ -14,8 +14,9 @@ export class Flags extends Endless {
     this.goal = goal; this.needHome = needHome;
     this.bases = bases.map(b => g.cellCenter(b)); this.cells = bases;
     this.list = this.bases.map(([x, y]) => ({ x, y, on: HOME, by: -1, t: 0 })); // by team
-    this.near = bases.map(([c, r]) => bfs(g.M, c, r));
+    this.newWalls();
   }
+  newWalls() { this.near = this.cells.map(([c, r]) => bfs(this.g.M, c, r)); } // way to each base from every cell
   carries(i) { return this.list.some(f => f.by === i); }
 
   /** Puts tank i on a free cell near its base, away from living tanks. */

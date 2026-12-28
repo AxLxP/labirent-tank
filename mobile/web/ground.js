@@ -80,7 +80,7 @@ export class Ground {
   update(maze, n, W, H, kind, depth, scale) {
     const w0 = W + 2 * PAD, h0 = H + 2 * PAD, fit = (area) => Math.min(scale, MAX_SIDE / w0, MAX_SIDE / h0, Math.sqrt(area / (w0 * h0)));
     const big = fit(MAX_AREA) < scale * 0.99, s = fit(big ? FAR_AREA : MAX_AREA), key = [n, W, H, kind, depth, s, scale].join();
-    this.sharpNow = false;
+    this.sharpNow = false; this.ready = true;
     if (key === this.key) return;
     this.key = key; this.s = s; this.big = big; this.job = { maze, n, W, H, kind, depth, scale };
     this.spare.push(...[...this.tiles.values()].map(t => t.canvas)); this.tiles.clear();
@@ -107,6 +107,7 @@ export class Ground {
     const seen = wanted(0), missing = (list) => list.find(([i, j]) => !this.tiles.has(i + ',' + j));
     for (const [i, j] of seen) { const k = i + ',' + j, t = this.tiles.get(k); if (t) { this.tiles.delete(k); this.tiles.set(k, t); } } // the oldest ones stay in front
     const next = missing(seen) || missing(wanted(45));
+    this.ready = !seen.some(([i, j]) => !this.tiles.has(i + ',' + j) && (i !== next[0] || j !== next[1])); // everything on the screen is sharp after this
     if (!next) return;
     const [i, j] = next;
     if (this.tiles.size >= Math.max(TILES, seen.length + 8)) { const [k, t] = this.tiles.entries().next().value; this.tiles.delete(k); this.spare.push(t.canvas); }

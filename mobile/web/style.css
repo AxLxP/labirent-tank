@@ -86,7 +86,7 @@ ul.note { margin: 0; padding-left: 18px; opacity: .8; } ul.note li { margin-bott
 #viewMode { background: rgba(47,127,214,.85); white-space: nowrap; font-size: 14px; padding: 0 12px; }
 /* capture the flag: a short notice below the score, small flags in the score line */
 #notice { top: 46px; left: 50%; transform: translateX(-50%); font-size: 13px; font-weight: 600; padding: 3px 12px; border-radius: 9px; background: rgba(12,14,18,.62); white-space: nowrap; opacity: 0; transition: opacity .5s; }
-#notice.on { opacity: 1; transition: none; } .tut #notice, .practice #notice { display: none; }
+#notice.on { opacity: 1; transition: none; } .tut #notice { top: 138px; } .practice #notice { display: none; }
 #top .fl { width: 15px; height: 17px; vertical-align: -3px; margin: 0 4px; } #top .down { transform: rotate(35deg); opacity: .85; }
 @keyframes gone { 50% { opacity: .15; } } #top .taken { animation: gone 1s infinite; }
 .arrowShow { float: right; height: 40px; width: 60px; }

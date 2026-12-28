@@ -76,7 +76,7 @@ function mapPicker(act, opt, enabled = true) {
 }
 
 // ---------------------------------------------------------------- menu and settings
-const savedSingle = { cols: 36, rows: 22, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, gift: 0, giftTime: 10, giftChance: 50, groundItems: true, team: 3, ff: false, mode: 0, size: 8, wins: 3, bots: 1, level: 1, map: 0, target: 5, time: 90, theme: THEME_RANDOM, weather: false, ...prefs.get('single', {}) };
+const savedSingle = { cols: 36, rows: 22, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, gift: 0, giftTime: 10, giftChance: 50, groundItems: true, shift: 0, shiftTime: 30, team: 3, ff: false, mode: 0, size: 8, wins: 3, bots: 1, level: 1, map: 0, target: 5, time: 90, theme: THEME_RANDOM, weather: false, ...prefs.get('single', {}) };
 const savedRoom = { theme: THEME_RANDOM, ...prefs.get('roomOpt', {}) };
 const saved = { rules: cleanRules(prefs.get('rules', {})) }; // the rules of this phone
 applyRules(saved.rules);
@@ -302,6 +302,10 @@ const giftRows = (act, o, enabled) => stepper(T('gift'), act('gift'), named(T('g
   (o.gift === 2 ? stepper(T('giftChance'), act('giftChance'), [10, 25, 50, 75, 90].map(n => [n, T('percent', n)]), o.giftChance, enabled) : '') +
   stepper(T('groundItems'), act('groundItems'), [[false, T('off')], [true, T('on')]], o.groundItems, enabled) + (o.gift ? `<div class="note">${T('giftNote', o.gift, o.giftTime, o.giftChance)}</div>` : '');
 
+/** The maze changes during the match. */
+const shiftRows = (act, o, enabled) => stepper(T('shift'), act('shift'), named(T('shifts')), o.shift, enabled) +
+  (o.shift ? stepper(T('shiftTime')[o.shift - 1], act('shiftTime'), [10, 15, 20, 30, 45, 60, 90, 120].map(n => [n, T('secs', n)]), o.shiftTime, enabled) + `<div class="note">${T('shiftNote')}</div>` : '');
+
 const WINS = () => [1, 2, 3, 5].map(n => [n, T('nRounds', n)]);
 const cupNote = (wins) => `<div class="note">${T('cupNote', wins, matchTime(wins))}</div>`;
 
@@ -319,7 +323,7 @@ const flagRows = (act, o, enabled) => stepper(T('flagGoal'), act('flagGoal'), [1
 // ---------------------------------------------------------------- single player
 function drawSingle() {
   const o = savedSingle, kind = stepper(T('kind'), 'sMode', [0, 1, FLAG, AREA_TEAMS, AREA, CUP1, CUP2].map(n => [n, T('kinds')[n]]), o.mode);
-  const act = (k) => 's' + k[0].toUpperCase() + k.slice(1), extras = themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather) + giftRows(act, o), twoTeams = hasTeams(o.mode), bots = stepper('Bot', 'sBots', Array.from({ length: SLOTS - 1 }, (_, i) => [i + 1, String(i + 1)]), o.bots) + manyWarning(o.bots + 1, o);
+  const act = (k) => 's' + k[0].toUpperCase() + k.slice(1), extras = themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather) + giftRows(act, o) + shiftRows(act, o), twoTeams = hasTeams(o.mode), bots = stepper('Bot', 'sBots', Array.from({ length: SLOTS - 1 }, (_, i) => [i + 1, String(i + 1)]), o.bots) + manyWarning(o.bots + 1, o);
   const level = stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level), ff = stepper(T('ff'), 'sFf', [[false, T('off')], [true, T('on')]], o.ff);
   const size = twoTeams ? stepper(T('teamSize'), 'sTeam', Array.from({ length: SLOTS / 2 }, (_, i) => [i + 1, `${i + 1}v${i + 1}`]), o.team) + manyWarning(o.team * 2, o) : bots;
   const own = endless(o.mode) ? size + level + endlessRows(act, o) + (twoTeams ? ff : '') + extras + endlessNote(o.mode)
@@ -328,12 +332,12 @@ function drawSingle() {
   $('singleBody').innerHTML = `<div class="cols"><div>` + kind + own + `</div><div class="wide">` + mapPicker(act, o) + rulesButton() + '</div></div>';
   drawPreview($('singleBody').querySelector('.maps'), o);
 }
-for (const [act, key] of [['sMode', 'mode'], ['sTeam', 'team'], ['sFlagGoal', 'flagGoal'], ['sFlagTime', 'flagTime'], ['sFlagHome', 'flagHome'], ['sAreaGoal', 'areaGoal'], ['sAreaTime', 'areaTime'], ['sAreaMove', 'areaMove'], ['sAreaArrow', 'areaArrow'], ['sFf', 'ff'], ['sSize', 'size'], ['sWins', 'wins'], ['sBots', 'bots'], ['sLevel', 'level'], ['sTarget', 'target'], ['sMap', 'map'], ['sCols', 'cols'], ['sRows', 'rows'], ['sTime', 'time'], ['sTheme', 'theme'], ['sWeather', 'weather'], ['sGift', 'gift'], ['sGiftTime', 'giftTime'], ['sGiftChance', 'giftChance'], ['sGroundItems', 'groundItems']]) {
+for (const [act, key] of [['sMode', 'mode'], ['sTeam', 'team'], ['sFlagGoal', 'flagGoal'], ['sFlagTime', 'flagTime'], ['sFlagHome', 'flagHome'], ['sAreaGoal', 'areaGoal'], ['sAreaTime', 'areaTime'], ['sAreaMove', 'areaMove'], ['sAreaArrow', 'areaArrow'], ['sFf', 'ff'], ['sSize', 'size'], ['sWins', 'wins'], ['sBots', 'bots'], ['sLevel', 'level'], ['sTarget', 'target'], ['sMap', 'map'], ['sCols', 'cols'], ['sRows', 'rows'], ['sTime', 'time'], ['sTheme', 'theme'], ['sWeather', 'weather'], ['sGift', 'gift'], ['sGiftTime', 'giftTime'], ['sGiftChance', 'giftChance'], ['sGroundItems', 'groundItems'], ['sShift', 'shift'], ['sShiftTime', 'shiftTime']]) {
   handlers[act] = (v) => { savedSingle[key] = JSON.parse(v); prefs.set('single', savedSingle); drawSingle(); };
 }
 handlers.startSingle = () => {
   const o = savedSingle;
-  startWorker({ bots: Array(hasTeams(o.mode) ? o.team * 2 - 1 : isCup(o.mode) ? o.size - 1 : o.bots).fill(o.level), opt: { mode: o.mode, wins: o.wins, level: o.level, ff: hasTeams(o.mode) && o.ff, flagGoal: o.flagGoal, flagTime: o.flagTime, flagHome: o.flagHome, areaGoal: o.areaGoal, areaTime: o.areaTime, areaMove: o.areaMove, areaArrow: o.areaArrow, time: o.time, target: o.target, map: o.map, cols: o.cols, rows: o.rows, rules: saved.rules, theme: o.theme, weather: o.weather, gift: o.gift, giftTime: o.giftTime, giftChance: o.giftChance, groundItems: o.groundItems } }, 'single');
+  startWorker({ bots: Array(hasTeams(o.mode) ? o.team * 2 - 1 : isCup(o.mode) ? o.size - 1 : o.bots).fill(o.level), opt: { mode: o.mode, wins: o.wins, level: o.level, ff: hasTeams(o.mode) && o.ff, flagGoal: o.flagGoal, flagTime: o.flagTime, flagHome: o.flagHome, areaGoal: o.areaGoal, areaTime: o.areaTime, areaMove: o.areaMove, areaArrow: o.areaArrow, time: o.time, target: o.target, map: o.map, cols: o.cols, rows: o.rows, rules: saved.rules, theme: o.theme, weather: o.weather, gift: o.gift, giftTime: o.giftTime, giftChance: o.giftChance, groundItems: o.groundItems, shift: o.shift, shiftTime: o.shiftTime } }, 'single');
 };
 
 // ---------------------------------------------------------------- rooms: open, find, connect
@@ -409,7 +413,7 @@ function receive(m) {
   } else if (m.t === 'closed') leave('lost');
   else if (!joined) return;
   else if (m.t === 'cup') { countCup(m); setCup(m); }
-  else if (m.t === 'maze') { if (cup) { lastFx = -1; watching = -1; } applyRules(m.rules); R.setMaze(m); resetClock(); focus = null; }
+  else if (m.t === 'maze') { newMaze = m.id; if (m.shift) { $('notice').classList.remove('on'); play('shift', 0.8); vibrate(40); } else if (cup) { lastFx = -1; watching = -1; } applyRules(m.rules); R.setMaze(m); resetClock(); focus = null; }
   else if (m.t === 'state') { if (m.phase === 'playing' && m.part[myId]) tookPart = true; onState(m); }
   else if (m.t === 'pong') { const d = performance.now() - m.c; ping = ping ? ping * 0.8 + d * 0.2 : d; }
   else if (m.t === 'roster') onRoster(m);
@@ -459,14 +463,14 @@ function drawRoom() {
   if (listed.length && added.length) document.querySelector(`.pl[data-slot="${added[added.length - 1]}"]`).scrollIntoView({ block: 'nearest' });
   listed = slots;
   const st = (label, key, options) => stepper(T(label), 'opt_' + key, options, opt[key], host);
-  $('roomOpts').innerHTML = st('kind', 'mode', named(T('kinds'))) + mapPicker((k) => 'opt_' + k, opt, host) + themeStepper('opt_theme', opt.theme, host) + weatherStepper('opt_weather', opt.weather, host) + giftRows((k) => 'opt_' + k, opt, host) +
+  $('roomOpts').innerHTML = st('kind', 'mode', named(T('kinds'))) + mapPicker((k) => 'opt_' + k, opt, host) + themeStepper('opt_theme', opt.theme, host) + weatherStepper('opt_weather', opt.weather, host) + giftRows((k) => 'opt_' + k, opt, host) + shiftRows((k) => 'opt_' + k, opt, host) +
     (teams ? st('split', 'pick', [[0, T('splitPick')], [1, T('splitAuto')]]) : '') + (teams || pairs ? st('ff', 'ff', [[false, T('off')], [true, T('on')]]) : '') +
     (endless(opt.mode) ? endlessRows((k) => 'opt_' + k, opt, host) + endlessNote(opt.mode) : cupOn ? st('winsLabel', 'wins', WINS()) + st('fillLevel', 'level', named(T('levels'))) + cupNote(opt.wins) : st('time', 'time', TIME_OPTIONS()) +
     st('target', 'target', TARGETS.map(n => [n, targetText(n, teams || players.length === 2)])));
   $('roomOpts').insertAdjacentHTML('beforeend', host ? rulesButton() : rulesList(opt.rules));
   drawPreview($('roomOpts').querySelector('.maps'), opt);
 }
-for (const key of ['map', 'cols', 'rows', 'theme', 'weather', 'mode', 'pick', 'ff', 'time', 'target', 'wins', 'level', 'flagGoal', 'flagTime', 'flagHome', 'areaGoal', 'areaTime', 'areaMove', 'areaArrow', 'gift', 'giftTime', 'giftChance', 'groundItems']) {
+for (const key of ['map', 'cols', 'rows', 'theme', 'weather', 'mode', 'pick', 'ff', 'time', 'target', 'wins', 'level', 'flagGoal', 'flagTime', 'flagHome', 'areaGoal', 'areaTime', 'areaMove', 'areaArrow', 'gift', 'giftTime', 'giftChance', 'groundItems', 'shift', 'shiftTime']) {
   handlers['opt_' + key] = (v) => {
     const value = { [key]: JSON.parse(v) };
     prefs.set('roomOpt', Object.assign(savedRoom, value));
@@ -533,6 +537,7 @@ handlers.startMatch = () => link.send({ t: 'start' });
 // ---------------------------------------------------------------- state buffer and interpolation
 // States are shown slightly in the past, so there is normally a newer one to move towards. The delay adapts to
 // how unevenly the messages arrive.
+let newMaze = 0; // id of a maze that has come, until it is drawn: during a match the game waits for that
 let snaps = [], shownState = null, base = null, jitter = 0, delay = 20, shownT = 0;
 function resetClock() { snaps = []; shownState = null; base = null; jitter = 0; shownT = 0; }
 function onState(m) {
@@ -545,6 +550,7 @@ function onState(m) {
 }
 /** Called when state b takes the place of a on the screen, so sounds and effects fit the picture. */
 function onShown(a, b) {
+  if (b.shift && (!a || a.shift !== b.shift)) { notice(T('shiftIn', b.shift)); play('tick', 0.6); }
   if (lastFx < 0) lastFx = b.fx.reduce((n, f) => Math.max(n, f[0]), 0);
   for (const f of b.fx) if (f[0] > lastFx) { lastFx = f[0]; effect(f); }
   if (a && a.maze === b.maze && !a.storm && b.storm) feedLine('<b>' + T('storms')[stormName(R.theme())] + '</b>');
@@ -737,6 +743,7 @@ function frame(now) {
   const [shx, shy] = R.shakeOffset(time), eye = st.tanks[dead && watching >= 0 ? watching : myId];
   if (dead && fullMap) drawWhole(st, time);
   else R.drawScene(ctx, { x: 0, y: 0, w: sw, h: sh }, cam.cx + shx, cam.cy + shy, sw / cam.w, st, time, eye && [eye[0], eye[1]]);
+  if (newMaze && R.mazeReady()) { link.send({ t: 'drawn', v: newMaze }); newMaze = 0; }
   if (!dead) {
     const part = placeMini(cam, now < miniUntil);
     miniAlpha += ((now < miniUntil ? 1 : MINI_ALPHA) - miniAlpha) * Math.min(1, dt * 10);

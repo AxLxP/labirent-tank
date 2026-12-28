@@ -7,6 +7,7 @@ import {
 } from './settings.js';
 import * as F from './physics.js';
 import { generate, generateMirrored, buildWalls, Rng, ALGO_COUNT } from './maze.js';
+import { Shift, SHIFT_RANDOM } from './shift.js';
 import { Flags } from './flags.js';
 import { Area, carveYards } from './area.js';
 import { MINE_LIFE } from './endless.js';
@@ -45,7 +46,7 @@ export class Game {
     this.score = this.slots.map(() => 0);
     this.bots = this.slots.map(() => null);
     this.host = -1; this.joinSeq = 0;
-    this.opt = { mode: 0, pick: 0, ff: false, time: 90, target: 10, map: 1, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, gift: 0, giftTime: 10, giftChance: 50, groundItems: true, cols: 36, rows: 22, rules: {} };
+    this.opt = { mode: 0, pick: 0, ff: false, time: 90, target: 10, map: 1, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, gift: 0, giftTime: 10, giftChance: 50, groundItems: true, shift: 0, shiftTime: 30, cols: 36, rows: 22, rules: {} };
     this.flags = null;       // phone version: capture the flag (flags.js)
     this.area = null;        // phone version: holding an area (area.js)
     this.teamScore = [0, 0]; this.inMatch = false; this.matchOver = false; this.duel = false;
@@ -87,6 +88,18 @@ export class Game {
       this.area = new Area(this, yards, { goal: this.opt.areaGoal, time: this.opt.areaTime, move: this.opt.areaMove, arrow: this.opt.areaArrow });
     } else this.generateMaze(c, r, this.rng.range(ALGO_COUNT));
   }
+  /** Another maze of the same size during a round; bases and yards stay where they are. */
+  rebuildMaze() {
+    const { cols, rows } = this.M, algo = this.rng.range(ALGO_COUNT);
+    if (this.flags) this.setMaze(generateMirrored(cols, rows, algo, C.braid_chance, this.rng, this.flags.cells[0][1]).M);
+    else {
+      const M = generate(cols, rows, algo, C.braid_chance, this.rng);
+      if (this.area) carveYards(M, this.rng, this.area.yards);
+      this.setMaze(M);
+    }
+  }
+  /** Player i's phone shows maze `id`. */
+  drawn(i, id) { if (this.shift && id === this.mazeId) this.shift.drawn.add(i); }
   generateMaze(cols, rows, algo) { this.setMaze(generate(cols, rows, algo, C.braid_chance, this.rng)); }
   setMaze(M, walls = buildWalls(M, C.cell_size, C.wall_t)) {
     this.M = M; this.walls = walls;
@@ -148,6 +161,7 @@ export class Game {
     this.navCache = new Map();
     for (const e of this.events) e.age += dt;
     this.events = this.events.filter(e => e.age < 0.6);
+    if (this.shift && this.shift.step(dt)) return;
     if (this.matchStep(dt)) return;
     if (this.phase === 'starting') {
       this.fireQ.fill(false);
@@ -189,6 +203,7 @@ export class Game {
 
   clearRoundObjects() {
     this.storm = 0; this.stormIn = this.opt.weather ? 8 + this.rng.random() * 14 : 0;
+    this.shift = this.opt.shift ? new Shift(this, this.opt.shift, this.opt.shiftTime) : null;
     this.bullets = []; this.pending = []; this.mines = []; this.items = []; this.beams = [];
     this.itemTimer = (C.item_min_delay + this.rng.random() * (C.item_max_delay - C.item_min_delay)) * 0.5;
   }
@@ -770,7 +785,7 @@ export class Game {
         cols: int(o.cols / 2, MAPS[0][0] / 2, MAPS[CUSTOM - 1][0] / 2) * 2, rows: int(o.rows, MAPS[0][1], MAPS[CUSTOM - 1][1]), rules: cleanRules(o.rules), // even: half of it is mirrored
         theme: int(o.theme, 0, THEME_RANDOM), weather: !!o.weather, flagGoal: int(o.flagGoal, 1, 20), flagTime: int(o.flagTime, 60, 1800), flagHome: !!o.flagHome,
         areaGoal: int(o.areaGoal, 1, 1000), areaTime: int(o.areaTime, 60, 1800), areaMove: int(o.areaMove, 0, 600), areaArrow: !!o.areaArrow,
-        gift: int(o.gift, 0, 2), giftTime: int(o.giftTime, 1, 300), giftChance: int(o.giftChance, 1, 100), groundItems: !!o.groundItems };
+        gift: int(o.gift, 0, 2), giftTime: int(o.giftTime, 1, 300), giftChance: int(o.giftChance, 1, 100), groundItems: !!o.groundItems, shift: int(o.shift, 0, SHIFT_RANDOM), shiftTime: int(o.shiftTime, 5, 600) };
       if (JSON.stringify([mapCells(this.opt), this.opt.rules]) !== before) { applyRules(this.opt.rules); this.newMaze(); this.broadcast(this.mazeMsg()); }
     } else if (m.t === 'addbot') this.addSlot('', int(m.v, 0, BOT_LEVELS.length - 1));
     else if (m.t === 'rmbot') { if (s && s.bot >= 0) this.leave(m.s); return; }
@@ -829,7 +844,7 @@ export class Game {
       beams: this.beams.map(b => [b.owner, r2(b.t / C.laser_show), b.pts.map(r1)]),
       aims: this.tanks.map((t, i) => t.alive && t.charge > 0 ? [i, this.laserPath(i).pts.map(r1)] : null).filter(Boolean),
       rt: limit ? Math.max(0, r1(live ? live.clock : this.opt.time - this.roundTime)) : -1, flag: this.flags ? this.flags.state() : undefined, area: this.area ? this.area.state() : undefined,
-      rw: this.roundWinner, wt: this.winnerTeam, draw: this.draw, mo: this.matchOver, ts: this.teamScore.slice(), storm: r2(this.storm),
+      rw: this.roundWinner, wt: this.winnerTeam, draw: this.draw, mo: this.matchOver, ts: this.teamScore.slice(), storm: r2(this.storm), shift: this.shift ? this.shift.countdown() : 0,
       fx: this.events.map(e => [e.id, e.kind, r1(e.x), r1(e.y), e.a, e.b]),
     };
   }

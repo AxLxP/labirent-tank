@@ -17,7 +17,7 @@ import { fromStick, turnSpeed } from '../web/input.js';
 import { PARTS, place, moved, resized, sizeOf, overlapping, bandPath } from '../web/controls.js';
 import { generate, generateMirrored, Rng } from '../web/engine/maze.js';
 import * as F from '../web/engine/physics.js';
-import { C, SLOTS, MAPS, CUSTOM, VIEW_W, VIEW_H, viewCenter, PW_NONE, PW_INVIS, PW_SHIELD } from '../web/engine/settings.js';
+import { FLAG, AREA, AREA_TEAMS, C, SLOTS, MAPS, CUSTOM, VIEW_W, VIEW_H, viewCenter, PW_NONE, PW_INVIS, PW_SHIELD } from '../web/engine/settings.js';
 
 const fx = JSON.parse(fs.readFileSync(new URL('fixtures.json', import.meta.url)));
 const lcg = (s) => () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
@@ -211,7 +211,7 @@ test('lobby: rights, settings, bots, teams, start and leaving', () => {
   const a = g.join('  A<b>li  '), b = g.join('Veli');
   assert.strictEqual(g.slots[a].name, 'Abli'); assert.strictEqual(g.host, a);
   g.message(b, { t: 'settings', v: { map: 2 } }); assert.strictEqual(g.opt.map, 1);
-  g.message(a, { t: 'settings', v: { map: 2, time: 'x', target: 3 } }); assert.deepStrictEqual(g.opt, { mode: 0, pick: 0, ff: false, time: 0, target: 3, map: 2, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, gift: 0, giftTime: 10, giftChance: 50, groundItems: true, cols: 36, rows: 22, rules: {} });
+  g.message(a, { t: 'settings', v: { map: 2, time: 'x', target: 3 } }); assert.deepStrictEqual(g.opt, { mode: 0, pick: 0, ff: false, time: 0, target: 3, map: 2, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, gift: 0, giftTime: 10, giftChance: 50, groundItems: true, shift: 0, shiftTime: 30, cols: 36, rows: 22, rules: {} });
   assert.deepStrictEqual([g.M.cols, g.M.rows], MAPS[2]);
   for (let i = 0; i < SLOTS + 1; i++) g.message(a, { t: 'addbot', v: 1 });
   assert.strictEqual(g.count(), SLOTS); assert.strictEqual(new Set(g.slots.map(s => s.color)).size, SLOTS); assert.strictEqual(g.join('late'), -1);
@@ -305,9 +305,59 @@ test('tutorial: every lesson can be done, in this order', () => {
   assert(!g.state().flag); assert.strictEqual(id(), 'area'); // two inside: no points; the target has to go first
   [me().x, me().y] = g.cellCenter([5, 3]); run(g, 1.5); assert(g.state().area.on === 2 && g.score[0] === 0);
   g.hitTank(1, 0); pass(10); assert(!g.state().area);
+  assert.strictEqual(id(), 'shift'); const closed = g.mazeId, seen = new Set(); // the wall in between is closed until the maze changes
+  pass(20, () => { seen.add(g.state().shift); g.drawn(0, g.mazeId); if (g.n !== 12) return; if (g.mazeId === closed) { drive(); assert(me().x < 6 * C.cell_size); } else { [me().x, me().y] = g.mark() || [0, 0]; } });
+  assert.deepStrictEqual([...seen], [0, 3, 2, 1]); assert.strictEqual(g.state().shift, 0);
   g.hitTank(0, 1); assert(g.state().tut.hit); run(g, 2); assert(me().alive && g.state().tut.retry && id() === 'duel'); // hit: once more
   g.hitTank(1, 0); run(g, 3); assert(g.state().tut.end);
-  assert.deepStrictEqual(done, ['move', 'back', 'turn', 'fire', 'bounce', 'laser', 'swap', 'blast', 'storm', 'flag', 'area']);
+  assert.deepStrictEqual(done, ['move', 'back', 'turn', 'fire', 'bounce', 'laser', 'swap', 'blast', 'storm', 'flag', 'area', 'shift']);
+});
+test('changing maze: freezes, waits for every phone, nothing ends up in a wall, bases and yards stay', () => {
+  const free = (g, o, r) => !F.circleHitsWall(g.W, o.x, o.y, r - 0.01), open = (g) => F.bfs(g.M, 0, 0).every(v => v >= 0);
+  let slowest = 0;
+  for (const mode of [0, 1, FLAG, AREA, AREA_TEAMS]) for (const map of [0, 2, 5]) {
+    const g = new Game({ random: lcg(7 + mode + map) }); g.opt = { ...g.opt, mode, map, pick: 1, shift: 1, shiftTime: 10 };
+    for (let k = 0; k < 12; k++) g.addSlot('', 1);
+    g.startMatch(); g.phase = 'playing'; const { cols, rows } = g.M, yards = g.area && g.area.yards.map(String), bases = g.flags && JSON.stringify(g.flags.bases);
+    for (let n = 0; n < 5; n++) {
+      g.shift.left = 1e9; run(g, 1); if (g.phase !== 'playing') { g.newRound(); g.phase = 'playing'; run(g, 0.5); }
+      for (let k = 0; k < 40; k++) g.pending.push({ x: 4 + g.rng.random() * (cols * C.cell_size - 8), y: 4 + g.rng.random() * (rows * C.cell_size - 8), vx: 100, vy: 0, r: C.bullet_r, kind: 0, owner: 0, life: 9, age: 0, bounces: 0, id: 1e6 + k });
+      g.bullets.push(...g.pending); g.pending = [];
+      for (let k = 0; k < 10; k++) g.mines.push({ x: 6 + g.rng.random() * (cols * C.cell_size - 12), y: 6 + g.rng.random() * (rows * C.cell_size - 12), owner: 0, age: 0 });
+      const was = g.walls, id = g.mazeId, shots = g.bullets.length, mines = g.mines.length, items = g.items.length, cells = g.tanks.map(t => t.alive ? String(g.cellOf(t.x, t.y)) : '');
+      g.shift.left = 0.001; const t0 = performance.now(); g.step(DT); slowest = Math.max(slowest, performance.now() - t0);
+      assert(g.shift.frozen && g.mazeId === id + 1); assert.notDeepStrictEqual(g.walls, was); assert(open(g), 'closed cells');
+      assert.deepStrictEqual([g.bullets.length, g.mines.length, g.items.length, g.M.cols, g.M.rows], [shots, mines, items, cols, rows]);
+      for (const t of g.tanks) if (t.alive) assert(free(g, t, C.tank_r), 'tank in a wall');
+      for (const b of g.bullets) assert(free(g, b, b.r), 'bullet in a wall'); for (const m of g.mines) assert(free(g, m, 5), 'mine in a wall');
+      g.tanks.forEach((t, i) => { if (t.alive) { const [a, b] = cells[i].split(',').map(Number), [c, d] = g.cellOf(t.x, t.y); assert(Math.abs(a - c) + Math.abs(b - d) <= 1, 'thrown away'); } });
+      if (g.area) { assert.deepStrictEqual(g.area.yards.map(String), yards); for (const [c, r] of g.area.yards) assert(g.open(c, r, 1, 0) && g.open(c, r, 0, 1) && g.open(c, r, -1, 0) && g.open(c, r, 0, -1)); }
+      if (g.flags) { assert.strictEqual(JSON.stringify(g.flags.bases), bases); for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) assert.strictEqual(g.M.south[r * cols + c], g.M.south[r * cols + cols - 1 - c]); }
+      const before = JSON.stringify([g.tanks, g.bullets, g.roundTime, g.live && g.live.clock]); run(g, 0.2); assert.strictEqual(JSON.stringify([g.tanks, g.bullets, g.roundTime, g.live && g.live.clock]), before); assert(run(g, 0.1, () => !g.shift.frozen));
+    }
+  }
+  console.log(`   slowest change ${slowest.toFixed(0)} ms`);
+  // a real player: waits until his phone has drawn it, but not for ever; the wait can be changed
+  const g = new Game({ random: lcg(5) }); g.opt = { ...g.opt, map: 1, time: 0, target: 0, shift: 1, shiftTime: 10 }; g.join('A'); g.join('B'); g.startMatch(); g.phase = 'playing';
+  const count = []; run(g, 11, () => { const n = g.state().shift; if (n !== count[count.length - 1]) count.push(n); return g.shift.frozen; }); assert.deepStrictEqual(count, [0, 3, 2, 1, 0]);
+  g.drawn(0, g.mazeId); g.drawn(1, g.mazeId - 1); g.fire(0); run(g, 1); assert(g.shift.frozen, 'the other phone is not ready');
+  g.drawn(1, g.mazeId); run(g, 0.2); assert(g.shift.frozen); run(g, 0.1); assert(!g.shift.frozen && !g.bullets.length && !g.pending.length);
+  g.shift.left = 0.001; run(g, 1.6); assert(g.shift.frozen); run(g, 0.3); assert(!g.shift.frozen, 'waits for ever');
+  const times = []; g.shift.kind = 2; g.shift.every = 30; for (let k = 0; k < 400; k++) { g.shift.again(); times.push(g.shift.left); } near(times.reduce((a, b) => a + b) / 400, 30, 1.5, 'average'); assert(Math.min(...times) < 14 && Math.max(...times) > 46);
+  g.opt.shift = 0; g.newRound(); assert(!g.shift && g.state().shift === 0);
+});
+test('changing maze: whole matches with bots in every kind of game', () => {
+  for (const mode of [0, 1, FLAG, AREA]) {
+    const g = new Game({ random: lcg(11 + mode) }); g.opt = { ...g.opt, mode, map: 2, pick: 1, target: 0, shift: 2, shiftTime: 10, flagTime: 90, areaTime: 90, weather: true, gift: 1 };
+    for (let k = 0; k < 8; k++) g.addSlot('', 2);
+    g.startMatch(); let hits = 0, mazes = 0, id = g.mazeId, moved = 0;
+    for (let n = 0; n < 60 * 90 && g.inMatch; n++) {
+      const d = g.slots.reduce((a, s) => a + (s ? s.deaths : 0), 0); g.step(DT); if (g.mazeId !== id) { id = g.mazeId; mazes++; }
+      g.tanks.forEach((t, i) => { if (t.alive) assert(Number.isFinite(t.x) && !F.circleHitsWall(g.W, t.x, t.y, C.tank_r - 1.5), `tank ${i} in a wall`); });
+      hits = Math.max(hits, d);
+    }
+    console.log(`   kind ${mode}: ${mazes} mazes, ${hits} hits in 90 s`); assert(mazes >= 5 && hits >= 5);
+  }
 });
 test('timed power-ups: after the time without one, by chance, and none on the ground', () => {
   const start = (v) => { const g = new Cup({ random: lcg(4) }); g.join('A'); g.join('B'); g.message(0, { t: 'settings', v: { mode: 0, map: 0, time: 0, ...v } }); g.message(0, { t: 'start' }); run(g, 5, () => g.phase === 'playing'); return g; };

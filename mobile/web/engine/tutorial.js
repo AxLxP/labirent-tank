@@ -4,6 +4,7 @@ import { C, SLOTS, THEME_RANDOM, PW_AIM, PW_LASER, PW_MINE, PW_BLAST, PW_NONE, P
 import { hyp, normAngle } from './physics.js';
 import { Flags } from './flags.js';
 import { Area } from './area.js';
+import { SHIFT_FIXED } from './shift.js';
 import { Game, newTank } from './game.js';
 
 const row = (c, r0, r1) => Array.from({ length: r1 - r0 + 1 }, (_, i) => [c, r0 + i, 'e']); // a wall east of column c
@@ -15,6 +16,7 @@ const cage = (c, r) => [[c, r, 'e'], [c - 1, r, 'e'], [c, r, 's'], [c, r - 1, 's
  *  still: the tank cannot drive, only turn; turn: the task is to point at the targets; aim: aim line always on;
  *  flags: cells of the two bases, the task is to bring the other flag home; area: center cell of an area, the task is to get points;
  *  have: a weapon the tank always carries, so that the one on the ground can only be taken by swapping;
+ *  then: the walls after the maze has changed, 5 s after the start;
  *  items: [kind, column, row], they come back; free: no task, ends with the button; duel: an easy bot in a real maze. */
 export const LESSONS = [
   { id: 'move', theme: 0, size: [10, 5], walls: [...row(4, 0, 2)], at: [1, 2], face: 0, marks: [[3, 3], [7, 3], [7, 1]] },
@@ -30,6 +32,7 @@ export const LESSONS = [
   { id: 'storm', theme: 2, size: [14, 9], walls: [...row(4, 0, 5), ...row(8, 3, 8)], at: [1, 1], face: 90, targets: [[12, 6]], storm: true },
   { id: 'flag', theme: 3, size: [13, 6], walls: [...row(3, 0, 1), ...row(3, 4, 5), ...row(8, 0, 1), ...row(8, 4, 5), [5, 2, 's'], [6, 2, 's'], [7, 2, 's']], at: [2, 3], face: 0, targets: [[10, 2]], flags: [[1, 3], [11, 3]] },
   { id: 'area', theme: 1, size: [13, 7], walls: [...row(4, 1, 1), ...row(4, 5, 5), ...row(7, 1, 1), ...row(7, 5, 6), [5, 5, 's'], [7, 5, 's']], at: [1, 3], face: 0, targets: [[7, 3]], area: [6, 3] },
+  { id: 'shift', theme: 2, size: [10, 5], walls: row(5, 0, 4), then: [...row(2, 1, 4), ...row(6, 0, 3)], at: [1, 2], face: 0, marks: [[8, 2]] },
   { id: 'duel', theme: THEME_RANDOM, duel: true },
 ];
 const DONE_TIME = 1.6, RETRY_TIME = 1.4;
@@ -57,9 +60,7 @@ export class Tutorial extends Game {
       this.addSlot(this.names.bot, 0); this.part[0] = this.part[1] = true;
       this.newMaze(); this.spawnTanks();
     } else {
-      const [cols, rows] = L.size, M = { cols, rows, east: new Uint8Array(cols * rows), south: new Uint8Array(cols * rows) };
-      for (const [c, r, side] of L.walls) (side === 'e' ? M.east : M.south)[r * cols + c] = 1;
-      this.theme = L.theme; this.setMaze(M);
+      this.theme = L.theme; this.build(L.walls);
       this.part[0] = true; this.tanks[0] = this.place(L.at, L.face * Math.PI / 180);
       (L.targets || []).forEach((cell, k) => {
         const i = this.addSlot(this.names.target, 0);
@@ -69,10 +70,17 @@ export class Tutorial extends Game {
     }
     if (L.flags) this.flags = new Flags(this, L.flags);
     if (L.area) this.area = new Area(this, [L.area]);
+    this.opt.shift = L.then ? SHIFT_FIXED : 0; this.opt.shiftTime = 5;
     this.clearRoundObjects(); this.itemsBack = (L.items || []).map(() => 0);
     this.phase = 'playing';
     this.broadcast(this.mazeMsg()); this.sendRoster();
   }
+  build(walls) {
+    const [cols, rows] = this.lesson.size, M = { cols, rows, east: new Uint8Array(cols * rows), south: new Uint8Array(cols * rows) };
+    for (const [c, r, side] of walls) (side === 'e' ? M.east : M.south)[r * cols + c] = 1;
+    this.setMaze(M);
+  }
+  rebuildMaze() { this.build(this.lesson.then); this.shift.every = 1e9; } // only once
   place(cell, angle) { const [x, y] = this.cellCenter(cell); return newTank(x, y, angle, true); }
 
   setInput(i, m) { super.setInput(i, m); if (this.n >= 0 && this.lesson.still) { this.inputs[i].m = 0; this.inputs[i].d = null; } }

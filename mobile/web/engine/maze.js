@@ -155,11 +155,11 @@ export function buildWalls(M, cell, t) {
 }
 
 /** Capture the flag: the right half mirrors the left one, so both teams have the same way. Around each base is an open
- *  yard of 3 x 3 cells with several exits. Returns the maze and the two base cells. */
-export function generateMirrored(cols, rows, algo, braidChance, rng) {
+ *  yard of 3 x 3 cells with several exits. row: where the bases have to be. Returns the maze and the two base cells. */
+export function generateMirrored(cols, rows, algo, braidChance, rng, row = -1) {
   const half = cols / 2, g = new Grid(half, rows, true, rng), L = generate(half, rows, algo, braidChance, rng);
   g.east = L.east; g.south = L.south;
-  const br = clamp(Math.floor(rows / 2) + rng.range(5) - 2, 1, rows - 2), at = (c, r) => r * half + c, border = [];
+  const br = row >= 0 ? row : clamp(Math.floor(rows / 2) + rng.range(5) - 2, 1, rows - 2), at = (c, r) => r * half + c, border = [];
   for (let r = br - 1; r <= br + 1; r++) {
     g.carve(at(0, r), at(1, r)); g.carve(at(1, r), at(2, r));
     border.push([at(2, r), at(3, r)]);
@@ -187,7 +187,7 @@ export function generateMirrored(cols, rows, algo, braidChance, rng) {
   for (let n = 0; ; n++) {
     const a = bfs(M, 1, br), b = bfs(M, cols - 2, br), found = [];
     if (a[br * cols + cols - 2] <= longest) break;
-    if (n === 8) return generateMirrored(cols, rows, algo, braidChance, rng); // rare: hardly gets any shorter
+    if (n === 8) return generateMirrored(cols, rows, algo, braidChance, rng, row); // rare: hardly gets any shorter
     for (let k = 0; k < cols * rows; k++) {
       for (const [side, o] of [[M.east, k + 1], [M.south, k + cols]]) if (side[k]) found.push([Math.min(a[k] + b[o], a[o] + b[k]) + 1, side, k]);
     }

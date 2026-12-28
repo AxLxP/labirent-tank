@@ -27,6 +27,8 @@ export function setMaze(m) {
   flashes = []; blasts = []; tracks = []; lastTrack = []; trails = new Map(); shaking = 0; craters = []; dust = [];
 }
 export function setCloseScale(s, ratio) { closeScale = s; dpr = ratio; }
+/** Is the picture of the maze ready, also sharp where the screen is? */
+export const mazeReady = () => ground.ready;
 export const theme = () => (maze ? maze.theme : 0);
 export const bases = () => (maze && maze.bases) || [];
 export const mapSize = () => [W, H];

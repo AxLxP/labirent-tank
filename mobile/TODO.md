@@ -35,21 +35,7 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
 - [x] Power-ups by time, swap button, statistics (0.18); the decisions are in AGENTS.md; not yet tried on the owner's phone
 - [x] Team game in single player, half the distance for swapping, explosive bullets (0.19); the decisions are in AGENTS.md; not yet tried on the owner's phones
 - [x] Bots look for opponents (`bot_hint`) on all maps (0.21). Measured with a hiding player: 14x9 and 20x13 as before, 28x18 found after at most 44 s, before that not always within 120 s
-- [ ] Changing maze: a mode in which the maze changes during the game, at certain intervals or triggered by something. Owner's wishes: in the moment of
-  the change all players freeze (in a room too), the maze is built anew, and who would then stand in a wall starts at a free place close by.
-  - Good to know: `newMaze` and the `maze` message exist already; a new maze of the same size has its walls only on the edges of cells, so
-    it is enough to push a tank towards the middle of its own cell. The freeze also hides the time that painting the new picture takes
-    (`ground.js`; measure it on a phone, above all on Mega) and gives every phone the time to get the new maze before it goes on
-  - Questions to the owner, not answered yet:
-    1. a kind of game of its own, or an option for every kind of game (suggested: option, like the timed power-ups)
-    2. what triggers it: time, a hit, a power-up from the ground (suggested: begin with time; which intervals can be chosen)
-    3. a warning before it, and how long is the freeze (suggested: a short warning 3 s before, freeze 1-1.5 s)
-    4. does the whole maze change or only a part of it
-    5. what happens to bullets in the air, mines and power-ups on the ground (suggested: bullets and mines go, power-ups stay)
-    6. does it also work in holding an area, where the owner decided that the walls never change during a match
-    7. can somebody be hit right after the change, or is everybody protected for a moment
-  - Mind: in capture the flag the maze is mirrored and has open bases, in holding an area it has yards (see question 6); every match of a tournament has its own maze; bots, missiles and the aim line need the new walls at once; storms
-  - Related to breaking walls in section 5: both need a maze that changes during a round, so think about them together
+- [x] Changing maze (0.22), an option for every kind of game, alone or in a room; the decisions are in AGENTS.md; not yet tried on the owner's phones
 - [ ] The owner's own default values, when the owner asks for it: write a file like `settings.txt` on `main` with every value of the phone
   version (`engine/rules.js`, and the options of the match setup such as goals and times); the owner goes through it and changes
   values; these then become the defaults. Mind: the parity test compares with Python matches recorded with the PC's defaults, and
@@ -60,6 +46,7 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
 ## 5. To think about (not decided)
 - [ ] Explosive bullets break the wall they hit. Possible, but much more work than the power-up itself, which comes first and without it.
   Owner's idea: try it on a branch of its own and merge it into `mobile-port` only when it is good. Later as a rule that can be switched on and off.
+  - Good to know: the changing maze (0.22, `engine/shift.js`) already replaces the walls during a round, on every phone and for bots, missiles, flags and areas; but it freezes the game for that
   - Difficulties:
     - the walls are merged into long rectangles, so they have to be built anew without the piece
     - the maze grid, the collision grid (`W`), the bots' stored ways, the missile's way and the areas' ways have to follow at once

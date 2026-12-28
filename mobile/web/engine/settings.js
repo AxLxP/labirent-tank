@@ -33,6 +33,7 @@ export const C = {
   blast_count: 5, blast_r: 15, blast_tank_r: 22, blast_chain: 0, // explosive bullets: how many, reach of an explosion at a wall and around a hit tank
   item_scale: 1,                             // bigger maps than BIG get more power-ups
   bot_hint: 15,                              // bots that saw nobody for so long go near an opponent (s); 0: never
+  shift_wait: 0.25,                          // changing maze: everybody stands still for so long after every phone has drawn it (s)
   flag_back: 3, flag_safe: 2, flag_lie: 15,  // capture the flag: back after a hit, protected then, a flag on the ground goes home (s)
 };
 

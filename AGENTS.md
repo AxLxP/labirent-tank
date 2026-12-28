@@ -307,9 +307,14 @@ A separate, self-contained version for phones; the Python version does not chang
   match clock, golden point; `game.live` is the one that runs (`game.flags` or `game.area`), null in the modes with rounds.
 - **Holding an area:** `opt.mode` 5 (`AREA`, everybody for himself) and 6 (`AREA_TEAMS`), options `areaGoal`, `areaTime`, `areaMove` (0 never),
   `areaArrow`. `engine/area.js`: `carveYards` opens 3-24 yards of 3 x 3 cells in a normal maze before the match; the area moves between
-  them, the maze never changes. Points are in `score` (alone) or `teamScore`; hits give none. The state has `area` (`at`, `on` 0 empty /
+  them. Points are in `score` (alone) or `teamScore`; hits give none. The state has `area` (`at`, `on` 0 empty /
   1 held / 2 contested, `h` side that holds it, `left` seconds and `next` in the last 10 s, `arrow`, `g`, `back`, `safe`), the roster `ah`
   (seconds inside), fx kinds `own` (`a` new side, `b` the one before, -1 nobody), `soon`, `moved`. `Area.job` tells the bots what to do.
+- **Changing maze:** options `shift` (0 off, 1 fixed time, 2 by chance) and `shiftTime`, in every kind of game. `engine/shift.js`: `game.shift` (null when
+  off, new in every round) freezes the whole step, `rebuildMaze` makes a maze of the same size (bases and yards stay), `settle` moves whatever stands in
+  a new wall out of it inside its own cell; bullets, mines and power-ups stay. The `maze` message then has `shift: true`; every phone answers `drawn {v: maze id}` when its
+  picture is ready (`ground.ready`), the game waits for all of them (at most 1.5 s) and then for the rule `shift_wait`. The state has `shift` (3, 2, 1, otherwise 0).
+  Whatever remembers ways through the maze needs a `newWalls()` (bots, flags, area).
 - **Timed power-ups:** options `gift` (0 off, 1 every time, 2 by chance), `giftTime`, `giftChance` (%) and `groundItems`, in every kind of game
   (`updateGifts` in `game.js`; the kind is drawn by the weights of the rules). The time runs only while a tank carries nothing at all.
 - **Swapping a power-up:** in every kind of game. `swapFor` finds a power-up within half a cell, in sight, of another kind for a place (weapon /
@@ -376,9 +381,12 @@ A separate, self-contained version for phones; the Python version does not chang
   settings. Invisibility does not work while carrying. When a flag is taken, dropped, back or scored: a short small text below the
   score for 2.6 s, and as long as the flag is away its small icon in the score line blinks. No large or permanent texts.
 - Holding an area: one area that moves to another yard; two teams or everybody for himself, chosen at the setup. The side with more tanks
-  inside gets 1 point per second whatever the difference, nobody when it is equal. The walls never change during a match. A small arrow
+  inside gets 1 point per second whatever the difference, nobody when it is equal. The walls change during a match only with the option "changing maze". A small arrow
   to the area can be switched on or off at the setup, for all players; the overview map always shows it. Color of the holder, white when
   empty, blinking when contested; the next place is shown 10 s before. Only short small texts.
+- Changing maze, for fun like the timed power-ups: an option beside the kinds of game, off by default, at a fixed time or by chance. The whole maze changes
+  at once, without an effect; a small countdown 3 s before; everybody is frozen only while it is computed and drawn plus 0.25 s (a rule in steps of 0.25);
+  bullets, mines and power-ups stay; no protection afterwards. In capture the flag and holding an area too, bases and yards stay in their places.
 - Timed power-ups are an option beside the kinds of game, off by default; bots get them too. A new one comes only after everything carried is used up.
 - Explosive bullets: 5 bullets that explode at the first wall or tank instead of bouncing and hit who is close, the shooter too; teammates only
   with friendly fire. Walls stop the explosion. About 75% of a tank's size at a wall, a bit more around a hit tank; other weapons do not

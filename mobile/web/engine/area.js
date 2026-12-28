@@ -21,6 +21,7 @@ export class Area extends Endless {
   side(i) { return hasTeams(this.g.opt.mode) ? this.team(i) : i; }
   points() { return hasTeams(this.g.opt.mode) ? this.g.teamScore : this.g.score; }
   tie() { const p = this.points(), best = Math.max(...p); return p.filter((v, i) => v === best && (p.length === 2 || this.g.slots[i])).length > 1; }
+  newWalls() { this.ways.fill(null); }
   /** Way to yard k from every cell. */
   way(k) { return this.ways[k] || (this.ways[k] = bfs(this.g.M, ...this.yards[k])); }
   center(k) { return this.g.cellCenter(this.yards[k]); }
@@ -125,10 +126,11 @@ export class Area extends Endless {
   }
 }
 
-/** Opens yards of 3 x 3 cells with several ways in, spread over the maze M. Returns their center cells. */
-export function carveYards(M, rng) {
-  const { cols, rows } = M, count = clamp(Math.round(cols * rows / 90), 3, 24), yards = [];
-  for (let tries = 0; yards.length < count && tries < 200; tries++) {
+/** Opens yards of 3 x 3 cells with several ways in, spread over the maze M. Returns their center cells.
+ *  yards: the ones to open instead, when the maze changes during the match. */
+export function carveYards(M, rng, yards = []) {
+  const { cols, rows } = M, count = clamp(Math.round(cols * rows / 90), 3, 24), given = yards.length;
+  for (let tries = 0; !given && yards.length < count && tries < 200; tries++) {
     let best = null, bd = 3; // at least one cell between two yards
     for (let n = 0; n < 24; n++) {
       const c = 1 + rng.range(cols - 2), r = 1 + rng.range(rows - 2), gap = Math.min(Infinity, ...yards.map(([a, b]) => Math.max(Math.abs(a - c), Math.abs(b - r))));
