@@ -60,7 +60,10 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
 Things that work in the normal case; to be tried in the unusual ones, and changed only where something is wrong or unclear.
 - [ ] Joining a room while a match is running. The owner likes how it works and it stays: with rounds the new player watches and plays from
   the next round, in capture the flag and holding an area he plays at once, in a tournament he watches until it is over. Exceptions:
-  - the room is full (32): what does he read; do bots make room for a person; can he come in once somebody leaves
+  - the room is full (32). **Decided by the owner: a bot gives up its place to the real player.** Today bots count as well, so he reads
+    "The room is full." and stays outside (`addSlot` in `game.js`, `full` in `host.js`). To build and test: in the lobby and during a match,
+    which bot goes (suggested: in team games one of the bigger team), what happens to its tank, a flag it carries and its points, and in a
+    tournament. Only with 32 real players the room is full; can he then come in once somebody leaves
   - the match ends, or the round changes, in the very moment he joins; he leaves and joins again; two join at the same time
   - he joins in the last round, or with 0 points shortly before the end: does the result page and his statistics count that match
   - teams: which team does he get, are they still even, what if one team has only bots or its last player just left
