@@ -32,7 +32,7 @@ python tests.py                               # all tests (~2 min); python tests
 LABIRENT_NUMBA=0 python tests.py maze         # run without numba (pure-Python fallback)
 ```
 
-- **Always run `python tests.py` after a change.** CI (`.github/workflows/tests.yml`) runs it on Ubuntu and Windows.
+- **Always run `python tests.py` after a change.** CI (`.github/workflows/tests.yml`) runs it on Ubuntu and Windows. It skips changes that only touch `mobile/` or `.md` files (owner's decision); `android.yml` tests the phone app.
 - **For UI changes,** also open the page in a browser and look at it. A headless Chrome screenshot via Playwright works well.
 
 ## File map

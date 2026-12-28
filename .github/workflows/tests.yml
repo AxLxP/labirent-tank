@@ -1,8 +1,11 @@
 name: tests
 
+# Tests of the PC version. Not for changes of only the phone app (android.yml tests it) or the documentation.
 on:
   push:
+    paths-ignore: ["mobile/**", "**.md", ".github/workflows/android.yml"]
   pull_request:
+    paths-ignore: ["mobile/**", "**.md", ".github/workflows/android.yml"]
 
 jobs:
   test:
