@@ -34,11 +34,6 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
 - [x] Holding an area (0.16), alone or in a room; the decisions are in AGENTS.md; not yet tried on the owner's phone
 - [x] Power-ups by time, swap button, statistics (0.18); the decisions are in AGENTS.md; not yet tried on the owner's phone
 - [x] Team game in single player, half the distance for swapping, explosive bullets (0.19); the decisions are in AGENTS.md; not yet tried on the owner's phones
-- [ ] Joining a room while a match is running: check what happens to the new player in every kind of game and whether something has to
-  be done. The owner asks: does he wait in the lobby, play at once, or watch until the round ends? From reading the code (0.19, not yet
-  tried on phones): modes with rounds: he is in the game screen at once, watches, reads "You join in the next round." (`late`) and gets a
-  tank in the next round (`newRound`); flag and area: he plays at once; tournament: he only watches until it is over. To look at: is that
-  clear enough to him, which team does he get, his points in a match that is nearly over, a full room, a long round without a time limit
 - [ ] The owner's own default values, when the owner asks for it: write a file like `settings.txt` on `main` with every value of the phone
   version (`engine/rules.js`, and the options of the match setup such as goals and times); the owner goes through it and changes
   values; these then become the defaults. Mind: the parity test compares with Python matches recorded with the PC's defaults, and
@@ -60,3 +55,16 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
     - does every explosion remove a piece one cell long
     - in the modes without rounds matches are long and the maze gets emptier and emptier: a limit, or do the walls come back after a while
     - may the walls around flag bases go, and what about the mirrored mazes, which are then no longer the same for both teams
+
+## 6. To test: exceptions
+Things that work in the normal case; to be tried in the unusual ones, and changed only where something is wrong or unclear.
+- [ ] Joining a room while a match is running. The owner likes how it works and it stays: with rounds the new player watches and plays from
+  the next round, in capture the flag and holding an area he plays at once, in a tournament he watches until it is over. Exceptions:
+  - the room is full (32): what does he read; do bots make room for a person; can he come in once somebody leaves
+  - the match ends, or the round changes, in the very moment he joins; he leaves and joins again; two join at the same time
+  - he joins in the last round, or with 0 points shortly before the end: does the result page and his statistics count that match
+  - teams: which team does he get, are they still even, what if one team has only bots or its last player just left
+  - no time limit for the round: he may watch for very long
+  - in a tournament a bot has taken over for somebody who left: may a new player take that place
+  - other version of the app, or the host closes the room while he connects
+  - does the screen tell him clearly enough what is going on in each of these cases
