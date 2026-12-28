@@ -273,7 +273,7 @@ A separate, self-contained version for phones; the Python version does not chang
   rules of the `maze` message, after leaving the phone's own ones. **A new tunable gets a line in both files**; code must read `C` when it runs,
   not when it is loaded.
 - **Big maps:** above 8 million pixels `ground.js` keeps a coarse whole picture and paints the area around you from sharp tiles, at most
-  one per frame (`sharpen`, 20 kept). `bot_hint`: a bot that saw nobody for 15 s goes near the nearest opponent, only above `BIG`.
+  one per frame (`sharpen`, 20 kept). `bot_hint`: a bot that saw nobody for 15 s goes near the nearest opponent, on every map (owner's wish).
 - **Look:** `ground.js` paints floor and walls once per round into one picture (at most 8 million pixels, 4096 per side; bigger maps as
   described above; key: `mazeCount` in `render.js`, never `maze.id`, which starts again with every game); a frame only copies the visible part and then
   the visible walls again above the tanks. Do not draw into it during a round: that would copy all of it. Do not draw floor or
@@ -388,7 +388,7 @@ A separate, self-contained version for phones; the Python version does not chang
 - After a match: back after 3 s, then a page with what everybody did in it: hits, times hit, and how much he did for the goal of
   that kind of game (flags, time in the area, rounds won).
 - Settings: everything that `settings.txt` offers can be changed in the app; categories open and close one at a time. In a room the host's
-  rules count for everybody and guests see what was changed. Bots searching for opponents on big maps is a setting, on by default.
+  rules count for everybody and guests see what was changed. Bots looking for opponents they have not seen for a while is a setting, on by default.
 - Behind the menu: pictures of the game that fade into each other, a new one every 2.5 s, not a live game.
 - Sounds are deep and full, not shrill. Phone speakers hardly play anything below 250 Hz, so the weight must come from 200-600 Hz.
 - The host's phone must not get too much work; bot computations can be spread over the connected phones if needed.

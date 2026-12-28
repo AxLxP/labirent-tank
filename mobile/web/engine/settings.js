@@ -32,7 +32,7 @@ export const C = {
   // phone version only
   blast_count: 5, blast_r: 15, blast_tank_r: 22, blast_chain: 0, // explosive bullets: how many, reach of an explosion at a wall and around a hit tank
   item_scale: 1,                             // bigger maps than BIG get more power-ups
-  bot_hint: 15,                              // bots that saw nobody for so long on such a map go near an opponent (s); 0: never
+  bot_hint: 15,                              // bots that saw nobody for so long go near an opponent (s); 0: never
   flag_back: 3, flag_safe: 2, flag_lie: 15,  // capture the flag: back after a hit, protected then, a flag on the ground goes home (s)
 };
 
@@ -45,7 +45,7 @@ export const input = (m = 0, t = 0, f = false, d = null, back = false) => ({ m, 
 export const MAPS = [[14, 9], [20, 13], [28, 18], [42, 27], [60, 38], [84, 54]]; // small ... mega (columns, rows)
 export const CUSTOM = MAPS.length;        // opt.map: own size (opt.cols, opt.rows), between the smallest and the biggest one
 export const mapCells = (opt) => opt.map === CUSTOM ? [opt.cols, opt.rows] : MAPS[opt.map];
-export const BIG = 28 * 18;               // more cells than this: see item_scale and bot_hint
+export const BIG = 28 * 18;               // more cells than this: see item_scale
 // What a player sees at most (world units), and also how far a bot sees.
 export const VIEW_W = 14 * C.cell_size, VIEW_H = 7 * C.cell_size;
 

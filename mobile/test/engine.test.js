@@ -188,6 +188,15 @@ test('a bot searches the maze and finds a hiding player on every map size', () =
     console.log(`   ${cols}x${rows}: found after at most ${worst.toFixed(0)} s`);
   });
 });
+test('looking for opponents works on maps up to "Large" too', () => {
+  const longest = [15, 0].map(hint => {
+    applyRules({ bot_hint: hint }); let worst = 0;
+    for (let seed = 1; seed <= 20; seed++) { const g = match({ levels: [1, 0], map: 2, seed }); g.bots[1] = null; g.itemTimer = 1e9; run(g, 120, () => g.bots[0].target === 1); worst = Math.max(worst, g.time); }
+    return worst;
+  });
+  applyRules({}); console.log(`   28x18: a hiding player is found after at most ${longest[0].toFixed(0)} s, without looking for opponents ${longest[1].toFixed(0)} s`);
+  assert(longest[0] < 60 && longest[0] < longest[1]);
+});
 test('scoring: two tanks play for the round, more tanks for hits too', () => {
   let g = room(20, 13, [[1, 1], [9, 9]]);
   g.hitTank(1, 1); assert.deepStrictEqual(g.score.slice(0, 2), [1, 0]); assert.strictEqual(g.phase, 'roundover'); assert.strictEqual(g.roundWinner, 0);

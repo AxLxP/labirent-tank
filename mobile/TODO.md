@@ -34,11 +34,7 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
 - [x] Holding an area (0.16), alone or in a room; the decisions are in AGENTS.md; not yet tried on the owner's phone
 - [x] Power-ups by time, swap button, statistics (0.18); the decisions are in AGENTS.md; not yet tried on the owner's phone
 - [x] Team game in single player, half the distance for swapping, explosive bullets (0.19); the decisions are in AGENTS.md; not yet tried on the owner's phones
-- [ ] Bots looking for opponents (`bot_hint`, 15 s: a bot that has seen nobody for so long goes near the nearest opponent) works only on maps
-  bigger than "Large"; the owner wants it on all maps. Drop the condition `cols * rows > BIG` in `pickWander` (`bot.js`), and "Only on maps
-  bigger than Large" in its explanation in both languages (`i18n_rules.js`), in `settings.js` and in AGENTS.md. Bots go for the nearest
-  opponent in their view on every map already. To check: the point they go to is up to 4 cells beside the opponent, which is a lot on a
-  14x9 map, so perhaps less there; does it make the small maps too hard (0 still switches it off); the test for big maps
+- [x] Bots look for opponents (`bot_hint`) on all maps (0.21). Measured with a hiding player: 14x9 and 20x13 as before, 28x18 found after at most 44 s, before that not always within 120 s
 - [ ] Changing maze: a mode in which the maze changes during the game, at certain intervals or triggered by something. Owner's wishes: in the moment of
   the change all players freeze (in a room too), the maze is built anew, and who would then stand in a wall starts at a free place close by.
   - Good to know: `newMaze` and the `maze` message exist already; a new maze of the same size has its walls only on the edges of cells, so

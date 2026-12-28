@@ -4,7 +4,7 @@
 // player inside that area; when there is none it drives on through the maze, preferring places it has not
 // seen for a while. When a player leaves the area it first goes to where it last saw them.
 import {
-  C, BIG, TICK_RATE, input, VIEW_W, VIEW_H, isWeapon, GATLING_R, BOMB_R, MISSILE_R, MINE_R,
+  C, TICK_RATE, input, VIEW_W, VIEW_H, isWeapon, GATLING_R, BOMB_R, MISSILE_R, MINE_R,
   PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SPEED, PW_INVIS, PW_BLAST, K_MISSILE, K_BLAST,
 } from './settings.js';
 import * as F from './physics.js';
@@ -302,7 +302,7 @@ export class Bot {
   }
 
   pickWander(g, cell, me) {
-    if (g.vision && C.bot_hint && g.M.cols * g.M.rows > BIG && this.t - this.seenT > C.bot_hint) { // big map: goes near the nearest opponent
+    if (g.vision && C.bot_hint && this.t - this.seenT > C.bot_hint) { // goes near the nearest opponent
       const k = g.nearestEnemy(this.id, me.x, me.y), off = () => (this.rng.range(9) - 4) * C.cell_size;
       if (k >= 0) { this.wander = g.cellOf(g.tanks[k].x + off(), g.tanks[k].y + off()); this.wanderUntil = this.t + 12; return; }
     }
