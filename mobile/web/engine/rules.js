@@ -9,6 +9,8 @@ export const RULES = {
   tank: [['tank_speed', 40, 250, 5], ['tank_back_ratio', 0.3, 1.5, 0.1], ['turn_speed', 60, 400, 5, DEG], ['tank_r', 6, 14, 0.25], ['fire_cooldown', 0.05, 2, 0.05],
     ['start_time', 0.2, 5, 0.2], ['round_over_time', 1, 10, 0.5]],
   bullet: [['bullet_speed', 50, 400, 10], ['bullet_life', 1, 30, 0.5], ['max_bounces', 0, 30, 1], ['max_bullets', 1, 20, 1], ['bullet_r', 1, 6, 0.2]],
+  sniper: [['sniper_speed', 0.3, 1.5, 0.05], ['sniper_view', 1, 2, 0.1], ['sniper_aim', 0, 5, 0.25], ['sniper_turn', 0, 1, 0.05], ['sniper_reload', 0, 10, 0.25],
+    ['sniper_bullet', 100, 900, 25], ['sniper_bullet_r', 1, 4, 0.2], ['sniper_pierce', 0, 10, 1], ['sniper_bounces', 0, 10, 1]],
   maze: [['braid_chance', 0, 1, 0.05], ['cell_size', 30, 80, 5], ['wall_t', 2, 12, 1], ['shift_wait', 0, 5, 0.25]],
   items: [['item_min_delay', 0.5, 60, 0.5], ['item_max_delay', 0.5, 60, 0.5], ['item_max', 0, 60, 1], ['item_life', 5, 120, 5], ['item_scale', 0, 1, 1]],
   weights: WEIGHTS,

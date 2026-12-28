@@ -33,6 +33,9 @@ export function synth(rate) {
     shot: make(0.32, 0.95, one(noise(750), sweep(300, 75, 0.12), (t, n, s) => warm(s * fade(t, 0.09) + n * 0.6 * fade(t, 0.05), 2.2))),
     gatling: make(0.13, 0.7, one(noise(900), sweep(330, 130, 0.06), (t, n, s) => warm(s * fade(t, 0.035) + n * 0.5 * fade(t, 0.02), 1.8))),
     bounce: make(0.13, 0.7, one(noise(600), sweep(430, 260, 0.05), (t, n, s) => warm(s * fade(t, 0.03) + n * 0.4 * fade(t, 0.012), 1.4))),
+    // sniper tank: a dry crack with a long dark tail; a wall that a bullet goes through
+    snipe: make(0.75, 1, one(noise(520), sweep(480, 70, 0.1), (t, n, s) => warm(crack() * 0.6 * fade(t, 0.025) + s * fade(t, 0.08) + n * 0.7 * fade(t, 0.2), 2.6))),
+    pierce: make(0.16, 0.7, one(noise(700), sweep(340, 180, 0.06), (t, n, s) => warm(n * fade(t, 0.035) + s * 0.5 * fade(t, 0.03), 1.8))),
     // a short crack, a heavy thump and a long uneven rumble
     boom: make(1.5, 1, one(null, sweep(190, 38, 0.45), (t, n, s) => warm(crack() * 0.7 * fade(t, 0.04) + s * 1.1 * fade(t, 0.22)
       + rumble() * fade(t, 0.38) * (0.8 + 0.2 * Math.sin(TAU * 11 * t)), 2.4))),

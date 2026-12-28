@@ -1,7 +1,7 @@
 // Tournament (phone version only): knockout for 4, 8, 16 or 32 tanks, one against one or teams of two. Cup is the normal game
 // with its lobby; when a tournament starts it makes a CupMatch (a small Game of its own, with its own maze) for every
 // match of the stage and steps them all. Everybody keeps the slot number from the lobby, also inside a match.
-import { SLOTS, C } from './settings.js';
+import { SLOTS, C, TANK_COUNT } from './settings.js';
 import { Game } from './game.js';
 import { Bot, BOT_LEVELS } from './bot.js';
 
@@ -59,7 +59,7 @@ export class Cup extends Game {
   constructor({ sendMany = () => {}, random, ...rest } = {}) {
     super({ random, ...rest });
     this.sendMany = sendMany; this.random = random; this.cup = null; this.steps = 0;
-    this.opt = { ...this.opt, wins: 3, level: 1 };
+    this.opt = { ...this.opt, wins: 3, level: 1, fillTank: 0 };
   }
   humans() { return this.slots.map((s, i) => s && s.bot < 0 ? i : -1).filter(i => i >= 0); }
 
@@ -82,6 +82,7 @@ export class Cup extends Game {
         const o = m.v || {};
         if ('wins' in o) this.opt.wins = int(o.wins, 1, 5);
         if ('level' in o) this.opt.level = int(o.level, 0, BOT_LEVELS.length - 1);
+        if ('fillTank' in o) this.opt.fillTank = int(o.fillTank, 0, TANK_COUNT); // type of the bots that fill up; TANK_COUNT: mixed
         this.sendRoster();
       }
     }
@@ -113,7 +114,7 @@ export class Cup extends Game {
   // ---------------------------------------------------------------- the draw
   startCup() {
     const two = this.opt.mode === CUP2, size = cupSize(this.count());
-    while (this.count() < size) this.slots[this.addSlot('', this.opt.level)].temp = true;
+    for (let k = 0; this.count() < size; k++) this.slots[this.addSlot('', this.opt.level, this.opt.fillTank === TANK_COUNT ? k % TANK_COUNT : this.opt.fillTank)].temp = true;
     this.assignColors();
     const all = this.slots.map((s, i) => s ? i : -1).filter(i => i >= 0);
     this.rng.shuffle(all);

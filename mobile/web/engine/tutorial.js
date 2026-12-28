@@ -1,6 +1,6 @@
 // The tutorial: short tasks in the real game, one after another. Runs in host.js like a single player match; the texts
 // are in i18n.js (tut), the page shows them (hud in app.js). A new feature that players must know belongs in LESSONS.
-import { C, SLOTS, THEME_RANDOM, PW_AIM, PW_LASER, PW_MINE, PW_BLAST, PW_NONE, PW_COUNT, isWeapon } from './settings.js';
+import { C, SLOTS, THEME_RANDOM, PW_AIM, PW_LASER, PW_MINE, PW_BLAST, PW_NONE, PW_COUNT, TANK_SNIPER, isWeapon } from './settings.js';
 import { hyp, normAngle } from './physics.js';
 import { Flags } from './flags.js';
 import { Area } from './area.js';
@@ -16,6 +16,7 @@ const cage = (c, r) => [[c, r, 'e'], [c - 1, r, 'e'], [c, r, 's'], [c, r - 1, 's
  *  still: the tank cannot drive, only turn; turn: the task is to point at the targets; aim: aim line always on;
  *  flags: cells of the two bases, the task is to bring the other flag home; area: center cell of an area, the task is to get points;
  *  have: a weapon the tank always carries, so that the one on the ground can only be taken by swapping;
+ *  tank: type of the player's tank, whatever he has chosen himself;
  *  then: the walls after the maze has changed, 5 s after the start;
  *  items: [kind, column, row], they come back; free: no task, ends with the button; duel: an easy bot in a real maze. */
 export const LESSONS = [
@@ -27,6 +28,7 @@ export const LESSONS = [
   { id: 'laser', theme: 4, size: [10, 5], walls: cage(7, 2), at: [1, 2], face: 0, targets: [[7, 2]], items: [[PW_LASER, 3, 3]] },
   { id: 'swap', theme: 3, size: [10, 5], walls: cage(7, 3), at: [1, 2], face: 0, targets: [[7, 3]], items: [[PW_LASER, 3, 2]], have: PW_MINE },
   { id: 'blast', theme: 0, size: [10, 5], walls: [], at: [1, 2], face: 40, targets: [[7, 1.65], [7, 2.35]], have: PW_BLAST },
+  { id: 'sniper', theme: 2, size: [12, 5], walls: [...row(4, 0, 4), ...row(7, 0, 4)], at: [1, 3], face: 0, targets: [[10, 1]], tank: TANK_SNIPER },
   { id: 'powers', theme: 1, size: [13, 7], walls: [...row(3, 2, 4), ...row(8, 2, 4)], at: [6, 5], face: -90, targets: [[1, 3], [6, 1], [11, 3]], free: true,
     items: Array.from({ length: PW_COUNT - 1 }, (_, i) => [i + 1, 2 + i, [6, 1, 5, 1, 3, 1, 5, 1, 6, 1][i]]) },
   { id: 'storm', theme: 2, size: [14, 9], walls: [...row(4, 0, 5), ...row(8, 3, 8)], at: [1, 1], face: 90, targets: [[12, 6]], storm: true },
@@ -55,7 +57,7 @@ export class Tutorial extends Game {
     this.hits = this.reached = 0; this.teamScore = [0, 0]; this.score.fill(0); this.flags = this.area = null; this.doneIn = this.retryIn = this.held = 0;
     const L = this.lesson;
     for (let i = 1; i < SLOTS; i++) { this.slots[i] = null; this.bots[i] = null; this.part[i] = false; this.tanks[i] = newTank(); }
-    this.opt.theme = L.theme;
+    this.opt.theme = L.theme; this.opt.tanks = 0; this.slots[0].type = L.tank || 0;
     if (L.duel) {
       this.addSlot(this.names.bot, 0); this.part[0] = this.part[1] = true;
       this.newMaze(); this.spawnTanks();

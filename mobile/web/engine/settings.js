@@ -33,6 +33,9 @@ export const C = {
   blast_count: 5, blast_r: 15, blast_tank_r: 22, blast_chain: 0, // explosive bullets: how many, reach of an explosion at a wall and around a hit tank
   item_scale: 1,                             // bigger maps than BIG get more power-ups
   bot_hint: 15,                              // bots that saw nobody for so long go near an opponent (s); 0: never
+  // sniper tank: shares of the normal tank's speed, view and turning speed (while it aims); seconds it aims and loads; its bullet
+  sniper_speed: 0.85, sniper_view: 1.3, sniper_turn: 0.3, sniper_aim: 1.25, sniper_reload: 1,
+  sniper_bullet: 450, sniper_bullet_r: 1.8, sniper_pierce: 2, sniper_bounces: 1,
   shift_wait: 0.25,                          // changing maze: everybody stands still for so long after every phone has drawn it (s)
   flag_back: 3, flag_safe: 2, flag_lie: 15,  // capture the flag: back after a hit, protected then, a flag on the ground goes home (s)
 };
@@ -43,6 +46,12 @@ export const C = {
 export const input = (m = 0, t = 0, f = false, d = null, back = false) => ({ m, t, f, d, back });
 
 // ---- phone version only ----
+// Types of tanks. Every player chooses his own (slot.type), unless the match has one for all (opt.tanks: 0 free, otherwise type + 1).
+export const TANK_NORMAL = 0, TANK_SNIPER = 1, TANK_COUNT = 2;
+export const tankType = (opt, own) => opt.tanks ? opt.tanks - 1 : own || 0;
+export const viewOf = (type) => type === TANK_SNIPER ? C.sniper_view : 1; // how much more than a normal tank it sees
+export const K_SNIPE = 6, SNIPE_LIFE = 4;     // projectile of the sniper tank, seconds it flies at most
+export const SNIPER_TIP = 28 / 15;            // end of its barrel (tank radiuses); only for drawing: the bullet starts inside the tank
 export const MAPS = [[14, 9], [20, 13], [28, 18], [42, 27], [60, 38], [84, 54]]; // small ... mega (columns, rows)
 export const CUSTOM = MAPS.length;        // opt.map: own size (opt.cols, opt.rows), between the smallest and the biggest one
 export const mapCells = (opt) => opt.map === CUSTOM ? [opt.cols, opt.rows] : MAPS[opt.map];
@@ -54,8 +63,8 @@ export const THEME_COUNT = 5, THEME_RANDOM = 5; // looks of the map: plain, dese
 export const STORM_VIEW = 125; // in a storm players and bots see only this far (world units)
 
 /** Center of the camera that follows (x, y) on a W x H map. It looks past the edge of the map just far enough that
- *  the followed tank is never under the joystick, the buttons or the overview map. */
-export function viewCenter(x, y, W, H, vw = VIEW_W, vh = VIEW_H) {
+ *  the followed tank is never under the joystick, the buttons or the overview map. k: viewOf its type. */
+export function viewCenter(x, y, W, H, vw = VIEW_W, vh = VIEW_H, k = 1) {
   const axis = (v, len, view, m) => len + 2 * m <= view ? len / 2 : Math.min(len + m - view / 2, Math.max(view / 2 - m, v));
-  return [axis(x, W, vw, 160), axis(y, H, vh, 25)];
+  return [axis(x, W, vw, 160 * k), axis(y, H, vh, 25 * k)];
 }

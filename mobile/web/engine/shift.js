@@ -41,7 +41,7 @@ export class Shift {
     const g = this.g;
     for (const t of g.tanks) if (t.alive) this.pushOut(t, C.tank_r);
     g.separateTanks();
-    for (const b of g.bullets) { this.pushOut(b, b.r); b.wp = b.prev = b.seen = null; }
+    for (const b of g.bullets) { this.pushOut(b, b.r); b.wp = b.prev = b.seen = null; b.inside = false; }
     for (const m of g.mines) this.pushOut(m, 5);
     for (const b of g.bots) if (b) b.newWalls();
     if (g.live) g.live.newWalls();

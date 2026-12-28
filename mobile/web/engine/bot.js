@@ -5,7 +5,7 @@
 // seen for a while. When a player leaves the area it first goes to where it last saw them.
 import {
   C, TICK_RATE, input, VIEW_W, VIEW_H, isWeapon, GATLING_R, BOMB_R, MISSILE_R, MINE_R,
-  PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SPEED, PW_INVIS, PW_BLAST, K_MISSILE, K_BLAST,
+  PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SPEED, PW_INVIS, PW_BLAST, K_MISSILE, K_BLAST, K_SNIPE, SNIPE_LIFE, viewOf,
 } from './settings.js';
 import * as F from './physics.js';
 
@@ -14,12 +14,13 @@ const dist = (a, b) => hyp(a.x - b.x, a.y - b.y);
 
 // react: delay before firing (s); tol: aiming tolerance (bigger = more misses); maxBounce: bounces it plans with;
 // lead: how far ahead it predicts movement (s); dodge: time to notice a bullet (s); plan: interval between shot
-// plans (s); smart: tactical power-up use; itemRange: longest path to a power-up (cells); gap: extra wait between shots (s)
+// plans (s); smart: tactical power-up use; itemRange: longest path to a power-up (cells); gap: extra wait between shots (s);
+// miss: how far off a sniper tank aims at most (degrees)
 export const BOT_LEVELS = [
-  { react: 0.7, tol: 14, maxBounce: 0, lead: 0, dodge: 0.55, plan: 0.45, smart: false, itemRange: 3, gap: 0.6 },
-  { react: 0.4, tol: 7, maxBounce: 1, lead: 0.3, dodge: 0.35, plan: 0.3, smart: false, itemRange: 5, gap: 0.3 },
-  { react: 0.2, tol: 2.5, maxBounce: 3, lead: 0.5, dodge: 0.18, plan: 0.15, smart: true, itemRange: 7, gap: 0.1 },
-  { react: 0.08, tol: 0, maxBounce: 5, lead: 0.6, dodge: 0.06, plan: 0.1, smart: true, itemRange: 10, gap: 0 },
+  { react: 0.7, tol: 14, maxBounce: 0, lead: 0, dodge: 0.55, plan: 0.45, smart: false, itemRange: 3, gap: 0.6, miss: 7 },
+  { react: 0.4, tol: 7, maxBounce: 1, lead: 0.3, dodge: 0.35, plan: 0.3, smart: false, itemRange: 5, gap: 0.3, miss: 3.5 },
+  { react: 0.2, tol: 2.5, maxBounce: 3, lead: 0.5, dodge: 0.18, plan: 0.15, smart: true, itemRange: 7, gap: 0.1, miss: 1.2 },
+  { react: 0.08, tol: 0, maxBounce: 5, lead: 0.6, dodge: 0.06, plan: 0.1, smart: true, itemRange: 10, gap: 0, miss: 0 },
 ];
 const PLAN_K = 58, turnStep = () => C.turn_speed / TICK_RATE; // angle it turns in one step
 const DODGE_MOVES = [[1, 0], [-1, 0], [1, -1], [1, 1], [-1, -1], [-1, 1], [0, 0], [0, -1], [0, 1]].map(([m, t]) => input(m, t));
@@ -27,7 +28,7 @@ const NO_TARGET = { x: 0, y: 0, a: 0, alive: false, passive: PW_NONE };
 const idle = (i) => !i.m && !i.t && !i.f;
 
 export class Bot {
-  constructor(id, level, rng) { this.id = id; this.rng = rng; this.t = 0; this.setLevel(level); this.reset(); }
+  constructor(id, level, rng) { this.id = id; this.rng = rng; this.t = 0; this.view = 1; this.setLevel(level); this.reset(); }
   setLevel(l) { this.level = l; this.lvl = BOT_LEVELS[l]; }
   reset() {
     // perception
@@ -40,7 +41,7 @@ export class Bot {
     this.path = []; this.pathFor = null; this.pathAge = 0;
     // shooting
     this.planT = 0; this.aiming = false; this.aimAng = 0; this.aimUntil = 0; this.solSince = -1; this.nextFire = 0;
-    this.bombMin = Infinity; this.lastShot = null;
+    this.bombMin = Infinity; this.lastShot = null; this.off = null; this.away = null; // sniper tank: error of the next shot; where it drives while it loads
     // dodging and getting unstuck
     this.dodgeT = 0; this.dodgeIn = null;
     this.stuckT = 0; this.sx = this.sy = 0; this.unstickT = 0; this.unstickIn = null;
@@ -48,7 +49,7 @@ export class Bot {
 
   /** The maze has changed: forgets every way, place and shot that was chosen for the old one. */
   newWalls() {
-    this.path = []; this.pathFor = null; this.wander = this.lane = this.post = this.lastShot = this.dodgeIn = null;
+    this.path = []; this.pathFor = null; this.wander = this.lane = this.post = this.lastShot = this.dodgeIn = this.away = null;
     this.aiming = false; this.solSince = -1; this.planT = this.dodgeT = this.stuckT = this.unstickT = 0;
   }
 
@@ -58,17 +59,19 @@ export class Bot {
     if (g.phase !== 'playing' && g.phase !== 'roundover') return;
     const me = g.tanks[this.id];
     if (!me.alive) return;
+    this.sniper = g.isSniper(this.id); this.view = viewOf(g.typeOf(this.id));
     if (g.vision) this.look(g, me);
     this.pickTarget(g, me);
     const pl = this.target >= 0 ? g.tanks[this.target] : NO_TARGET;
     this.perceive(g, me, pl, dt);
+    if (me.aim > 0) { g.inputs[this.id] = this.keepAim(g, me, pl); return; } // it stands: nothing else to do
     let [inp, fire] = this.decide(g, me, pl, dt);
     [inp, fire] = this.safety(g, me, inp, fire, dt);
     g.inputs[this.id] = this.unstick(me, inp, dt);
     if (fire) g.fireQ[this.id] = true;
   }
 
-  sees(g, me, t) { return t.alive && t.passive !== PW_INVIS && g.inView(me, t.x, t.y); }
+  sees(g, me, t) { return t.alive && t.passive !== PW_INVIS && g.inView(me, t.x, t.y, this.view); }
 
   /** Remembers which cells it has seen (4 times a second). */
   look(g, me) {
@@ -76,10 +79,10 @@ export class Bot {
     this.lookT = this.t + 0.25;
     const { cols, rows } = g.M;
     if (!this.looked) this.looked = new Float64Array(cols * rows).fill(-1e6);
-    const [c0, r0] = g.cellOf(me.x - VIEW_W, me.y - VIEW_H), [c1, r1] = g.cellOf(me.x + VIEW_W, me.y + VIEW_H);
+    const [c0, r0] = g.cellOf(me.x - VIEW_W * this.view, me.y - VIEW_H * this.view), [c1, r1] = g.cellOf(me.x + VIEW_W * this.view, me.y + VIEW_H * this.view);
     for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
       const [x, y] = g.cellCenter([c, r]);
-      if (g.inView(me, x, y)) this.looked[r * cols + c] = this.t;
+      if (g.inView(me, x, y, this.view)) this.looked[r * cols + c] = this.t;
     }
   }
 
@@ -116,7 +119,7 @@ export class Bot {
     } else { this.prev = null; this.pvx = this.pvy = 0; }
     // sees and remembers its own and its teammates' mines, and opponents' mines that are not hidden yet
     for (const m of g.mines) {
-      if (m.owner === this.id || g.sameTeam(m.owner, this.id) || (m.age < C.mine_hide && g.inView(me, m.x, m.y))) this.seenMines.add(m);
+      if (m.owner === this.id || g.sameTeam(m.owner, this.id) || (m.age < C.mine_hide && g.inView(me, m.x, m.y, this.view))) this.seenMines.add(m);
     }
   }
   knownMines(g) { return g.mines.filter(m => this.seenMines.has(m) && g.canDamage(m.owner, this.id)); }
@@ -136,13 +139,13 @@ export class Bot {
     }
     if (this.job && this.job.urgent && this.visible && me.weapon === PW_NONE && dist(me, pl) > 1.2 * C.cell_size) { // on the way with the flag: fires while driving
       this.aiming = false; this.solSince = -1;
-      const ok = me.cooldown <= 0 && this.t >= this.nextFire && g.countNormal(this.id) < C.max_bullets - 1
+      const ok = !this.sniper && me.cooldown <= 0 && this.t >= this.nextFire && g.countNormal(this.id) < C.max_bullets - 1
         && F.simShot(g.W, this.shotArgs(g, me, pl, { speed: C.bullet_speed, r: C.bullet_r, life: C.bullet_life, tol: 0 }), me.x, me.y, me.a) >= 0;
       if (ok) this.nextFire = this.t + C.fire_cooldown + this.lvl.gap + this.lvl.react;
       return [this.move(g, me, pl, dt), ok];
     }
     if (this.visible && me.weapon === PW_NONE) {
-      const r = this.shoot(g, me, pl, { speed: C.bullet_speed, r: C.bullet_r, life: C.bullet_life, tol: 0 }, false);
+      const r = this.sniper ? this.snipe(g, me, pl, dt) : this.shoot(g, me, pl, { speed: C.bullet_speed, r: C.bullet_r, life: C.bullet_life, tol: 0 }, false);
       if (r) return r;
     } else { this.aiming = false; this.solSince = -1; }
     return [this.move(g, me, pl, dt), false];
@@ -153,7 +156,7 @@ export class Bot {
     const others = [];
     g.tanks.forEach((o, k) => {
       if (k === this.id || k === this.target || !o.alive || !g.canDamage(this.id, k)) return;
-      if (g.vision && !g.inView(me, o.x, o.y)) return; // it does not know about that tank
+      if (g.vision && !g.inView(me, o.x, o.y, this.view)) return; // it does not know about that tank
       others.push({ x: o.x, y: o.y, bad: !(g.isEnemy(this.id, k) && o.passive !== PW_INVIS) });
     });
     return {
@@ -199,6 +202,59 @@ export class Bot {
     }
     this.aiming = false;
     return null;
+  }
+
+  // ---- sniper tank: turns to an angle that hits, also through walls, presses, and follows the target slowly until the shot
+  /** The best angle if the shot comes in `wait` seconds and the tank turns by `step` until then in every step, or null. */
+  snipeAngle(g, me, pl, wait, step, kmax) {
+    const lead = Math.min(wait, this.lvl.lead), S = this.shotArgs(g, me, pl, { speed: C.sniper_bullet, r: C.sniper_bullet_r, life: SNIPE_LIFE, tol: 0 });
+    S.barrel = C.tank_r - C.sniper_bullet_r; S.pierce = C.sniper_pierce; S.maxB = Math.min(this.lvl.maxBounce, C.sniper_bounces);
+    S.tx += this.pvx * lead; S.ty += this.pvy * lead; S.lead -= lead;
+    const fly = Math.min(S.lead, hyp(S.tx - me.x, S.ty - me.y) / S.speed), a = Math.atan2(S.ty + S.tvy * fly - me.y, S.tx + S.tvx * fly - me.x);
+    return F.simShot(g.W, S, me.x, me.y, a) >= 0 ? a : F.planShot(g.W, S, me.x, me.y, me.a, step, kmax);
+  }
+  /** Turns exactly to an angle; rate: share of the turning speed that it has now. */
+  turnExact(me, ang, rate = 1) { return input(0, F.clamp(F.normAngle(ang - me.a) / (turnStep() * (rate || 1)), -1, 1)); }
+  snipe(g, me, pl, dt) {
+    if (me.cooldown > 0 || this.t < this.nextFire) {
+      this.aiming = false; this.solSince = -1;
+      const p = this.lvl.smart && !this.job && this.retreat(g, me, pl);
+      return p ? [this.navigate(g, me, p[0], p[1], dt), false] : null;
+    }
+    if (this.off === null) this.off = (this.rng.random() * 2 - 1) * this.lvl.miss * Math.PI / 180;
+    if (this.t >= this.planT && g.plansLeft > 0) {
+      g.plansLeft--; this.planT = this.t + this.lvl.plan;
+      const ang = this.snipeAngle(g, me, pl, C.sniper_aim, turnStep(), PLAN_K);
+      this.aiming = ang !== null;
+      if (this.aiming) this.aimAng = ang + this.off;
+    }
+    if (!this.aiming) { this.solSince = -1; return null; }
+    if (this.solSince < 0) this.solSince = this.t;
+    if (Math.abs(F.normAngle(this.aimAng - me.a)) > 0.02 || this.t - this.solSince < this.lvl.react) return [this.turnExact(me, this.aimAng), false];
+    this.nextFire = this.t + C.sniper_aim + C.sniper_reload + this.lvl.gap;
+    return [input(), true];
+  }
+  keepAim(g, me, pl) {
+    if (this.visible && this.t >= this.planT && g.plansLeft > 0) {
+      g.plansLeft--; this.planT = this.t + this.lvl.plan;
+      const ang = this.snipeAngle(g, me, pl, me.aim, turnStep() * C.sniper_turn, Math.min(PLAN_K, Math.ceil(me.aim * TICK_RATE)));
+      if (ang !== null) this.aimAng = ang + (this.off || 0);
+    }
+    const inp = this.turnExact(me, this.aimAng, C.sniper_turn);
+    this.solSince = -1; if (me.aim < 0.03) { this.off = null; this.aiming = false; this.planT = 0; }
+    return inp;
+  }
+  /** A near cell that is far from the target. */
+  retreat(g, me, pl) {
+    if (this.away && this.t < this.awayT) return this.away;
+    const mine = F.bfs(g.M, ...g.cellOf(me.x, me.y)), his = F.bfs(g.M, ...g.cellOf(pl.x, pl.y));
+    let best = -Infinity;
+    mine.forEach((d, k) => {
+      const v = Math.min(his[k], 10) - d * 0.4;
+      if (d > 0 && d < 6 && v > best) { best = v; this.away = g.cellCenter([k % g.M.cols, Math.floor(k / g.M.cols)]); }
+    });
+    this.awayT = this.t + 0.8;
+    return this.away;
   }
 
   /** Did it already fire from the same spot at the same angle at a target that has not moved? */
@@ -292,7 +348,7 @@ export class Bot {
     let best = (job && (job.urgent || job.stay) ? 2 : this.lvl.itemRange) + 1, goal = null, plD = 1 << 30;
     if (this.visible) plD = F.findPath(g.M, g.cellOf(pl.x, pl.y), cell).length || plD;
     for (const it of g.items) {
-      if ((isWeapon(it.kind) ? me.weapon : me.passive) !== PW_NONE || !g.inView(me, it.x, it.y)) continue;
+      if ((isWeapon(it.kind) ? me.weapon : me.passive) !== PW_NONE || !g.inView(me, it.x, it.y, this.view)) continue;
       if (it.kind === PW_INVIS && g.flags && g.flags.carries(this.id)) continue;
       const d = F.findPath(g.M, cell, g.cellOf(it.x, it.y), blocked).length;
       if (d && d < best && (d <= 2 || plD > 3)) { best = d; goal = [it.x, it.y]; } // no detours when the target is close
@@ -390,13 +446,13 @@ export class Bot {
     });
     if (!bullets.length && !laserT && !g.mines.some(m => dist(m, me) < C.tank_r + MINE_R + 20)) return [inp, fire];
     const T = {
-      bullets: bullets.map(b => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, r: b.r, missile: b.kind === K_MISSILE, blast: b.kind === K_BLAST ? C.blast_r : 0 })),
+      bullets: bullets.map(b => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, r: b.r, missile: b.kind === K_MISSILE, blast: b.kind === K_BLAST ? C.blast_r : 0, snipe: b.kind === K_SNIPE, pierce: b.pierce, inside: b.inside })),
       mines: this.knownMines(g), mineArm: C.mine_arm, hitR: C.tank_hit_r, mineR: MINE_R, tick: TICK_RATE,
       laserStep: laserT > 0 ? Math.trunc(laserT * TICK_RATE) : -1,
       laserHits: (x, y) => g.laserPath(this.laserFrom, { k: this.id, x, y }).hit === this.id,
     };
     const mul = me.passive === PW_SPEED ? C.speed_mul : 1;
-    const safe = (c) => F.clearance(g.W, g.P, me, c.m, c.t, mul, T);
+    const safe = (c) => F.clearance(g.W, g.moveOf(this.id), me, c.m, c.t, mul, T);
     const base = safe(inp);
     if (base > 3) return [inp, fire];
     let best = null, bestC = base;

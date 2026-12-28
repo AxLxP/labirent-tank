@@ -43,15 +43,15 @@ onmessage = (e) => {
 };
 
 function start(m) {
-  join(LOCAL, m.name);
+  join(LOCAL, m.name, m.tank);
   const host = game.host;
   if (m.opt) game.message(host, { t: 'settings', v: m.opt });
-  for (const v of m.bots || []) game.message(host, { t: 'addbot', v });
+  for (const [v, k] of m.bots || []) game.message(host, { t: 'addbot', v, k });
   loop(performance.now(), performance.now());
 }
 
-function join(id, name) {
-  const slot = game.join(name);
+function join(id, name, tank) {
+  const slot = game.join(name, tank);
   if (slot < 0) { sendTo(id, { t: 'full' }); return; }
   conns.set(id, slot);
   sendTo(id, { t: 'welcome', id: slot });
@@ -79,7 +79,7 @@ function receive(id, m) {
   if (m.t === 'ping') sendTo(id, { t: 'pong', c: +m.c || 0 });
   else if (m.t === 'hello') {
     if (slot !== undefined) return;
-    if (m.v !== version) sendTo(id, { t: 'version' }); else join(id, m.name);
+    if (m.v !== version) sendTo(id, { t: 'version' }); else join(id, m.name, m.k);
   } else if (slot === undefined) return;
   else if (m.t === 'in') game.setInput(slot, m);
   else if (m.t === 'fire') game.fire(slot);

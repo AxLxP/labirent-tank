@@ -1,7 +1,7 @@
 // Drawing: the map with everything on it, and the overview map. Tank, bullet and icon shapes are
 // the same as in the PC client (labirent_tank/static/index.html).
-import { C, K_GATLING, K_SHARD, K_BOMB, K_MISSILE, K_BLAST, PW_BLAST, PW_LASER, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM } from './engine/settings.js';
-import { buildWorld, stepBounce, barrelClear } from './engine/physics.js';
+import { C, K_GATLING, K_SHARD, K_BOMB, K_MISSILE, K_BLAST, K_SNIPE, SNIPE_LIFE, SNIPER_TIP, TANK_SNIPER, PW_BLAST, PW_LASER, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM } from './engine/settings.js';
+import { buildWorld, stepBounce, stepPierce, barrelClear } from './engine/physics.js';
 import { THEMES, Ground, craterSprite, softSprite, VARIANTS, CRATER_R } from './ground.js';
 import { drawStorm } from './storm.js';
 import { T } from './i18n.js';
@@ -17,7 +17,7 @@ let craters = [], dust = [], closeScale = 1, dpr = 1; // closeScale: pixels per 
 const ground = new Ground();
 /** The look on this phone: the theme comes from the host, but themes can be switched off here. */
 const kind = () => (fx.themes && THEMES[maze.theme] ? maze.theme : 0);
-let roster = {}, myId = -1, teamMode = false;
+let roster = {}, myId = -1, teamMode = false, typeOf = () => 0;
 
 let mazeCount = 0; // maze.id starts again with every game, so it must not be the key of a stored picture
 export function setMaze(m) {
@@ -32,8 +32,8 @@ export const mazeReady = () => ground.ready;
 export const theme = () => (maze ? maze.theme : 0);
 export const bases = () => (maze && maze.bases) || [];
 export const mapSize = () => [W, H];
-/** players: slot -> { n, c, tm } */
-export function setPlayers(players, me, teams) { roster = players; myId = me; teamMode = teams; }
+/** players: slot -> { n, c, tm }; types(slot): TANK_... */
+export function setPlayers(players, me, teams, types) { roster = players; myId = me; teamMode = teams; typeOf = types; }
 
 export const colorOf = (i) => (roster[i] ? roster[i].c : '#888888');
 const darkCache = {};
@@ -121,10 +121,16 @@ function roundRectPath(x, y, w, h, r, c) {
   c.closePath();
 }
 
-/** Tank body: origin at the tank center, drawn for a 15-unit radius. */
-export function drawTankBody(c, color, dark, charge, shadow = true, rim = '') {
+/** Sniper tank: a long thin barrel whose end becomes a little wider. grow: for the rim around it. */
+function longBarrel(c, grow = 0) {
+  const w = 1.7 + grow, e = 3.1 + grow, end = SNIPER_TIP * 15;
+  c.beginPath(); c.moveTo(2, -w); c.lineTo(end - 5, -w); c.lineTo(end + grow, -e); c.lineTo(end + grow, e); c.lineTo(end - 5, w); c.lineTo(2, w); c.closePath();
+}
+/** Tank body: origin at the tank center, drawn for a 15-unit radius. type: TANK_... */
+export function drawTankBody(c, color, dark, charge, shadow = true, rim = '', type = 0) {
+  const sniper = type === TANK_SNIPER, tip = sniper ? SNIPER_TIP * 15 : 22;
   if (shadow) { c.fillStyle = 'rgba(0,0,0,0.18)'; roundRectPath(-12, -11, 28, 26, 4, c); c.fill(); }
-  if (rim) { c.strokeStyle = rim; c.lineWidth = 2.4; c.strokeRect(-13, -12, 26, 24); c.strokeRect(2, -2.5, 19, 5); }
+  if (rim) { c.strokeStyle = rim; c.lineWidth = 2.4; c.strokeRect(-13, -12, 26, 24); if (sniper) { longBarrel(c); c.stroke(); } else c.strokeRect(2, -2.5, 19, 5); }
   c.fillStyle = '#2b2b2b';
   c.fillRect(-13, -12, 26, 6);
   c.fillRect(-13, 6, 26, 6);
@@ -134,16 +140,26 @@ export function drawTankBody(c, color, dark, charge, shadow = true, rim = '') {
   roundRectPath(-11, -8, 22, 16, 3, c); c.fill();
   c.strokeStyle = dark; c.lineWidth = 1.5; c.stroke();
   c.fillStyle = dark;
-  c.fillRect(2, -2.5, 19, 5);
+  if (sniper) { longBarrel(c); c.fill(); } else c.fillRect(2, -2.5, 19, 5);
   c.beginPath(); c.arc(0, 0, 6, 0, Math.PI * 2); c.fill();
   if (charge > 0) { // laser: growing light at the barrel tip
     const k = Math.max(0, 1 - charge / C.laser_charge), a0 = c.globalAlpha;
     c.fillStyle = PW_COLOR[PW_LASER]; c.globalAlpha = a0 * (0.5 + 0.5 * k);
-    c.beginPath(); c.arc(22, 0, 2 + 5 * k, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.arc(tip, 0, 2 + 5 * k, 0, Math.PI * 2); c.fill();
     c.fillStyle = '#fff';
-    c.beginPath(); c.arc(22, 0, 1 + 2.5 * k, 0, Math.PI * 2); c.fill();
+    c.beginPath(); c.arc(tip, 0, 1 + 2.5 * k, 0, Math.PI * 2); c.fill();
     c.globalAlpha = a0;
   }
+}
+
+/** Everybody sees that a sniper tank aims, but not where to: a small light at the end of the barrel, brighter towards the shot. */
+function glint(k, time) {
+  const r = (5 + 6 * k) * (1 + 0.2 * Math.sin(time * 22)), a0 = ctx.globalAlpha;
+  ctx.save(); ctx.translate(SNIPER_TIP * 15, 0); ctx.rotate(time * 1.5);
+  ctx.globalAlpha = a0 * (0.6 + 0.3 * k); ctx.fillStyle = '#ff9d1e'; ctx.beginPath(); ctx.arc(0, 0, r * 0.75, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = a0; ctx.fillStyle = '#fffbe6'; ctx.beginPath();
+  for (let n = 0; n < 8; n++) { const q = n % 2 ? r * 0.28 : r * 1.25; ctx.lineTo(Math.cos(n * Math.PI / 4) * q, Math.sin(n * Math.PI / 4) * q); }
+  ctx.closePath(); ctx.fill(); ctx.restore();
 }
 
 function drawTank(t, i, time, starting) {
@@ -170,11 +186,12 @@ function drawTank(t, i, time, starting) {
   }
   ctx.save(); // the shadow falls the same way as those of the walls
   ctx.translate(x + 2, y + 2.4); ctx.rotate(a); ctx.scale(ts, ts);
-  ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(-13, -12, 26, 24); ctx.fillRect(13, -2.5, 8, 5);
+  ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(-13, -12, 26, 24); if (typeOf(i) === TANK_SNIPER) { longBarrel(ctx); ctx.fill(); } else ctx.fillRect(13, -2.5, 8, 5);
   ctx.restore();
   ctx.save();
   ctx.translate(x, y); ctx.rotate(a); ctx.scale(ts, ts);
-  drawTankBody(ctx, colorOf(i), darkOf(i), t[8], false, THEMES[kind()].rim);
+  drawTankBody(ctx, colorOf(i), darkOf(i), t[8], false, THEMES[kind()].rim, typeOf(i));
+  if (t[9] > 0) glint(1 - t[9] / C.sniper_aim, time);
   ctx.restore();
   if (passive === PW_SHIELD && !(ptime < 2 && Math.sin(time * 18) < 0)) {
     ctx.fillStyle = 'rgba(93,173,226,0.18)'; ctx.strokeStyle = 'rgba(93,173,226,0.9)'; ctx.lineWidth = 1.6;
@@ -353,10 +370,24 @@ function aimPath(x, y, a, most) {
   aimCache = { key, pts };
   return pts;
 }
+/** The same for the sniper's bullet: through walls, until it is gone. */
+function snipePath(x, y, a) {
+  const key = 's' + x + ',' + y + ',' + a;
+  if (aimCache.key === key) return aimCache.pts;
+  const dx = Math.cos(a), dy = Math.sin(a), d = C.tank_r - C.sniper_bullet_r, v = C.sniper_bullet;
+  const b = { x: x + dx * d, y: y + dy * d, vx: dx * v, vy: dy * v, pierce: C.sniper_pierce, inside: false }, pts = [b.x, b.y];
+  for (let k = 0, bounces = 0; k < SNIPE_LIFE * 180 && bounces <= C.sniper_bounces; k++) if (stepPierce(world, b, C.sniper_bullet_r, 1 / 180)) { pts.push(b.x, b.y); bounces++; }
+  pts.push(b.x, b.y);
+  const tip = SNIPER_TIP * C.tank_r; // drawn from the end of the barrel, not from inside the tank
+  if (Math.hypot(pts[2] - x, pts[3] - y) > tip + 2) { pts[0] = x + dx * tip; pts[1] = y + dy * tip; }
+  aimCache = { key, pts };
+  return pts;
+}
 function drawAimLine(st) {
   const t = st.tanks[myId];
-  if (!t || !t[3] || t[6] !== PW_AIM) return;
-  const fade = Math.max(0, Math.min(1, t[7] / C.aim_time)), pts = aimPath(t[0], t[1], t[2], t[4] === PW_BLAST ? 0 : C.max_bounces);
+  if (!t || !t[3] || (t[6] !== PW_AIM && !t[9])) return;
+  const snipe = t[9] > 0 || (typeOf(myId) === TANK_SNIPER && !t[4]);
+  const fade = t[9] > 0 ? 1 : Math.max(0, Math.min(1, t[7] / C.aim_time)), pts = snipe ? snipePath(t[0], t[1], t[2]) : aimPath(t[0], t[1], t[2], t[4] === PW_BLAST ? 0 : C.max_bounces);
   if (!pts) return;
   ctx.save();
   ctx.lineJoin = ctx.lineCap = 'round';
@@ -378,6 +409,10 @@ function drawBullet(b, time) {
   switch (kind) {
     case K_GATLING:
       dotBullet(x, y, 2, owner); break;
+    case K_SNIPE: // small, with a bright streak behind it
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = C.sniper_bullet_r * 1.1; ctx.lineCap = 'round'; ctx.globalAlpha = 0.75;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - Math.cos(ang) * 14, y - Math.sin(ang) * 14); ctx.stroke(); ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+      dotBullet(x, y, C.sniper_bullet_r, owner); break;
     case K_SHARD:
       dotBullet(x, y, 1.8, owner); break;
     case K_BLAST:

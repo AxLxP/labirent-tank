@@ -17,7 +17,7 @@ import { fromStick, turnSpeed } from '../web/input.js';
 import { PARTS, place, moved, resized, sizeOf, overlapping, bandPath } from '../web/controls.js';
 import { generate, generateMirrored, Rng } from '../web/engine/maze.js';
 import * as F from '../web/engine/physics.js';
-import { FLAG, AREA, AREA_TEAMS, C, SLOTS, MAPS, CUSTOM, VIEW_W, VIEW_H, viewCenter, PW_NONE, PW_INVIS, PW_SHIELD } from '../web/engine/settings.js';
+import { FLAG, AREA, AREA_TEAMS, TANK_SNIPER, K_SNIPE, C, SLOTS, MAPS, CUSTOM, VIEW_W, VIEW_H, viewCenter, PW_NONE, PW_INVIS, PW_SHIELD } from '../web/engine/settings.js';
 
 const fx = JSON.parse(fs.readFileSync(new URL('fixtures.json', import.meta.url)));
 const lcg = (s) => () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
@@ -211,7 +211,7 @@ test('lobby: rights, settings, bots, teams, start and leaving', () => {
   const a = g.join('  A<b>li  '), b = g.join('Veli');
   assert.strictEqual(g.slots[a].name, 'Abli'); assert.strictEqual(g.host, a);
   g.message(b, { t: 'settings', v: { map: 2 } }); assert.strictEqual(g.opt.map, 1);
-  g.message(a, { t: 'settings', v: { map: 2, time: 'x', target: 3 } }); assert.deepStrictEqual(g.opt, { mode: 0, pick: 0, ff: false, time: 0, target: 3, map: 2, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, gift: 0, giftTime: 10, giftChance: 50, groundItems: true, shift: 0, shiftTime: 30, cols: 36, rows: 22, rules: {} });
+  g.message(a, { t: 'settings', v: { map: 2, time: 'x', target: 3 } }); assert.deepStrictEqual(g.opt, { mode: 0, pick: 0, ff: false, time: 0, target: 3, map: 2, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, gift: 0, giftTime: 10, giftChance: 50, groundItems: true, shift: 0, shiftTime: 30, tanks: 0, cols: 36, rows: 22, rules: {} });
   assert.deepStrictEqual([g.M.cols, g.M.rows], MAPS[2]);
   for (let i = 0; i < SLOTS + 1; i++) g.message(a, { t: 'addbot', v: 1 });
   assert.strictEqual(g.count(), SLOTS); assert.strictEqual(new Set(g.slots.map(s => s.color)).size, SLOTS); assert.strictEqual(g.join('late'), -1);
@@ -297,20 +297,23 @@ test('tutorial: every lesson can be done, in this order', () => {
   assert.strictEqual(id(), 'blast'); let shots = 0; // one shot reaches both
   pass(20, () => { if (g.n === 7 && !g.doneIn && me().weapon === 10 && !g.bullets.length && !shots) { me().y = g.tanks[1].y; me().a = 0; g.fire(0); shots++; } });
   assert.strictEqual(shots, 1);
+  assert.strictEqual(id(), 'sniper'); assert(g.isSniper(0)); let pierced = 0; // the target is behind two walls
+  pass(20, () => { if (g.n !== 8 || g.doneIn) return; pierced = Math.max(pierced, g.events.filter(e => e.kind === 'pierce').length); point(g.tanks[1]); if (!me().aim && me().cooldown <= 0) g.fire(0); });
+  assert.strictEqual(pierced, 2); assert(!g.isSniper(0));
   run(g, 5); assert.strictEqual(g.items.length, 10); assert.strictEqual(id(), 'powers'); g.message(0, { t: 'skip' });
   assert(g.state().storm === 0); run(g, 0.1); assert(g.state().storm === 1);
-  pass(20, () => { if (g.n === 9 && g.tanks[1].alive && !g.bullets.length) { me().x = g.tanks[1].x - 60; me().y = g.tanks[1].y; point(g.tanks[1]); g.fire(0); } });
+  pass(20, () => { if (g.n === 10 && g.tanks[1].alive && !g.bullets.length) { me().x = g.tanks[1].x - 60; me().y = g.tanks[1].y; point(g.tanks[1]); g.fire(0); } });
   assert.strictEqual(id(), 'flag'); const f = () => g.state().flag.f[1];
-  pass(20, () => { if (g.n !== 10 || g.doneIn > 0) return; const [x, y] = f()[3] === 0 ? g.flags.bases[0] : f(); me().x = x; me().y = y; });
+  pass(20, () => { if (g.n !== 11 || g.doneIn > 0) return; const [x, y] = f()[3] === 0 ? g.flags.bases[0] : f(); me().x = x; me().y = y; });
   assert(!g.state().flag); assert.strictEqual(id(), 'area'); // two inside: no points; the target has to go first
   [me().x, me().y] = g.cellCenter([5, 3]); run(g, 1.5); assert(g.state().area.on === 2 && g.score[0] === 0);
   g.hitTank(1, 0); pass(10); assert(!g.state().area);
   assert.strictEqual(id(), 'shift'); const closed = g.mazeId, seen = new Set(); // the wall in between is closed until the maze changes
-  pass(20, () => { seen.add(g.state().shift); g.drawn(0, g.mazeId); if (g.n !== 12) return; if (g.mazeId === closed) { drive(); assert(me().x < 6 * C.cell_size); } else { [me().x, me().y] = g.mark() || [0, 0]; } });
+  pass(20, () => { seen.add(g.state().shift); g.drawn(0, g.mazeId); if (g.n !== 13) return; if (g.mazeId === closed) { drive(); assert(me().x < 6 * C.cell_size); } else { [me().x, me().y] = g.mark() || [0, 0]; } });
   assert.deepStrictEqual([...seen], [0, 3, 2, 1]); assert.strictEqual(g.state().shift, 0);
   g.hitTank(0, 1); assert(g.state().tut.hit); run(g, 2); assert(me().alive && g.state().tut.retry && id() === 'duel'); // hit: once more
   g.hitTank(1, 0); run(g, 3); assert(g.state().tut.end);
-  assert.deepStrictEqual(done, ['move', 'back', 'turn', 'fire', 'bounce', 'laser', 'swap', 'blast', 'storm', 'flag', 'area', 'shift']);
+  assert.deepStrictEqual(done, ['move', 'back', 'turn', 'fire', 'bounce', 'laser', 'swap', 'blast', 'sniper', 'storm', 'flag', 'area', 'shift']);
 });
 test('changing maze: freezes, waits for every phone, nothing ends up in a wall, bases and yards stay', () => {
   const free = (g, o, r) => !F.circleHitsWall(g.W, o.x, o.y, r - 0.01), open = (g) => F.bfs(g.M, 0, 0).every(v => v >= 0);
@@ -358,6 +361,65 @@ test('changing maze: whole matches with bots in every kind of game', () => {
     }
     console.log(`   kind ${mode}: ${mazes} mazes, ${hits} hits in 90 s`); assert(mazes >= 5 && hits >= 5);
   }
+});
+/** Two tanks in an open 12 x 5 field with these walls ([column, row, side]); tank 0 is a sniper in cell (1, 2). */
+function range12(walls, at = [10, 2]) {
+  const g = new Tutorial({ random: lcg(4), names: { target: 'T', bot: 'B' } }); g.join('A'); g.message(0, { t: 'start' });
+  const L = LESSONS.findIndex(l => l.id === 'sniper'); g.load(L); const M = { cols: 12, rows: 5, east: new Uint8Array(60), south: new Uint8Array(60) };
+  for (const [c, r, s] of walls) (s === 'e' ? M.east : M.south)[r * 12 + c] = 1;
+  g.setMaze(M); g.done = () => false; [g.tanks[0].x, g.tanks[0].y] = g.cellCenter([1, 2]); [g.tanks[1].x, g.tanks[1].y] = g.cellCenter(at); g.tanks[0].a = 0; return g;
+}
+const wallAt = (...cols) => cols.flatMap(c => Array.from({ length: 5 }, (_, r) => [c, r, 'e']));
+test('sniper tank: stands and aims, turns slowly, fires by itself, loads', () => {
+  const g = range12([]), t = g.tanks[0], x0 = t.x; g.tanks[1].alive = false;
+  g.setInput(0, { m: 1, r: 1 }); g.fire(0); g.step(DT); assert(t.aim > 1.2); const a0 = t.a, x1 = t.x; assert(g.state().tanks[0][9] > 1.2);
+  let n = 0; while (t.aim > 0) { assert(!g.bullets.length); g.step(DT); n++; assert.strictEqual(t.x, x1); if (n > 200) throw Error('never fires'); }
+  near(n * DT, C.sniper_aim, 0.03, 'aims'); near(F.normAngle(t.a - a0), C.turn_speed * C.sniper_turn * C.sniper_aim, 0.03, 'turned');
+  g.setInput(0, {}); assert.strictEqual(g.bullets.length, 1); const b = g.bullets[0]; assert.strictEqual(b.kind, K_SNIPE); near(F.hyp(b.vx, b.vy), C.sniper_bullet, 0.01, 'speed'); assert(b.r < C.bullet_r);
+  g.fire(0); g.step(DT); assert(!t.aim, 'loads'); run(g, C.sniper_reload); g.fire(0); g.step(DT); assert(t.aim > 0, 'loaded');
+  // slower than the normal tank; the power-ups work as with the normal one, without aiming
+  const far = (type) => { const q = range12([]); q.slots[0].type = type; q.tanks[1].alive = false; q.setInput(0, { m: 1, r: 0 }); const x = q.tanks[0].x; run(q, 1); return q.tanks[0].x - x; };
+  near(far(TANK_SNIPER) / far(0), C.sniper_speed, 0.001, 'drives');
+  const p = range12([]); p.applyPower(p.tanks[0], 2); p.setInput(0, { m: 0, r: 0, f: true }); run(p, 0.2); assert(p.bullets.length >= 2 && !p.tanks[0].aim); void x0;
+  const v = range12([]); v.tanks[0].passive = PW_INVIS; v.tanks[0].ptime = 5; v.fire(0); v.step(DT); assert.strictEqual(v.tanks[0].passive, PW_NONE);
+});
+test('sniper bullet: through two walls, bounces once, off the outer walls always', () => {
+  const shoot = (walls, a = 0, at, set = {}) => { const g = range12(walls, at), was = { ...C }; Object.assign(C, set); g.tanks[0].a = a; g.fire(0); let bounces = 0, through = 0; const seen = new Set();
+    run(g, 4, () => { for (const b of g.bullets) bounces = Math.max(bounces, b.bounces); for (const e of g.events) if (e.kind === 'pierce' && !seen.has(e.id)) { seen.add(e.id); through++; } return !g.tanks[1].alive || (g.tanks[0].cooldown > 0 && !g.bullets.length); });
+    Object.assign(C, was); return { hit: !g.tanks[1].alive, self: !g.tanks[0].alive, bounces, through }; };
+  assert.deepStrictEqual(shoot([]), { hit: true, self: false, bounces: 0, through: 0 });
+  assert.deepStrictEqual(shoot(wallAt(4, 7)), { hit: true, self: false, bounces: 0, through: 2 });
+  const three = shoot(wallAt(3, 5, 7)); assert(!three.hit && three.through === 2 && three.bounces >= 1 && !three.self, 'the third wall'); // back to the second one, where it ends
+  assert(shoot(wallAt(4), 0, undefined, { sniper_pierce: 0 }).self, 'straight back to the shooter');
+  assert(shoot(wallAt(3, 5, 7), 0, undefined, { sniper_pierce: 3 }).hit);
+  const b0 = shoot(wallAt(3, 5, 7), 0, undefined, { sniper_bounces: 0 }); assert(!b0.hit && !b0.self);
+  // the outer wall is never gone through, and after it no inner one either: up to the wall above and down again behind column 4
+  const up = Math.atan2(-1, 1.5); assert.strictEqual(shoot([], up, [1, 4]).bounces, 1); assert.strictEqual(shoot(wallAt(6), up, [1, 4]).through, 0);
+  // directly at a wall: the barrel is in it, but it can fire through
+  const g = range12(wallAt(1)); g.tanks[0].x = 2 * C.cell_size - C.wall_t / 2 - C.tank_r; g.fire(0); run(g, 3, () => !g.tanks[1].alive); assert(!g.tanks[1].alive);
+  // from any place at any angle: ends in time, never outside
+  const r = lcg(9), m = new Game({ random: lcg(8) });
+  for (let k = 0; k < 400; k++) { const b = { x: 20 + r() * (m.M.cols * 40 - 40), y: 20 + r() * (m.M.rows * 40 - 40), a: r() * 7 }; b.vx = Math.cos(b.a) * 900; b.vy = Math.sin(b.a) * 900; b.pierce = 5; b.inside = F.circleHitsWall(m.W, b.x, b.y, 1.8);
+    for (let n = 0; n < 720; n++) { F.stepPierce(m.W, b, 1.8, 1 / 180); assert(b.x > 0 && b.y > 0 && b.x < m.M.cols * 40 && b.y < m.M.rows * 40); } }
+});
+test('types of tanks: who chooses, what the match allows, sight', () => {
+  const g = new Game({ random: lcg(2) }), a = g.join('A', 1), b = g.join('B', 9);
+  assert.deepStrictEqual(g.roster().players.map(p => p.ty), [1, 1]); g.message(b, { t: 'tank', v: 0 }); assert(!g.isSniper(b));
+  g.message(a, { t: 'addbot', v: 1, k: 1 }); assert(g.isSniper(2)); g.message(b, { t: 'tank', s: 2, v: 0 }); assert(g.isSniper(2), 'guests do not change bots');
+  g.message(a, { t: 'tank', s: 2, v: 0 }); assert(!g.isSniper(2)); g.message(a, { t: 'tank', s: b, v: 1 }); assert(!g.isSniper(b), 'nobody changes the tank of another player');
+  const all = () => [0, 1, 2].map(i => g.isSniper(i)); assert.deepStrictEqual(all(), [true, false, false]);
+  g.message(a, { t: 'settings', v: { tanks: 2 } }); assert.deepStrictEqual(all(), [true, true, true]); g.message(a, { t: 'settings', v: { tanks: 1 } }); assert.deepStrictEqual(all(), [false, false, false]);
+  g.message(a, { t: 'settings', v: { tanks: 0, map: 3 } }); g.message(a, { t: 'start' }); g.message(a, { t: 'tank', v: 0 }); assert(g.isSniper(a), 'fixed during a match');
+  const t = { x: 800, y: 500 }, dx = VIEW_W * 0.6; assert(!g.inView(t, 800 + dx, 500)); assert(g.inView(t, 800 + dx, 500, C.sniper_view));
+  const cup = new Cup({ random: lcg(3) }); cup.join('A', 1); cup.message(0, { t: 'settings', v: { mode: 2, fillTank: 2 } }); cup.message(0, { t: 'start' }); run(cup, 10);
+  assert.strictEqual(cup.slots.filter(s => s && s.bot >= 0 && s.type === 1).length, 1); const m = cup.matchOf(0); assert(m.isSniper(0)); m.phase = 'playing'; cup.fire(0); m.step(DT); assert(m.tanks[0].aim > 0);
+});
+for (const mode of [0, FLAG, AREA_TEAMS]) test('sniper bots in kind of game ' + mode, () => {
+  const g = new Game({ random: lcg(21 + mode) }); g.opt = { ...g.opt, mode, map: 1, pick: 1, time: 60, target: 0, gift: 2, giftTime: 15, shift: 1, shiftTime: 25, flagTime: 1000, areaTime: 1000, areaGoal: 1000, flagGoal: 20 };
+  for (let k = 0; k < 8; k++) g.addSlot('', k >> 1, k % 2);
+  g.startMatch(); let shots = 0, most = 0, sum = 0; const last = new Set(), hits = [0, 0]; const old = g.scoreHit.bind(g); g.scoreHit = (i, o) => { if (i !== o) hits[g.typeOf(o)]++; old(i, o); };
+  for (let n = 0; n < 60 * 75; n++) { const t0 = performance.now(); g.step(DT); const d = performance.now() - t0; sum += d; most = Math.max(most, d); for (const b of g.bullets) if (b.kind === K_SNIPE && !last.has(b.id)) { last.add(b.id); shots++; } }
+  console.log(`   kind ${mode}: ${shots} sniper shots, hits of normal/sniper tanks ${hits.join('/')}, ${(sum / 4500).toFixed(2)} ms a step, at most ${most.toFixed(1)}`); assert(shots > 15 && hits[1] >= 2);
 });
 test('timed power-ups: after the time without one, by chance, and none on the ground', () => {
   const start = (v) => { const g = new Cup({ random: lcg(4) }); g.join('A'); g.join('B'); g.message(0, { t: 'settings', v: { mode: 0, map: 0, time: 0, ...v } }); g.message(0, { t: 'start' }); run(g, 5, () => g.phase === 'playing'); return g; };

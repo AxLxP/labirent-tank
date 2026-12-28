@@ -30,7 +30,7 @@ header .go { min-width: 130px; }
 #slides img.show { opacity: .62; transform: scale(1.1); }
 #slides::after { content: ''; position: absolute; inset: 0; background: radial-gradient(rgba(20,23,29,.62), rgba(20,23,29,.2)); }
 .tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px; width: min(690px, 96%); }
-.tiles button { grid-column: span 2; padding: 0 8px; } .tiles button:nth-child(n+4) { grid-column: span 3; }
+.tiles button { grid-column: span 2; padding: 0 8px; } 
 #first { align-items: center; justify-content: center; text-align: center; } #first p { margin: 0; max-width: 520px; line-height: 1.5; opacity: .85; }
 #first div { display: flex; gap: 12px; margin-top: 8px; }
 .tiles button { min-height: 66px; font-size: 18px; font-weight: 700; }
@@ -170,3 +170,12 @@ ul.note { margin: 0; padding-left: 18px; opacity: .8; } ul.note li { margin-bott
 #list th { opacity: .6; font-weight: 400; } #list td:first-child, #list th:first-child { text-align: left; }
 #list tr.me td { background: rgba(255,255,255,.09); } #list tr.out td { opacity: .5; }
 .stats { width: 100%; border-collapse: collapse; } .stats td { padding: 6px 4px; border-top: 1px solid #2b323d; } .stats tr:first-child td { border: 0; } .stats td:last-child { text-align: right; font-weight: 700; }
+/* the tank menu */
+#tankList { display: flex; flex-direction: column; gap: 10px; }
+.tk { display: grid; grid-template-columns: 132px 1fr auto; gap: 4px 14px; align-items: center; padding: 8px 14px; border: 2px solid #333a45; border-radius: 12px; background: #242a33; }
+.tk.sel { border-color: #6fb1f5; } .tk canvas { width: 132px; height: 100px; border-radius: 8px; background: #ece6d6; }
+.tk h3 { margin: 0; } .tk p { margin: 2px 0 4px; font-size: 14px; opacity: .8; } .tk ul { margin: 0; padding: 0; list-style: none; font-size: 13.5px; line-height: 1.45; }
+.tk li::before { display: inline-block; width: 16px; font-weight: 700; } .tk .plus::before { content: '+'; color: #7ddc8a; } .tk .minus::before { content: '\2212'; color: #ff8a80; }
+/* sniper tank: the ring around the fire button */
+#fire.aims::after, #fire.loads::after { content: ''; position: absolute; inset: -9px; border-radius: 50%; background: conic-gradient(#ffd75e var(--p), rgba(0,0,0,.25) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 0); mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 0); }
+#fire.loads::after { background: conic-gradient(#fff var(--p), rgba(0,0,0,.25) 0); }

@@ -1,6 +1,6 @@
 // The test area, opened from the settings: a real maze without opponents and rounds, to try the controls, the power-ups,
 // the themes and a storm. Targets stand still; targets, power-ups and the player come back.
-import { C, SLOTS, PW_COUNT } from './settings.js';
+import { C, SLOTS, PW_COUNT, TANK_COUNT } from './settings.js';
 import { hyp } from './physics.js';
 import { Game, newTank } from './game.js';
 
@@ -26,6 +26,8 @@ export class Practice extends Game {
     if (m.t === 'newmaze' && this.inMatch) this.build();
     else if (m.t === 'look' && this.inMatch) { // other theme, same maze
       this.opt.weather = !!m.weather;
+      const type = Math.min(TANK_COUNT - 1, Math.max(0, m.tank | 0));
+      if (type !== this.slots[i].type) { this.slots[i].type = type; this.tanks[i].aim = 0; this.sendRoster(); }
       if (m.theme !== this.theme) { this.opt.theme = this.theme = m.theme; this.mazeId++; this.broadcast(this.mazeMsg()); }
     } else if (!this.inMatch) super.message(i, m);
   }

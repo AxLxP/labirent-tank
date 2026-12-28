@@ -2,10 +2,12 @@
 // Units: s seconds, u/s map units per second (a cell is 40 units at first), % a share, x times, deg degrees, on switch.
 export const RULE_TEXTS = {
   en: {
-    cats: { tank: 'Tank and round', bullet: 'Normal bullet', maze: 'Maze', items: 'Power-ups: how many', weights: 'Power-ups: which ones', laser: 'Laser', gatling: 'Gatling', bomb: 'Frag bomb', missile: 'Homing missile', mine: 'Mine', blast: 'Explosive bullets', passive: 'Shield, speed, invisibility, aim line', bots: 'Bots', flag: 'Capture the flag, hold the area' },
+    cats: { tank: 'Tank and round', bullet: 'Normal bullet', sniper: 'Sniper tank', maze: 'Maze', items: 'Power-ups: how many', weights: 'Power-ups: which ones', laser: 'Laser', gatling: 'Gatling', bomb: 'Frag bomb', missile: 'Homing missile', mine: 'Mine', blast: 'Explosive bullets', passive: 'Shield, speed, invisibility, aim line', bots: 'Bots', flag: 'Capture the flag, hold the area' },
     units: { s: ' s', 'u/s': '', '%': '%', x: '×', deg: '°', 'deg/s': '°/s' },
     weights: ['How often it appears compared with the others', 'Off'],
     rules: {
+      sniper_speed: ['Speed', '%', 'Share of the normal speed'], sniper_view: ['View', 'x', 'How much more than a normal tank it sees'], sniper_aim: ['Aims for', 's', 'It stands still and the path of the bullet is shown'], sniper_turn: ['Turning while aiming', '%', 'Share of the normal turning speed'],
+      sniper_reload: ['Loads for', 's', 'After a shot, before it can aim again'], sniper_bullet: ['Speed of the bullet', 'u/s'], sniper_bullet_r: ['Size of the bullet', ''], sniper_pierce: ['Goes through walls', '', 'It always bounces off the outer walls'], sniper_bounces: ['Bounces', '', 'After a bounce it goes through no more walls'],
       tank_speed: ['Speed', 'u/s', 'A corridor cell is 40 wide at first'], tank_back_ratio: ['Reversing', '%', 'Share of the forward speed'], turn_speed: ['Turning speed', 'deg/s'], tank_r: ['Tank size', '', 'Never bigger than the corridors allow'], fire_cooldown: ['Time between shots', 's'],
       start_time: ['Wait at the start of a round', 's'], round_over_time: ['Wait after a round', 's'],
       bullet_speed: ['Speed', 'u/s'], bullet_life: ['Lifetime', 's'], max_bounces: ['Bounces', '', 'Also for gatling bullets and shards'], max_bullets: ['Bullets at once', '', 'Of one tank'], bullet_r: ['Size', ''],
@@ -23,10 +25,12 @@ export const RULE_TEXTS = {
     },
   },
   tr: {
-    cats: { tank: 'Tank ve round', bullet: 'Normal mermi', maze: 'Labirent', items: 'Güçler: ne kadar çıksın', weights: 'Güçler: hangileri çıksın', laser: 'Lazer', gatling: 'Makineli', bomb: 'Parça bombası', missile: 'Güdümlü füze', mine: 'Mayın', blast: 'Patlayan mermi', passive: 'Kalkan, hız, görünmezlik, nişan', bots: 'Botlar', flag: 'Bayrak kapma ve alan tutma' },
+    cats: { tank: 'Tank ve round', bullet: 'Normal mermi', sniper: 'Sniper tank', maze: 'Labirent', items: 'Güçler: ne kadar çıksın', weights: 'Güçler: hangileri çıksın', laser: 'Lazer', gatling: 'Makineli', bomb: 'Parça bombası', missile: 'Güdümlü füze', mine: 'Mayın', blast: 'Patlayan mermi', passive: 'Kalkan, hız, görünmezlik, nişan', bots: 'Botlar', flag: 'Bayrak kapma ve alan tutma' },
     units: { s: ' sn', 'u/s': '', '%': '%', x: '×', deg: '°', 'deg/s': '°/sn' },
     weights: ['Diğerlerine göre ne sıklıkta çıkacağı', 'Kapalı'],
     rules: {
+      sniper_speed: ['Hız', '%', 'Normal hızın yüzdesi'], sniper_view: ['Görüş', 'x', 'Normal tanktan ne kadar fazla gördüğü'], sniper_aim: ['Nişan süresi', 's', 'Bu sürede durur ve merminin yolu görünür'], sniper_turn: ['Nişan alırken dönme', '%', 'Normal dönme hızının yüzdesi'],
+      sniper_reload: ['Doldurma', 's', 'Atıştan sonra yeniden nişan alana kadar'], sniper_bullet: ['Mermi hızı', 'u/s'], sniper_bullet_r: ['Mermi boyutu', ''], sniper_pierce: ['Deldiği duvar', '', 'Dış duvarlardan hep seker'], sniper_bounces: ['Sekme', '', 'Sektikten sonra duvar delmez'],
       tank_speed: ['Hız', 'u/s', 'Koridorun bir hücresi başlangıçta 40 birim'], tank_back_ratio: ['Geri gitme', '%', 'İleri hızın yüzdesi'], turn_speed: ['Dönme hızı', 'deg/s'], tank_r: ['Tank boyutu', '', 'Koridora sığacak kadar büyüyebilir'], fire_cooldown: ['İki atış arası', 's'],
       start_time: ['Round başında bekleme', 's'], round_over_time: ['Round sonunda bekleme', 's'],
       bullet_speed: ['Hız', 'u/s'], bullet_life: ['Ömür', 's'], max_bounces: ['Sekme sayısı', '', 'Makineli mermileri ve bomba parçaları için de geçerli'], max_bullets: ['Aynı anda mermi', '', 'Bir tankın sahadaki mermisi'], bullet_r: ['Boyut', ''],

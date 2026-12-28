@@ -13,6 +13,7 @@ const bucket = (v, n, cell) => { const a = Math.floor(v / cell); return a < 0 ? 
 
 /** World for the functions below: for every cell the walls touching it, as x0, y0, x1, y1 in one flat array. */
 export function buildWorld(walls, cols, rows, cell) {
+  const edge = walls.length ? walls[0][3] / 2 : 0; // half of the outer wall is inside the map
   const cells = Array.from({ length: cols * rows }, () => []);
   for (const [x, y, w, h] of walls) {
     const c1 = bucket(x + w, cols, cell), r1 = bucket(y + h, rows, cell);
@@ -24,7 +25,7 @@ export function buildWorld(walls, cols, rows, cell) {
   cells.forEach((b, i) => { start[i + 1] = start[i] + b.length; });
   const data = new Float64Array(start[cols * rows]);
   cells.forEach((b, i) => data.set(b, start[i]));
-  return { start, data, cols, rows, cell };
+  return { start, data, cols, rows, cell, edge };
 }
 
 export function circleHitsWall(W, x, y, r) {
@@ -82,6 +83,20 @@ export function stepBounce(W, b, r, sdt) {
   if (circleHitsWall(W, b.x, b.y, r)) { b.x -= b.vx * sdt; b.vx = -b.vx; bounced = true; }
   b.y += b.vy * sdt;
   if (circleHitsWall(W, b.x, b.y, r)) { b.y -= b.vy * sdt; b.vy = -b.vy; bounced = true; }
+  return bounced;
+}
+
+/** Phone version, the same for the sniper's bullet b { x, y, vx, vy, pierce: walls it still goes through, inside: is in one now }.
+ *  The outer walls always make it bounce; after a bounce it goes through nothing any more. */
+export function stepPierce(W, b, r, sdt) {
+  if (!b.inside && !b.pierce) return stepBounce(W, b, r, sdt);
+  const lo = W.edge + r, x = b.x + b.vx * sdt, y = b.y + b.vy * sdt;
+  let bounced = false;
+  if (x < lo || x > W.cols * W.cell - lo) { b.vx = -b.vx; bounced = true; } else b.x = x;
+  if (y < lo || y > W.rows * W.cell - lo) { b.vy = -b.vy; bounced = true; } else b.y = y;
+  if (bounced) b.pierce = 0;
+  if (!circleHitsWall(W, b.x, b.y, r)) b.inside = false;
+  else if (!b.inside) { b.inside = true; if (b.pierce) b.pierce--; }
   return bounced;
 }
 
@@ -209,11 +224,14 @@ export function laserPath(W, L, shooter, s, tanks, enemy, dmg) {
 /** Would a bullet fired at this angle hit the target? Returns the flight time, or -1.
  *  S: { speed, r, life, barrel, hitR, selfR, maxB, lead, otherR, tick, tx, ty, tvx, tvy, others: [{x, y, bad}] }
  *  others: other tanks in the way; hitting one is fine too unless it is `bad` (a teammate).
+ *  pierce: only for the sniper's bullet, see stepPierce; it starts inside the tank, so no wall is in its way there.
  *  maxT: flight times from here on are of no interest (only saves time). */
 const shot = { x: 0, y: 0, vx: 0, vy: 0 };
 export function simShot(W, S, mx, my, ang, maxT = Infinity) {
-  if (!barrelClear(W, mx, my, ang, S.barrel, S.r)) return -1;
+  const snipe = S.pierce !== undefined, stepShot = snipe ? stepPierce : stepBounce;
+  if (!snipe && !barrelClear(W, mx, my, ang, S.barrel, S.r)) return -1;
   const dx = Math.cos(ang), dy = Math.sin(ang), b = shot;
+  b.pierce = S.pierce; b.inside = false;
   b.x = mx + dx * S.barrel; b.y = my + dy * S.barrel; b.vx = dx * S.speed; b.vy = dy * S.speed;
   const sdt = 1 / S.tick / 3, steps = Math.trunc(Math.min(3, S.life) * S.tick);
   const others = S.others, slack = S.hitR + hyp(S.tvx, S.tvy) * S.lead + 1;
@@ -222,7 +240,7 @@ export function simShot(W, S, mx, my, ang, maxT = Infinity) {
     const t = s / S.tick;
     if (t >= maxT) return -1;
     for (let k = 0; k < 3; k++) {
-      if (stepBounce(W, b, S.r, sdt) && (S.blast || ++bounces > S.maxB)) { // an explosive bullet may also explode beside the target
+      if (stepShot(W, b, S.r, sdt) && (S.blast || ++bounces > S.maxB)) { // an explosive bullet may also explode beside the target
         const lt = Math.min(t, S.lead), tx = S.tx + S.tvx * lt, ty = S.ty + S.tvy * lt;
         return S.blast && hyp(b.x - mx, b.y - my) > S.safe && hyp(b.x - tx, b.y - ty) < S.blast && lineClear(W, b.x, b.y, tx, ty, 1) ? t : -1;
       }
@@ -256,9 +274,9 @@ export function planShot(W, S, mx, my, a0, step, kmax) {
 
 /** How close the bot gets to threats if it drives (move, turn) for 0.6 s. Positive: safe distance.
  *  Negative: it gets hit (the earlier, the worse).
- *  T: { bullets: [{x,y,vx,vy,r,missile,blast: reach of its explosion at a wall or 0}], mines: [{x,y,age}], mineArm, hitR, mineR, laserStep, laserHits(x, y), tick } */
+ *  T: { bullets: [{x,y,vx,vy,r,missile,blast: reach of its explosion at a wall or 0, snipe, pierce, inside}], mines: [{x,y,age}], mineArm, hitR, mineR, laserStep, laserHits(x, y), tick } */
 export function clearance(W, P, me, move, turn, mul, T) {
-  const o = { x: me.x, y: me.y, a: me.a }, bl = T.bullets.map(b => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, r: b.r, missile: b.missile, blast: b.blast, gone: false }));
+  const o = { x: me.x, y: me.y, a: me.a }, bl = T.bullets.map(b => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, r: b.r, missile: b.missile, blast: b.blast, step: b.snipe ? stepPierce : stepBounce, pierce: b.pierce, inside: b.inside, gone: false }));
   const horizon = 0.6, steps = Math.trunc(horizon * T.tick), sdt = 1 / T.tick / 3;
   let min = 1e18;
   for (let s = 1; s <= steps; s++) {
@@ -267,7 +285,7 @@ export function clearance(W, P, me, move, turn, mul, T) {
     for (const b of bl) {
       if (b.gone) continue;
       if (b.missile) { b.x += b.vx / T.tick; b.y += b.vy / T.tick; }
-      else for (let k = 0; k < 3 && !b.gone; k++) if (stepBounce(W, b, b.r, sdt) && b.blast) b.gone = true;
+      else for (let k = 0; k < 3 && !b.gone; k++) if (b.step(W, b, b.r, sdt) && b.blast) b.gone = true;
       if (b.gone && !lineClear(W, b.x, b.y, o.x, o.y, 1)) continue;
       const c = hyp(b.x - o.x, b.y - o.y) - (T.hitR + (b.gone ? b.blast : b.r));
       if (c < 0) return hit;
