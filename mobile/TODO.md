@@ -35,6 +35,9 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
 - [x] Power-ups by time, swap button, statistics (0.18); the decisions are in AGENTS.md; not yet tried on the owner's phone
 - [ ] Single player: the plain team game (`opt.mode` 1, rounds) is missing among the kinds of game; until now it needs a room. Add it to
   the list in `drawSingle` (`app.js`) with team size, difficulty, friendly fire, target and round time, like the other team games there
+- [ ] Swap button: the owner finds the distance from which a power-up can be swapped much too big; make it half of what it is in 0.18
+  (`swapFor` in `game.js`: `reach` from `C.cell_size` to half of it, and the tolerance in `swap`, 1.6 cells, along with it; update the
+  tests, AGENTS.md and, if needed, the lesson `swap`)
 - [ ] The owner's own default values, when the owner asks for it: write a file like `settings.txt` on `main` with every value of the phone
   version (`engine/rules.js`, and the options of the match setup such as goals and times); the owner goes through it and changes
   values; these then become the defaults. Mind: the parity test compares with Python matches recorded with the PC's defaults, and
