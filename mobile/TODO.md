@@ -45,9 +45,17 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
     9.75 and its diameter 19.5 units, a cell is 40: so about 7 (of the radius) or 15 (of the diameter) from the point of the explosion;
     the circle around a hit tank a bit bigger. Both become game rules, to be tried out
   - its own explosion effect
-  - To clear up with the owner before building: how long it lasts (a number of bullets or a time); does the explosion hit the player
-    himself and teammates; is it stopped by walls (suggested: yes); does a tank destroyed by the circle set off another one (suggested: no);
-    does the circle around a tank belong only to this power-up (understood so) or to every tank that is hit
+  - Decided by the owner: 5 bullets; the setting for friendly fire counts for teammates (oneself is hit, as by every other bullet); walls
+    stop the explosion; the circle around a tank belongs only to this power-up, other hits stay as they are
+  - A tank destroyed by the circle does not set off another one; a chain reaction can be switched on, but only in the game rules, in the
+    category of this power-up, not at the setup of a match
+  - Idea of the owner, planned but to be talked through first: the explosion removes the piece of wall it hits. To be solved:
+    - the outer walls must stay; a piece is one side of one cell (the walls are merged into long rectangles, so they are built anew)
+    - the game: maze grid, collision grid (`W`), the bots' stored ways, the missile's way and the areas' ways have to follow at once
+    - every phone has to be told, also who joins later; bullets and the aim line are computed on each phone with the same walls
+    - the picture of the maze is painted once per round (`ground.js`) and must not be drawn into during a round, because the phone would
+      copy all of it: the hole needs a small picture of its own on top, also in the overview map; measure on a phone
+    - the game: how many walls may go in a match (modes without rounds last long), flag bases and mirrored mazes, on/off as a rule
   - Belongs to it: icon, texts, weight and rules (`rules.js`, `i18n_rules.js`), bots, tutorial and test area, sound, tests. Power-up
     codes are shared: the new one goes at the end, and `isWeapon` is a range check
 - [ ] The owner's own default values, when the owner asks for it: write a file like `settings.txt` on `main` with every value of the phone
