@@ -24,6 +24,11 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
 - [x] Test area in the settings: try controls, power-ups, themes and storms without opponents (0.11)
 - [ ] (postponed by the owner) Statistics on the phone (wins, hits, best streak), with a reset button
 
+## Bugs to fix
+- [ ] Tournament: on the screen with the matches (the tree) the menu button opens the menu ("Resume", "Leave game") partly behind the
+  matches, so it cannot be seen completely (reported by the owner, 0.17). Probable cause, from reading `style.css` only: `.tree .m` has
+  `z-index: 1`, and `#cup` does not keep that to itself, so the match boxes lie above `#gameMenu`
+
 ## 4. Later
 - [x] Tournament 1v1 and 2v2 (0.13), alone or in a room; the decisions are in AGENTS.md
 - [x] Capture the flag (0.14), alone or in a room; the decisions are in AGENTS.md
