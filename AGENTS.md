@@ -309,9 +309,14 @@ A separate, self-contained version for phones; the Python version does not chang
   (seconds inside), fx kinds `own` (`a` new side, `b` the one before, -1 nobody), `soon`, `moved`. `Area.job` tells the bots what to do.
 - **Timed power-ups:** options `gift` (0 off, 1 every time, 2 by chance), `giftTime`, `giftChance` (%) and `groundItems`, in every kind of game
   (`updateGifts` in `game.js`; the kind is drawn by the weights of the rules). The time runs only while a tank carries nothing at all.
-- **Swapping a power-up:** in every kind of game. `swapFor` finds a power-up within one cell, in sight, of another kind for a place (weapon /
+- **Swapping a power-up:** in every kind of game. `swapFor` finds a power-up within half a cell, in sight, of another kind for a place (weapon /
   passive) that is taken; the state has it as `swap` `[[slot, kind]]` (people only, bots do not swap), the green button above the fire
   button sends `{t:'swap', v: kind}`. A free place is filled by driving over a power-up as before.
+- **Explosive bullets** (phone only: `PW_BLAST` 10, a weapon although it is at the end; projectile `K_BLAST` 5; rules `blast_count`, `blast_r`,
+  `blast_tank_r`, `blast_chain`). `blast()` in `game.js` hits every tank whose body the circle touches, unless a wall is between; at a wall
+  with `blast_r`, around a tank that was hit directly with `blast_tank_r` (a shield only stops the bullet: small circle). fx kind `blast`
+  (`a` owner, `b` radius). Bots aim with `S.blast` in `simShot` and keep their distance; `clearance` knows the explosion at a wall. The PC
+  version has no such power-up, so the parity test sets its weight to 0.
 - **Statistics:** each phone counts for its own player (`lt_stats`, `countResult`/`countCup` in `app.js`) from the messages `result` and `cup`.
 - **End of a match:** 3 s after the last hit or point (`match_over_time`; in the modes with rounds the last round's end is 1 s of it, `LAST_ROUND`)
   the game sends `result` (`mode duel ts` and `players`: the roster's fields plus `w` rounds won, `sc` points) and goes back to the lobby.
@@ -369,7 +374,10 @@ A separate, self-contained version for phones; the Python version does not chang
   to the area can be switched on or off at the setup, for all players; the overview map always shows it. Color of the holder, white when
   empty, blinking when contested; the next place is shown 10 s before. Only short small texts.
 - Timed power-ups are an option beside the kinds of game, off by default; bots get them too. A new one comes only after everything carried is used up.
-- Swap button above the fire button, only visible while it can be used; the old power-up is lost. For all kinds of game.
+- Explosive bullets: 5 bullets that explode at the first wall or tank instead of bouncing and hit who is close, the shooter too; teammates only
+  with friendly fire. Walls stop the explosion. About 75% of a tank's size at a wall, a bit more around a hit tank; other weapons do not
+  get this circle. Chain reaction off, only to be changed in the game rules. Breaking walls is an idea for later (`mobile/TODO.md`).
+- Swap button above the fire button, only visible while it can be used (half a cell around the power-up; a whole cell was too much); the old power-up is lost. For all kinds of game.
 - Statistics in the settings with a reset button: matches, wins, hits, times hit, winning streak, tournaments won; matches that are left do not count.
 - After a match: back after 3 s, then a page with what everybody did in it: hits, times hit, and how much he did for the goal of
   that kind of game (flags, time in the area, rounds won).

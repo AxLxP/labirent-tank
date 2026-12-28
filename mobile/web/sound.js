@@ -36,6 +36,8 @@ export function synth(rate) {
     // a short crack, a heavy thump and a long uneven rumble
     boom: make(1.5, 1, one(null, sweep(190, 38, 0.45), (t, n, s) => warm(crack() * 0.7 * fade(t, 0.04) + s * 1.1 * fade(t, 0.22)
       + rumble() * fade(t, 0.38) * (0.8 + 0.2 * Math.sin(TAU * 11 * t)), 2.4))),
+    // explosive bullet: shorter and drier than boom
+    blast: make(0.6, 0.95, one(noise(900), sweep(330, 70, 0.2), (t, n, s) => warm(n * 0.9 * fade(t, 0.07) + s * fade(t, 0.12), 2.4))),
     puff: make(0.22, 0.7, one(noise(450), null, (t, n) => n * fade(t, 0.06))),
     laser: make(0.45, 0.8, one(null, sweep(620, 110, 0.35), (t, n, s) => warm(s * fade(t, 0.18), 2.5))),
     missile: make(0.6, 0.8, one(noise(500), sweep(90, 210, 0.45), (t, n, s) => warm(n + s * 0.5, 1.3) * Math.min(1, t / 0.05) * fade(t, 0.22))),

@@ -9,9 +9,9 @@ export const isArea = (mode) => mode === AREA || mode === AREA_TEAMS;
 export const MANY = 8; // with more than this the page warns, but it never forbids
 
 export const PW_NONE = 0, PW_LASER = 1, PW_GATLING = 2, PW_FRAG = 3, PW_HOMING = 4, PW_MINE = 5,
-  PW_SHIELD = 6, PW_SPEED = 7, PW_INVIS = 8, PW_AIM = 9, PW_COUNT = 10;
-export const isWeapon = (p) => p >= PW_LASER && p <= PW_MINE;
-export const K_NORMAL = 0, K_GATLING = 1, K_SHARD = 2, K_BOMB = 3, K_MISSILE = 4;
+  PW_SHIELD = 6, PW_SPEED = 7, PW_INVIS = 8, PW_AIM = 9, PW_BLAST = 10, PW_COUNT = 11; // PW_BLAST (explosive bullets) and K_BLAST: phone version only
+export const isWeapon = (p) => (p >= PW_LASER && p <= PW_MINE) || p === PW_BLAST;
+export const K_NORMAL = 0, K_GATLING = 1, K_SHARD = 2, K_BOMB = 3, K_MISSILE = 4, K_BLAST = 5;
 export const ITEM_R = 9, GATLING_R = 2, BOMB_R = 5, SHARD_R = 1.8, MISSILE_R = 3.5, MINE_R = 5;
 
 /** The values change with the rules of the match (rules.js): never keep one of them outside of a function. */
@@ -21,7 +21,7 @@ export const C = {
   tank_speed: 100, tank_back_ratio: 0.7, tank_back_speed: 100 * 0.7, bullet_speed: 150, bullet_life: 9, max_bullets: 8, max_bounces: 10,
   braid_chance: 0.85,
   item_min_delay: 4, item_max_delay: 8, item_max: 10, item_life: 15,
-  power_weights: [0, 2, 3, 3, 1, 2, 3, 3, 2, 2],
+  power_weights: [0, 2, 3, 3, 1, 2, 3, 3, 2, 2, 2],
   laser_charge: 0.5, laser_max_len: 1400, laser_show: 0.35, laser_turn: 0.15 * DEG, laser_max_bend: 20 * DEG, laser_cone: 40 * DEG,
   gatling_ammo: 20, gatling_time: 3, gatling_rate: 0.07, gatling_speed: 210, gatling_life: 2, gatling_spread: 5 * DEG,
   bomb_speed: 100, bomb_fuse: 3, shard_count: 18, shard_speed: 200, shard_life: 0.9,
@@ -30,6 +30,7 @@ export const C = {
   mine_count: 2, mine_arm: 1.5, mine_hide: 2,
   shield_time: 8, speed_time: 6, speed_mul: 1.6, invis_time: 5, aim_time: 8,
   // phone version only
+  blast_count: 5, blast_r: 15, blast_tank_r: 22, blast_chain: 0, // explosive bullets: how many, reach of an explosion at a wall and around a hit tank
   item_scale: 1,                             // bigger maps than BIG get more power-ups
   bot_hint: 15,                              // bots that saw nobody for so long on such a map go near an opponent (s); 0: never
   flag_back: 3, flag_safe: 2, flag_lie: 15,  // capture the flag: back after a hit, protected then, a flag on the ground goes home (s)

@@ -222,7 +222,10 @@ export function simShot(W, S, mx, my, ang, maxT = Infinity) {
     const t = s / S.tick;
     if (t >= maxT) return -1;
     for (let k = 0; k < 3; k++) {
-      if (stepBounce(W, b, S.r, sdt) && ++bounces > S.maxB) return -1;
+      if (stepBounce(W, b, S.r, sdt) && (S.blast || ++bounces > S.maxB)) { // an explosive bullet may also explode beside the target
+        const lt = Math.min(t, S.lead), tx = S.tx + S.tvx * lt, ty = S.ty + S.tvy * lt;
+        return S.blast && hyp(b.x - mx, b.y - my) > S.safe && hyp(b.x - tx, b.y - ty) < S.blast && lineClear(W, b.x, b.y, tx, ty, 1) ? t : -1;
+      }
     }
     const lt = Math.min(t, S.lead);
     const d = hyp(b.x - S.tx - S.tvx * lt, b.y - S.ty - S.tvy * lt);
@@ -253,18 +256,20 @@ export function planShot(W, S, mx, my, a0, step, kmax) {
 
 /** How close the bot gets to threats if it drives (move, turn) for 0.6 s. Positive: safe distance.
  *  Negative: it gets hit (the earlier, the worse).
- *  T: { bullets: [{x,y,vx,vy,r,missile}], mines: [{x,y,age}], mineArm, hitR, mineR, laserStep, laserHits(x, y), tick } */
+ *  T: { bullets: [{x,y,vx,vy,r,missile,blast: reach of its explosion at a wall or 0}], mines: [{x,y,age}], mineArm, hitR, mineR, laserStep, laserHits(x, y), tick } */
 export function clearance(W, P, me, move, turn, mul, T) {
-  const o = { x: me.x, y: me.y, a: me.a }, bl = T.bullets.map(b => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, r: b.r, missile: b.missile }));
+  const o = { x: me.x, y: me.y, a: me.a }, bl = T.bullets.map(b => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, r: b.r, missile: b.missile, blast: b.blast, gone: false }));
   const horizon = 0.6, steps = Math.trunc(horizon * T.tick), sdt = 1 / T.tick / 3;
   let min = 1e18;
   for (let s = 1; s <= steps; s++) {
     const t = s / T.tick, hit = -100 * (horizon - t + 0.01);
     simMove(W, P, o, move, turn, mul, 1 / T.tick);
     for (const b of bl) {
+      if (b.gone) continue;
       if (b.missile) { b.x += b.vx / T.tick; b.y += b.vy / T.tick; }
-      else for (let k = 0; k < 3; k++) stepBounce(W, b, b.r, sdt);
-      const c = hyp(b.x - o.x, b.y - o.y) - (T.hitR + b.r);
+      else for (let k = 0; k < 3 && !b.gone; k++) if (stepBounce(W, b, b.r, sdt) && b.blast) b.gone = true;
+      if (b.gone && !lineClear(W, b.x, b.y, o.x, o.y, 1)) continue;
+      const c = hyp(b.x - o.x, b.y - o.y) - (T.hitR + (b.gone ? b.blast : b.r));
       if (c < 0) return hit;
       if (c < min) min = c;
     }

@@ -1,6 +1,6 @@
 // The tutorial: short tasks in the real game, one after another. Runs in host.js like a single player match; the texts
 // are in i18n.js (tut), the page shows them (hud in app.js). A new feature that players must know belongs in LESSONS.
-import { C, SLOTS, THEME_RANDOM, PW_AIM, PW_LASER, PW_MINE, PW_NONE, PW_COUNT, isWeapon } from './settings.js';
+import { C, SLOTS, THEME_RANDOM, PW_AIM, PW_LASER, PW_MINE, PW_BLAST, PW_NONE, PW_COUNT, isWeapon } from './settings.js';
 import { hyp, normAngle } from './physics.js';
 import { Flags } from './flags.js';
 import { Area } from './area.js';
@@ -24,8 +24,9 @@ export const LESSONS = [
   { id: 'bounce', theme: 0, size: [10, 5], walls: row(4, 1, 4), at: [2, 2], face: -20, targets: [[7, 2]], still: true, aim: true },
   { id: 'laser', theme: 4, size: [10, 5], walls: cage(7, 2), at: [1, 2], face: 0, targets: [[7, 2]], items: [[PW_LASER, 3, 3]] },
   { id: 'swap', theme: 3, size: [10, 5], walls: cage(7, 3), at: [1, 2], face: 0, targets: [[7, 3]], items: [[PW_LASER, 3, 2]], have: PW_MINE },
+  { id: 'blast', theme: 0, size: [10, 5], walls: [], at: [1, 2], face: 40, targets: [[7, 1.65], [7, 2.35]], have: PW_BLAST },
   { id: 'powers', theme: 1, size: [13, 7], walls: [...row(3, 2, 4), ...row(8, 2, 4)], at: [6, 5], face: -90, targets: [[1, 3], [6, 1], [11, 3]], free: true,
-    items: Array.from({ length: PW_COUNT - 1 }, (_, i) => [i + 1, 2 + i, [6, 1, 5, 1, 3, 1, 5, 1, 6][i]]) },
+    items: Array.from({ length: PW_COUNT - 1 }, (_, i) => [i + 1, 2 + i, [6, 1, 5, 1, 3, 1, 5, 1, 6, 1][i]]) },
   { id: 'storm', theme: 2, size: [14, 9], walls: [...row(4, 0, 5), ...row(8, 3, 8)], at: [1, 1], face: 90, targets: [[12, 6]], storm: true },
   { id: 'flag', theme: 3, size: [13, 6], walls: [...row(3, 0, 1), ...row(3, 4, 5), ...row(8, 0, 1), ...row(8, 4, 5), [5, 2, 's'], [6, 2, 's'], [7, 2, 's']], at: [2, 3], face: 0, targets: [[10, 2]], flags: [[1, 3], [11, 3]] },
   { id: 'area', theme: 1, size: [13, 7], walls: [...row(4, 1, 1), ...row(4, 5, 5), ...row(7, 1, 1), ...row(7, 5, 6), [5, 5, 's'], [7, 5, 's']], at: [1, 3], face: 0, targets: [[7, 3]], area: [6, 3] },

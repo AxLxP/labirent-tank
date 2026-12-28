@@ -3,7 +3,7 @@
 // ones (options of a room, message `maze`), and applyRules writes them into C, in the worker and on every phone.
 import { C } from './settings.js';
 
-const DEG = Math.PI / 180, WEIGHTS = Array.from({ length: 9 }, (_, i) => ['pw' + (i + 1), 0, 10, 1]);
+const DEG = Math.PI / 180, WEIGHTS = Array.from({ length: 10 }, (_, i) => ['pw' + (i + 1), 0, 10, 1]);
 /** Category -> [key, least, most, step, factor from the shown value to the one in C]. Texts: i18n_rules.js. */
 export const RULES = {
   tank: [['tank_speed', 40, 250, 5], ['tank_back_ratio', 0.3, 1.5, 0.1], ['turn_speed', 60, 400, 5, DEG], ['tank_r', 6, 14, 0.25], ['fire_cooldown', 0.05, 2, 0.05],
@@ -17,6 +17,7 @@ export const RULES = {
   bomb: [['bomb_speed', 40, 300, 10], ['bomb_fuse', 0.5, 10, 0.5], ['shard_count', 4, 60, 2], ['shard_speed', 50, 400, 10], ['shard_life', 0.1, 3, 0.1]],
   missile: [['missile_speed', 50, 300, 5], ['missile_life', 2, 40, 1], ['missile_turn', 50, 800, 10, DEG], ['missile_turn_nav', 100, 1200, 20, DEG], ['missile_lose_time', 0, 20, 0.5], ['missile_straight', 0, 2, 0.05], ['missile_safe', 0, 10, 0.5]],
   mine: [['mine_count', 1, 10, 1], ['mine_arm', 0, 10, 0.5], ['mine_hide', 0, 30, 0.5]],
+  blast: [['blast_count', 1, 30, 1], ['blast_r', 5, 60, 1], ['blast_tank_r', 5, 80, 1], ['blast_chain', 0, 1, 1]],
   passive: [['shield_time', 1, 60, 1], ['speed_time', 1, 60, 1], ['speed_mul', 1.1, 3, 0.1], ['invis_time', 1, 60, 1], ['aim_time', 1, 60, 1]],
   bots: [['bot_hint', 0, 60, 5]],
   flag: [['flag_back', 1, 15, 1], ['flag_safe', 0, 10, 1], ['flag_lie', 5, 60, 5]],

@@ -1,6 +1,6 @@
 // Drawing: the map with everything on it, and the overview map. Tank, bullet and icon shapes are
 // the same as in the PC client (labirent_tank/static/index.html).
-import { C, K_GATLING, K_SHARD, K_BOMB, K_MISSILE, PW_LASER, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM } from './engine/settings.js';
+import { C, K_GATLING, K_SHARD, K_BOMB, K_MISSILE, K_BLAST, PW_BLAST, PW_LASER, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM } from './engine/settings.js';
 import { buildWorld, stepBounce, barrelClear } from './engine/physics.js';
 import { THEMES, Ground, craterSprite, softSprite, VARIANTS, CRATER_R } from './ground.js';
 import { drawStorm } from './storm.js';
@@ -8,10 +8,10 @@ import { T } from './i18n.js';
 
 export const FLAG_COLOR = ['#e0483e', '#3d84e0']; // by team, like the tanks
 
-export const PW_COLOR = ['', '#8e44ad', '#e67e22', '#c0392b', '#d35400', '#5d6d7e', '#2e86de', '#27ae60', '#7f8fa6', '#16a085'];
+export const PW_COLOR = ['', '#8e44ad', '#e67e22', '#c0392b', '#d35400', '#5d6d7e', '#2e86de', '#27ae60', '#7f8fa6', '#16a085', '#c2185b'];
 let ctx = null; // canvas being drawn on
 let maze = null, world = null, W = 0, H = 0;
-let particles = [], floaters = [], flashes = [], tracks = [], trails = new Map(), lastTrack = [], shaking = 0;
+let particles = [], floaters = [], blasts = [], flashes = [], tracks = [], trails = new Map(), lastTrack = [], shaking = 0;
 let fx = { flash: true, trail: true, sparks: true, shake: true, tracks: true, marks: true, glow: true, themes: true, depth: 2 }; // switched in the settings
 let craters = [], dust = [], closeScale = 1, dpr = 1; // closeScale: pixels per world unit in the normal view
 const ground = new Ground();
@@ -24,7 +24,7 @@ export function setMaze(m) {
   maze = m; mazeCount++; world = buildWorld(m.walls, m.cols, m.rows, C.cell_size);
   W = m.cols * C.cell_size; H = m.rows * C.cell_size;
   particles = []; floaters = []; aimCache = {};
-  flashes = []; tracks = []; lastTrack = []; trails = new Map(); shaking = 0; craters = []; dust = [];
+  flashes = []; blasts = []; tracks = []; lastTrack = []; trails = new Map(); shaking = 0; craters = []; dust = [];
 }
 export function setCloseScale(s, ratio) { closeScale = s; dpr = ratio; }
 export const theme = () => (maze ? maze.theme : 0);
@@ -90,6 +90,11 @@ export function drawIcon(c, kind, x, y, r) {
       c.beginPath();
       for (const [px, py] of [[-6, 4.5], [-2, -4.5], [2, 4.5]]) { c.moveTo(px * s + 1.5 * s, py * s); c.arc(px * s, py * s, 1.5 * s, 0, Math.PI * 2); }
       c.fill(); break;
+    case 10: // explosive bullets: a bullet that bursts at a wall
+      c.fillRect(4.2 * s, -5.5 * s, 1.8 * s, 11 * s);
+      c.arc(-3.6 * s, 0, 2.1 * s, 0, Math.PI * 2); c.fill(); c.beginPath(); c.lineWidth = 1.4 * s;
+      for (const a of [2.1, 2.65, 3.63, 4.18]) { c.moveTo((3.4 + 2 * Math.cos(a)) * s, 2 * Math.sin(a) * s); c.lineTo((3.4 + 5.4 * Math.cos(a)) * s, 5.4 * Math.sin(a) * s); }
+      c.stroke(); break;
   }
   c.restore();
 }
@@ -193,7 +198,7 @@ function drawLabels(st, s, x0, y0, x1, y1) {
 }
 
 // ---------------- Effects ----------------
-const MAX_PARTICLES = 300, MAX_TRACKS = 2000, MAX_CRATERS = 40, DUST_TIME = 6, FLASH_TIME = 0.08, TRAIL_POINTS = 8;
+const MAX_PARTICLES = 300, MAX_TRACKS = 2000, MAX_CRATERS = 40, DUST_TIME = 6, FLASH_TIME = 0.08, BLAST_TIME = 0.4, TRAIL_POINTS = 8;
 export function setEffects(f) { fx = f; }
 export function flash(x, y, a, size) { if (fx.flash) flashes.push({ x, y, a, size, life: FLASH_TIME }); }
 export function sparks(x, y, owner) { if (fx.sparks) burst(x, y, ['#ffd166', '#fff3c4', colorOf(owner)], 5, 70); }
@@ -276,6 +281,17 @@ function drawTrails(st) {
   }
   ctx.globalAlpha = 1; ctx.lineCap = 'butt'; ctx.lineJoin = 'miter';
 }
+/** An explosion of an explosive bullet: the ring shows how far it reached (r). */
+export function blast(x, y, r) { if (blasts.length < 24) blasts.push({ x, y, r, life: BLAST_TIME }); }
+function drawBlasts() {
+  for (const b of blasts) {
+    const k = b.life / BLAST_TIME, r = b.r * (1 - 0.75 * k * k * k);
+    ctx.globalAlpha = 0.6 * k; ctx.fillStyle = '#ff8a1e'; ctx.beginPath(); ctx.arc(b.x, b.y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = k; ctx.fillStyle = '#fff1b8'; ctx.beginPath(); ctx.arc(b.x, b.y, r * 0.75 * k, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#ff2f6e'; ctx.lineWidth = 0.6 + 2 * k; ctx.beginPath(); ctx.arc(b.x, b.y, r, 0, Math.PI * 2); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
 function drawFlashes() {
   for (const f of flashes) {
     const k = f.life / FLASH_TIME;
@@ -298,10 +314,10 @@ export function burst(x, y, cols, n, speed) {
 export function floater(x, y, kind) { floaters.push({ x, y: y - 14, text: T('pw')[kind] + '!', color: PW_COLOR[kind], life: 1.3 }); }
 export function updateEffects(dt, st) {
   follow(st);
-  for (const l of [flashes, tracks, dust]) for (const e of l) e.life -= dt;
+  for (const l of [flashes, blasts, tracks, dust]) for (const e of l) e.life -= dt;
   for (const e of dust) { e.x += e.vx * dt; e.y += e.vy * dt; }
   dust = dust.filter(e => e.life > 0);
-  flashes = flashes.filter(e => e.life > 0); tracks = tracks.filter(e => e.life > 0);
+  flashes = flashes.filter(e => e.life > 0); blasts = blasts.filter(e => e.life > 0); tracks = tracks.filter(e => e.life > 0);
   shaking = shaking < 0.1 ? 0 : shaking * Math.exp(-9 * dt);
   const f = Math.pow(0.04, dt);
   for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= f; p.vy *= f; p.life -= dt; }
@@ -319,18 +335,18 @@ function polyline(pts) {
 // The bounce path of your next bullet, computed here with the game's own physics. Tanks are ignored, so it never
 // gives away an invisible one.
 let aimCache = {};
-function aimPath(x, y, a) {
-  const key = x + ',' + y + ',' + a;
+function aimPath(x, y, a, most) {
+  const key = x + ',' + y + ',' + a + ',' + most;
   if (aimCache.key === key) return aimCache.pts;
   let pts = null;
   if (barrelClear(world, x, y, a, C.barrel, C.bullet_r)) {
     const dx = Math.cos(a), dy = Math.sin(a), b = { x: x + dx * C.barrel, y: y + dy * C.barrel, vx: dx * C.bullet_speed, vy: dy * C.bullet_speed };
     let bounces = 0;
     pts = [b.x, b.y];
-    for (let k = 0; k < C.bullet_life * 180 && bounces <= C.max_bounces; k++) {
+    for (let k = 0; k < C.bullet_life * 180 && bounces <= most; k++) {
       if (stepBounce(world, b, C.bullet_r, 1 / 180)) { pts.push(b.x, b.y); bounces++; }
     }
-    if (bounces <= C.max_bounces) pts.push(b.x, b.y);
+    if (bounces <= most) pts.push(b.x, b.y);
   }
   aimCache = { key, pts };
   return pts;
@@ -338,7 +354,7 @@ function aimPath(x, y, a) {
 function drawAimLine(st) {
   const t = st.tanks[myId];
   if (!t || !t[3] || t[6] !== PW_AIM) return;
-  const fade = Math.max(0, Math.min(1, t[7] / C.aim_time)), pts = aimPath(t[0], t[1], t[2]);
+  const fade = Math.max(0, Math.min(1, t[7] / C.aim_time)), pts = aimPath(t[0], t[1], t[2], t[4] === PW_BLAST ? 0 : C.max_bounces);
   if (!pts) return;
   ctx.save();
   ctx.lineJoin = ctx.lineCap = 'round';
@@ -362,6 +378,10 @@ function drawBullet(b, time) {
       dotBullet(x, y, 2, owner); break;
     case K_SHARD:
       dotBullet(x, y, 1.8, owner); break;
+    case K_BLAST:
+      dotBullet(x, y, C.bullet_r + 0.6, owner);
+      ctx.fillStyle = Math.sin(time * 25) > 0 ? '#ffd23e' : '#ff5a1f'; ctx.beginPath(); ctx.arc(x, y, C.bullet_r * 0.55, 0, Math.PI * 2); ctx.fill();
+      break;
     case K_BOMB:
       ctx.fillStyle = darkOf(owner);
       ctx.beginPath(); ctx.arc(x, y, 5, 0, Math.PI * 2); ctx.fill();
@@ -517,7 +537,7 @@ export function drawScene(c, r, cx, cy, s, st, time, sight = null) {
     drawAimLine(st);
     drawTrails(st);
     for (const b of st.bullets) if (seen(b[0], b[1])) drawBullet(b, time);
-    drawFlashes();
+    drawBlasts(); drawFlashes();
     ctx.save();
     ctx.setLineDash([4, 4]); ctx.lineWidth = 1; ctx.globalAlpha = 0.65;
     for (const [own, pts] of st.aims) {

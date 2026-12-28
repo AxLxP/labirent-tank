@@ -2,8 +2,8 @@
 // Port of labirent_tank/game.py + party.py; the parts that differ on purpose are marked "phone version".
 import {
   C, SLOTS, MAPS, CUSTOM, BIG, mapCells, FLAG, AREA_TEAMS, isArea, hasTeams, input, VIEW_W, VIEW_H, viewCenter, THEME_COUNT, THEME_RANDOM, STORM_VIEW, isWeapon, ITEM_R, GATLING_R, BOMB_R, SHARD_R, MISSILE_R, MINE_R,
-  PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM, PW_COUNT,
-  K_NORMAL, K_GATLING, K_SHARD, K_BOMB, K_MISSILE,
+  PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM, PW_BLAST, PW_COUNT,
+  K_NORMAL, K_GATLING, K_SHARD, K_BOMB, K_MISSILE, K_BLAST,
 } from './settings.js';
 import * as F from './physics.js';
 import { generate, generateMirrored, buildWalls, Rng, ALGO_COUNT } from './maze.js';
@@ -329,6 +329,13 @@ export class Game {
           this.mines.push({ x: t.x, y: t.y, age: 0, owner: i });
           if (--t.ammo <= 0) this.clearWeapon(t);
         }
+        break;
+      case PW_BLAST:
+        if (pressed && t.cooldown <= 0 && this.barrelClear(t, C.bullet_r)) {
+          this.spawnProj(i, K_BLAST, t.a, C.bullet_speed, C.bullet_r, C.bullet_life);
+          t.cooldown = C.fire_cooldown;
+          if (--t.ammo <= 0) this.clearWeapon(t);
+        }
     }
   }
 
@@ -353,6 +360,26 @@ export class Game {
     if (t.weapon === PW_FRAG) this.clearWeapon(t);
   }
 
+  /** Explosive bullets: hits every tank that the circle around (x, y) touches and no wall protects, the shooter too. */
+  blast(x, y, r, owner, not = -1) {
+    this.addEvent('blast', x, y, owner, r);
+    const near = this.tanks.map((t, i) => i).filter(i => {
+      const t = this.tanks[i];
+      return i !== not && t.alive && hyp(t.x - x, t.y - y) < r + C.tank_hit_r && this.lineClear(x, y, t.x, t.y, 1);
+    });
+    for (const i of near) {
+      const t = this.tanks[i], was = t.alive;
+      this.hitTank(i, owner);
+      if (C.blast_chain && was && !t.alive) this.blast(t.x, t.y, C.blast_tank_r, owner, i);
+    }
+  }
+  /** An explosive bullet hit tank i: that one explodes, with a bigger circle; a shield only stops the bullet. */
+  blastTank(b, i) {
+    const t = this.tanks[i];
+    this.hitTank(i, b.owner);
+    if (t.alive) this.blast(b.x, b.y, C.blast_r, b.owner, i); else this.blast(t.x, t.y, C.blast_tank_r, b.owner, i);
+  }
+
   // ---------------------------------------------------------------- bullets
   updateBullets(dt) {
     const alive = [];
@@ -360,7 +387,7 @@ export class Game {
       if (b.dead) continue;
       b.life -= dt; b.age += dt;
       if (b.kind === K_MISSILE) { if (this.updateMissile(b, dt)) alive.push(b); continue; }
-      if (b.life <= 0) { if (b.kind === K_BOMB) this.explodeBomb(b); continue; }
+      if (b.life <= 0) { if (b.kind === K_BOMB) this.explodeBomb(b); else if (b.kind === K_BLAST) this.blast(b.x, b.y, C.blast_r, b.owner); continue; }
       if (this.moveBullet(b, dt / 3) && !b.dead) alive.push(b);
     }
     this.bullets = alive.concat(this.pending);
@@ -371,8 +398,8 @@ export class Game {
   /** Three sub-steps of a bouncing bullet. False: it is gone. */
   moveBullet(b, sdt) {
     for (let n = 0; n < 3; n++) {
-      if (F.stepBounce(this.W, b, b.r, sdt) && ++b.bounces > C.max_bounces) {
-        if (b.kind === K_BOMB) this.explodeBomb(b);
+      if (F.stepBounce(this.W, b, b.r, sdt) && (++b.bounces > C.max_bounces || b.kind === K_BLAST)) {
+        if (b.kind === K_BOMB) this.explodeBomb(b); else if (b.kind === K_BLAST) this.blast(b.x, b.y, C.blast_r, b.owner);
         return false;
       }
       if (!b.armed) { // cannot hit its owner before it has left the barrel or bounced
@@ -387,6 +414,7 @@ export class Game {
         const dx = b.x - t.x, dy = b.y - t.y;
         if (dx * dx + dy * dy >= rr || !this.canDamage(b.owner, i)) continue;
         if (b.kind === K_BOMB) { this.hitTank(i, b.owner); this.explodeBomb(b); return false; }
+        if (b.kind === K_BLAST) { this.blastTank(b, i); return false; }
         if (this.hitTank(i, b.owner)) return false;
         break;
       }
@@ -585,7 +613,7 @@ export class Game {
 
   /** Phone version: the nearest power-up within `reach` that tank i could take instead of its own one, or undefined.
    *  Only of another kind in a slot (weapon / passive) that is taken: everything else is picked up by itself. */
-  swapFor(i, reach = C.cell_size, kind = 0) {
+  swapFor(i, reach = C.cell_size / 2, kind = 0) {
     const t = this.tanks[i], d = (it) => hyp(it.x - t.x, it.y - t.y);
     if (!t.alive || this.phase !== 'playing' || !(t.weapon || t.passive)) return undefined;
     const can = (it) => {
@@ -596,7 +624,7 @@ export class Game {
   }
   /** The player pressed the swap button (it showed `kind`): the own power-up is lost, the one on the ground is taken. */
   swap(i, kind) {
-    const it = this.swapFor(i, C.cell_size * 1.6, int(kind, 0, PW_COUNT - 1)), t = this.tanks[i]; // further: he saw it a moment ago
+    const it = this.swapFor(i, C.cell_size * 0.8, int(kind, 0, PW_COUNT - 1)), t = this.tanks[i]; // further: he saw it a moment ago
     if (!it) return;
     this.items.splice(this.items.indexOf(it), 1);
     if (isWeapon(it.kind)) { this.clearWeapon(t); this.applyPower(t, it.kind); } else { t.passive = it.kind; t.ptime = this.passiveTime(it.kind); }
@@ -607,7 +635,7 @@ export class Game {
   applyPower(t, kind) {
     if (isWeapon(kind)) {
       t.weapon = kind;
-      t.ammo = kind === PW_GATLING ? C.gatling_ammo : kind === PW_MINE ? C.mine_count : 1;
+      t.ammo = kind === PW_GATLING ? C.gatling_ammo : kind === PW_MINE ? C.mine_count : kind === PW_BLAST ? C.blast_count : 1;
     } else {
       t.passive = kind;
       t.ptime = this.passiveTime(kind);

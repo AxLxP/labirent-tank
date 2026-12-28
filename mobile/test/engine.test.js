@@ -62,6 +62,7 @@ test('shot plans are the same as in Python', () => {
   assert(found > 5);
 });
 test('whole bot matches are the same as in Python', () => {
+  const weight = C.power_weights[10]; C.power_weights[10] = 0; // the PC version has no explosive bullets
   fx.matches.forEach((m, no) => {
     const g = pcGame(m.seed);
     g.generateMaze(m.cols, m.rows, m.algo);
@@ -80,6 +81,7 @@ test('whole bot matches are the same as in Python', () => {
     }
     assert.strictEqual(g.phase, m.end);
   });
+  C.power_weights[10] = weight;
 });
 
 test('joystick: speed and turning follow how far it is pushed', () => {
@@ -266,17 +268,20 @@ test('tutorial: every lesson can be done, in this order', () => {
     me().x = it.x; me().y = it.y; const s = g.state().swap[0]; if (s) { assert.strictEqual(me().weapon, 5); g.swap(...s); swapped++; }
   });
   assert(swapped);
-  run(g, 5); assert.strictEqual(g.items.length, 9); assert.strictEqual(id(), 'powers'); g.message(0, { t: 'skip' });
+  assert.strictEqual(id(), 'blast'); let shots = 0; // one shot reaches both
+  pass(20, () => { if (g.n === 7 && !g.doneIn && me().weapon === 10 && !g.bullets.length && !shots) { me().y = g.tanks[1].y; me().a = 0; g.fire(0); shots++; } });
+  assert.strictEqual(shots, 1);
+  run(g, 5); assert.strictEqual(g.items.length, 10); assert.strictEqual(id(), 'powers'); g.message(0, { t: 'skip' });
   assert(g.state().storm === 0); run(g, 0.1); assert(g.state().storm === 1);
-  pass(20, () => { if (g.n === 8 && g.tanks[1].alive && !g.bullets.length) { me().x = g.tanks[1].x - 60; me().y = g.tanks[1].y; point(g.tanks[1]); g.fire(0); } });
+  pass(20, () => { if (g.n === 9 && g.tanks[1].alive && !g.bullets.length) { me().x = g.tanks[1].x - 60; me().y = g.tanks[1].y; point(g.tanks[1]); g.fire(0); } });
   assert.strictEqual(id(), 'flag'); const f = () => g.state().flag.f[1];
-  pass(20, () => { if (g.n !== 9 || g.doneIn > 0) return; const [x, y] = f()[3] === 0 ? g.flags.bases[0] : f(); me().x = x; me().y = y; });
+  pass(20, () => { if (g.n !== 10 || g.doneIn > 0) return; const [x, y] = f()[3] === 0 ? g.flags.bases[0] : f(); me().x = x; me().y = y; });
   assert(!g.state().flag); assert.strictEqual(id(), 'area'); // two inside: no points; the target has to go first
   [me().x, me().y] = g.cellCenter([5, 3]); run(g, 1.5); assert(g.state().area.on === 2 && g.score[0] === 0);
   g.hitTank(1, 0); pass(10); assert(!g.state().area);
   g.hitTank(0, 1); assert(g.state().tut.hit); run(g, 2); assert(me().alive && g.state().tut.retry && id() === 'duel'); // hit: once more
   g.hitTank(1, 0); run(g, 3); assert(g.state().tut.end);
-  assert.deepStrictEqual(done, ['move', 'back', 'turn', 'fire', 'bounce', 'laser', 'swap', 'storm', 'flag', 'area']);
+  assert.deepStrictEqual(done, ['move', 'back', 'turn', 'fire', 'bounce', 'laser', 'swap', 'blast', 'storm', 'flag', 'area']);
 });
 test('timed power-ups: after the time without one, by chance, and none on the ground', () => {
   const start = (v) => { const g = new Cup({ random: lcg(4) }); g.join('A'); g.join('B'); g.message(0, { t: 'settings', v: { mode: 0, map: 0, time: 0, ...v } }); g.message(0, { t: 'start' }); run(g, 5, () => g.phase === 'playing'); return g; };
@@ -292,17 +297,45 @@ test('timed power-ups: after the time without one, by chance, and none on the gr
   for (let k = 0; k < 200; k++) { u.weapon = u.passive = 0; u.gift = 0.001; h.updateGifts(DT); if (u.weapon || u.passive) got++; } assert(got > 30 && got < 72, 'chance ' + got);
   const off = start({}); off.updateItems = () => {}; run(off, 30); assert(!off.tanks[0].weapon && !off.tanks[0].passive);
   const cup = start({ mode: 2, gift: 1, giftTime: 5 }); cup.message(0, { t: 'next' }); cup.step(DT); assert(cup.cup.live[0].opt.gift === 1 && cup.cup.live[0].opt.giftTime === 5);
-  const f = flagGame({ gift: 1 }).g; f.tanks[0].gift = 0.001; C.power_weights.fill(0, 1, 8); C.power_weights[9] = 0; f.flags.carries = () => true; f.updateGifts(DT); const kind = f.tanks[0].passive; applyRules({}); assert.strictEqual(kind, 0);
+  const f = flagGame({ gift: 1 }).g; f.tanks[0].gift = 0.001; C.power_weights.fill(0, 1, 8); C.power_weights[9] = C.power_weights[10] = 0; f.flags.carries = () => true; f.updateGifts(DT); const kind = f.tanks[0].passive; applyRules({}); assert.strictEqual(kind, 0);
+});
+test('explosive bullets: at the first wall, around a hit tank, stopped by walls', () => {
+  const make = (cells, opt = {}) => { const g = room(20, 13, cells); g.opt = { ...g.opt, ...opt }; g.duel = false; g.checkRoundEnd = () => {}; g.applyPower(g.tanks[0], 10); return g; };
+  const put = (g, i, x, y) => Object.assign(g.tanks[i], { x, y }), alive = (g) => g.tanks.filter((t, i) => g.part[i]).map(t => +t.alive).join('');
+  const shoot = (g, a = 0) => { g.tanks[0].a = a; g.fire(0); g.step(DT); run(g, 8, () => !g.bullets.length); };
+  let g = make([[17, 6], [19, 6], [19, 8]]), wall = 800 - 2.5; // the bullet flies past below the tank and explodes at the wall
+  put(g, 1, wall - 11, 260 - 22); put(g, 2, wall - 11, 260 + 40); shoot(g);
+  assert.strictEqual(alive(g), '101'); assert.strictEqual(g.tanks[0].ammo, C.blast_count - 1); assert.strictEqual(g.score[0], 1);
+  const ev = g.events.filter(e => e.kind === 'blast'); assert(ev.length === 1 && ev[0].b === C.blast_r && Math.abs(ev[0].x - wall) < 6);
+  g = make([[2, 6], [8, 6], [8, 7], [8, 8]]); const x = g.tanks[1].x; // a direct hit: the circle around the tank
+  put(g, 2, x, 260 + 28); put(g, 3, x, 260 + 56); shoot(g); assert.strictEqual(alive(g), '1001');
+  g = make([[2, 6], [8, 6], [8, 7], [8, 8]]); C.blast_chain = 1; put(g, 2, x, 260 + 28); put(g, 3, x, 260 + 56); shoot(g); C.blast_chain = 0; assert.strictEqual(alive(g), '1000', 'chain');
+  g = make([[2, 6], [8, 6], [8, 7]]); g.M.south[6 * 20 + 8] = 1; g.setMaze(g.M); put(g, 1, x, 266); put(g, 2, x, 294); shoot(g); assert.strictEqual(alive(g), '101', 'through a wall');
+  g = make([[2, 6], [8, 6], [8, 7]]); g.tanks[1].passive = PW_SHIELD; g.tanks[1].ptime = 9; put(g, 2, x, 260 + 28); shoot(g); assert(g.tanks[1].alive && !g.tanks[1].passive);
+  g = make([[2, 6], [8, 6], [8, 7]], { mode: 1, ff: false }); g.slots[0].team = g.slots[2].team = 0; g.slots[1].team = 1; put(g, 2, x, 260 + 28); shoot(g); assert.strictEqual(alive(g), '101', 'friendly fire off');
+  g.opt.ff = true; Object.assign(g.tanks[1], { alive: true }); shoot(g); assert.strictEqual(alive(g), '100', 'friendly fire on');
+  g = make([[19, 6], [2, 2]]); put(g, 0, 800 - 2.5 - 19, 260); shoot(g); assert.strictEqual(alive(g), '01', 'too close to the wall');
+  g = make([[2, 6], [2, 2]]); for (let k = 0; k < C.blast_count; k++) { g.tanks[0].cooldown = 0; shoot(g); } assert(!g.tanks[0].weapon);
+});
+test('explosive bullets: bots use them and rarely hit themselves', () => {
+  let hits = 0, own = 0, shots = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const g = match({ levels: [1, 2, 3, 3], seed }), score = g.scoreHit.bind(g), spawn = g.spawnProj.bind(g); C.power_weights.fill(0); g.checkRoundEnd = () => {};
+    g.scoreHit = (i, o) => { if (i === o) own++; else hits++; score(i, o); }; g.spawnProj = (o, kind, ...r) => { if (kind === 5) shots++; return spawn(o, kind, ...r); };
+    for (let k = 0; k < 60 * 40; k++) { g.tanks.forEach((t, i) => { if (g.part[i] && !t.weapon) g.applyPower(t, 10); if (g.part[i] && !t.alive) { const [x, y] = g.cellCenter([g.rng.range(g.M.cols), g.rng.range(g.M.rows)]); Object.assign(t, { x, y, alive: true }); } }); g.step(DT); }
+    applyRules({});
+  }
+  console.log(`   ${shots} shots, ${hits} hits, ${own} of themselves`); assert(shots > 60 && hits > 40 && own * 4 < hits);
 });
 test('swap: only beside another kind for a taken place, not through walls; the old one is lost', () => {
   const g = new Practice({ random: lcg(8), name: 'T' }); g.join('A'); g.message(0, { t: 'start' }); g.items = []; g.itemsBack.fill(1e9);
   const t = g.tanks[0], [c, r] = g.cellOf(t.x, t.y); [t.x, t.y] = g.cellCenter([c, r]); g.M.east.fill(0); g.M.south.fill(0); g.setMaze(g.M);
   const at = (kind, dx) => { g.items = [{ x: t.x + dx, y: t.y, kind, life: 99 }]; }, dir = c > 3 ? -1 : 1, offer = () => { const s = g.state().swap; return s.length ? s[0][1] : 0; };
-  at(1, 30 * dir); assert.strictEqual(offer(), 0); // the place is free: it is picked up anyway
-  t.weapon = 2; t.ammo = 7; assert.strictEqual(offer(), 1); at(6, 30 * dir); assert.strictEqual(offer(), 0); at(2, 30 * dir); assert.strictEqual(offer(), 0); at(1, 45 * dir); assert.strictEqual(offer(), 0);
-  at(1, 30 * dir); g.swap(0, 3); assert.strictEqual(t.weapon, 2); g.swap(0, 1); assert(t.weapon === 1 && t.ammo === 1 && !g.items.length); g.swap(0, 1); g.swap(0); g.swap(0, 'x');
+  at(1, 16 * dir); assert.strictEqual(offer(), 0); // the place is free: it is picked up anyway
+  t.weapon = 2; t.ammo = 7; assert.strictEqual(offer(), 1); at(6, 16 * dir); assert.strictEqual(offer(), 0); at(2, 16 * dir); assert.strictEqual(offer(), 0); at(1, 22 * dir); assert.strictEqual(offer(), 0);
+  at(1, 16 * dir); g.swap(0, 3); assert.strictEqual(t.weapon, 2); g.swap(0, 1); assert(t.weapon === 1 && t.ammo === 1 && !g.items.length); g.swap(0, 1); g.swap(0); g.swap(0, 'x');
   t.passive = 7; t.ptime = 1; at(6, 10); g.swap(0, 6); assert(t.passive === 6 && t.ptime === C.shield_time && t.weapon === 1);
-  at(3, 30 * dir); g.M.east[r * g.M.cols + (dir > 0 ? c : c - 1)] = 1; g.setMaze(g.M); assert.strictEqual(offer(), 0);
+  at(3, 19 * dir); g.M.east[r * g.M.cols + (dir > 0 ? c : c - 1)] = 1; g.setMaze(g.M); assert.strictEqual(offer(), 0);
   t.alive = false; g.swap(0, 3); assert.strictEqual(g.items.length, 1);
 });
 test('mazes: every round has a new one, with real random numbers', () => {
@@ -314,10 +347,10 @@ test('test area: everything comes back, theme and storm change at once', () => {
   const sent = [], g = new Practice({ broadcast: (m) => sent.push(m), random: lcg(8), name: 'T' });
   g.join('A'); g.message(0, { t: 'settings', v: { theme: 1, weather: false } }); g.message(0, { t: 'start' });
   assert(g.theme === 1 && g.phase === 'playing' && g.tanks.filter(t => t.alive).length === 5);
-  run(g, 0.1); assert.deepStrictEqual(g.items.map(i => i.kind).sort(), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  run(g, 0.1); assert.deepStrictEqual(g.items.map(i => i.kind).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
   for (let i = 0; i < 5; i++) g.hitTank(i, 0);
   assert(!g.tanks.some(t => t.alive)); run(g, 3); assert(g.phase === 'playing' && g.tanks.filter(t => t.alive).length === 5);
-  g.items = []; run(g, 5); assert.strictEqual(g.items.length, 9);
+  g.items = []; run(g, 5); assert.strictEqual(g.items.length, 10);
   const M = g.M; g.message(0, { t: 'look', theme: 3, weather: true }); run(g, 2);
   assert(g.M === M && sent.filter(m => m.t === 'maze').pop().theme === 3 && g.storm === 1);
   g.message(0, { t: 'look', theme: 3, weather: false }); run(g, 2); assert.strictEqual(g.storm, 0);
@@ -327,7 +360,7 @@ test('test area: everything comes back, theme and storm change at once', () => {
     if (k % 30 === 0) g.fire(0);
     g.step(DT);
   }
-  assert(g.slots[0].kills > 0 && g.items.length <= 9 && g.phase === 'playing');
+  assert(g.slots[0].kills > 0 && g.items.length <= 10 && g.phase === 'playing');
 });
 test('map picture: painted again in the next game, although its maze has the same id', () => {
   let painted = 0; // a canvas that only counts

@@ -5,7 +5,7 @@
 // seen for a while. When a player leaves the area it first goes to where it last saw them.
 import {
   C, BIG, TICK_RATE, input, VIEW_W, VIEW_H, isWeapon, GATLING_R, BOMB_R, MISSILE_R, MINE_R,
-  PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SPEED, PW_INVIS, K_MISSILE,
+  PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SPEED, PW_INVIS, PW_BLAST, K_MISSILE, K_BLAST,
 } from './settings.js';
 import * as F from './physics.js';
 
@@ -151,6 +151,7 @@ export class Bot {
       others.push({ x: o.x, y: o.y, bad: !(g.isEnemy(this.id, k) && o.passive !== PW_INVIS) });
     });
     return {
+      blast: sk.blast || 0, safe: C.tank_hit_r + C.blast_r + 6, // explosive bullets, see simShot
       speed: sk.speed, r: sk.r, life: sk.life, barrel: C.barrel, hitR: C.tank_hit_r + sk.r + this.lvl.tol + sk.tol,
       selfR: C.tank_hit_r + sk.r + 2, maxB: Math.min(this.lvl.maxBounce, C.max_bounces), lead: this.lvl.lead,
       otherR: C.tank_hit_r + sk.r, tick: TICK_RATE, tx: pl.x, ty: pl.y, tvx: this.pvx, tvy: this.pvy, others,
@@ -239,6 +240,11 @@ export class Bot {
       if (!this.visible) return null;
       const tol = this.lvl.smart ? 35 : 15; // shards scatter, passing close is enough
       return this.shoot(g, me, pl, { speed: C.bomb_speed, r: BOMB_R, life: C.bomb_fuse, tol }, false);
+    }
+    if (w === PW_BLAST) {
+      if (!this.visible) return null;
+      if (dist(me, pl) < C.blast_tank_r + C.tank_hit_r + 10) return [{ ...this.turnToward(me, Math.atan2(pl.y - me.y, pl.x - me.x)), m: -1 }, false]; // it would be hit too: back off
+      return this.shoot(g, me, pl, { speed: C.bullet_speed, r: C.bullet_r, life: C.bullet_life, tol: 0, blast: C.blast_r + C.tank_hit_r - 3 }, false);
     }
     if (!this.last) return null;
     const at = this.visible ? pl : this.last;
@@ -378,7 +384,7 @@ export class Bot {
     });
     if (!bullets.length && !laserT && !g.mines.some(m => dist(m, me) < C.tank_r + MINE_R + 20)) return [inp, fire];
     const T = {
-      bullets: bullets.map(b => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, r: b.r, missile: b.kind === K_MISSILE })),
+      bullets: bullets.map(b => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, r: b.r, missile: b.kind === K_MISSILE, blast: b.kind === K_BLAST ? C.blast_r : 0 })),
       mines: this.knownMines(g), mineArm: C.mine_arm, hitR: C.tank_hit_r, mineR: MINE_R, tick: TICK_RATE,
       laserStep: laserT > 0 ? Math.trunc(laserT * TICK_RATE) : -1,
       laserHits: (x, y) => g.laserPath(this.laserFrom, { k: this.id, x, y }).hit === this.id,

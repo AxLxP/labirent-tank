@@ -33,25 +33,7 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
 - [x] Game rules in the settings, own and mega map sizes, 32 tanks, tournament for 32 (0.15); the owner likes it
 - [x] Holding an area (0.16), alone or in a room; the decisions are in AGENTS.md; not yet tried on the owner's phone
 - [x] Power-ups by time, swap button, statistics (0.18); the decisions are in AGENTS.md; not yet tried on the owner's phone
-- [ ] Single player: the plain team game (`opt.mode` 1, rounds) is missing among the kinds of game; until now it needs a room. Add it to
-  the list in `drawSingle` (`app.js`) with team size, difficulty, friendly fire, target and round time, like the other team games there
-- [ ] Swap button: the owner finds the distance from which a power-up can be swapped much too big; make it half of what it is in 0.18
-  (`swapFor` in `game.js`: `reach` from `C.cell_size` to half of it, and the tolerance in `swap`, 1.6 cells, along with it; update the
-  tests, AGENTS.md and, if needed, the lesson `swap`)
-- [ ] New power-up: explosive bullets (similar to the frag bomb, but for the normal bullets). Owner's wishes:
-  - a bullet that would normally bounce explodes at the first wall it touches and also destroys the tanks within a small radius
-  - if it hits a tank directly, that tank explodes and with it the other tanks in a circle around it, not a very big one either
-  - radius of the bullet's own explosion: about 75% of the size of a tank (a rough idea, not an exact number). The tank's radius is
-    9.75 and its diameter 19.5 units, a cell is 40: so about 7 (of the radius) or 15 (of the diameter) from the point of the explosion;
-    the circle around a hit tank a bit bigger. Both become game rules, to be tried out
-  - its own explosion effect
-  - Decided by the owner: 5 bullets; the setting for friendly fire counts for teammates (oneself is hit, as by every other bullet); walls
-    stop the explosion; the circle around a tank belongs only to this power-up, other hits stay as they are
-  - A tank destroyed by the circle does not set off another one; a chain reaction can be switched on, but only in the game rules, in the
-    category of this power-up, not at the setup of a match
-  - First without breaking walls (owner); that idea is in section 5
-  - Belongs to it: icon, texts, weight and rules (`rules.js`, `i18n_rules.js`), bots, tutorial and test area, sound, tests. Power-up
-    codes are shared: the new one goes at the end, and `isWeapon` is a range check
+- [x] Team game in single player, half the distance for swapping, explosive bullets (0.19); the decisions are in AGENTS.md; not yet tried on the owner's phones
 - [ ] The owner's own default values, when the owner asks for it: write a file like `settings.txt` on `main` with every value of the phone
   version (`engine/rules.js`, and the options of the match setup such as goals and times); the owner goes through it and changes
   values; these then become the defaults. Mind: the parity test compares with Python matches recorded with the PC's defaults, and

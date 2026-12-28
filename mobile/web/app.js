@@ -171,7 +171,7 @@ handlers.cat = (id) => {
 
 // ---------------------------------------------------------------- game rules (engine/rules.js)
 const ruleValue = (key, rules = saved.rules) => key in rules ? rules[key] : ruleOf(key).normal;
-const weightOf = (key) => /^pw\d$/.test(key) ? +key.slice(2) : 0;
+const weightOf = (key) => /^pw\d+$/.test(key) ? +key.slice(2) : 0;
 const ruleText = (key) => weightOf(key) ? [T('pw')[weightOf(key)], ''] : T('rules')[key];
 function showValue(key, v) {
   const unit = ruleText(key)[1], num = (n) => n.toLocaleString(lang, { maximumFractionDigits: 2 });
@@ -268,15 +268,14 @@ const flagRows = (act, o, enabled) => stepper(T('flagGoal'), act('flagGoal'), [1
 
 // ---------------------------------------------------------------- single player
 function drawSingle() {
-  const o = savedSingle, kind = stepper(T('kind'), 'sMode', [0, FLAG, AREA_TEAMS, AREA, CUP1, CUP2].map(n => [n, T('kinds')[n]]), o.mode);
+  const o = savedSingle, kind = stepper(T('kind'), 'sMode', [0, 1, FLAG, AREA_TEAMS, AREA, CUP1, CUP2].map(n => [n, T('kinds')[n]]), o.mode);
   const act = (k) => 's' + k[0].toUpperCase() + k.slice(1), extras = themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather) + giftRows(act, o), twoTeams = hasTeams(o.mode), bots = stepper('Bot', 'sBots', Array.from({ length: SLOTS - 1 }, (_, i) => [i + 1, String(i + 1)]), o.bots) + manyWarning(o.bots + 1, o);
-  $('singleBody').innerHTML = `<div class="cols"><div>` + kind + (endless(o.mode) ? (twoTeams ? stepper(T('teamSize'), 'sTeam', Array.from({ length: SLOTS / 2 }, (_, i) => [i + 1, `${i + 1}v${i + 1}`]), o.team) + manyWarning(o.team * 2, o) : bots) +
-    stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) + endlessRows(act, o) + (twoTeams ? stepper(T('ff'), 'sFf', [[false, T('off')], [true, T('on')]], o.ff) : '') +
-    extras + endlessNote(o.mode) : o.mode ? stepper(T('entrants'), 'sSize', [4, 8, 16, 32].map(n => [n, String(n)]), o.size) + manyWarning(o.size) +
-    stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) + stepper(T('winsLabel'), 'sWins', WINS(), o.wins) + cupNote(o.wins) + extras : bots +
-    stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) +
-    stepper(T('target'), 'sTarget', TARGETS.map(n => [n, targetText(n, o.bots === 1)]), o.target) +
-    stepper(T('time'), 'sTime', TIME_OPTIONS(), o.time) + extras) + `</div><div class="wide">` + mapPicker(act, o) + rulesButton() + '</div></div>';
+  const level = stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level), ff = stepper(T('ff'), 'sFf', [[false, T('off')], [true, T('on')]], o.ff);
+  const size = twoTeams ? stepper(T('teamSize'), 'sTeam', Array.from({ length: SLOTS / 2 }, (_, i) => [i + 1, `${i + 1}v${i + 1}`]), o.team) + manyWarning(o.team * 2, o) : bots;
+  const own = endless(o.mode) ? size + level + endlessRows(act, o) + (twoTeams ? ff : '') + extras + endlessNote(o.mode)
+    : isCup(o.mode) ? stepper(T('entrants'), 'sSize', [4, 8, 16, 32].map(n => [n, String(n)]), o.size) + manyWarning(o.size) + level + stepper(T('winsLabel'), 'sWins', WINS(), o.wins) + cupNote(o.wins) + extras
+      : size + level + (twoTeams ? ff : '') + stepper(T('target'), 'sTarget', TARGETS.map(n => [n, targetText(n, twoTeams || o.bots === 1)]), o.target) + stepper(T('time'), 'sTime', TIME_OPTIONS(), o.time) + extras;
+  $('singleBody').innerHTML = `<div class="cols"><div>` + kind + own + `</div><div class="wide">` + mapPicker(act, o) + rulesButton() + '</div></div>';
   drawPreview($('singleBody').querySelector('.maps'), o);
 }
 for (const [act, key] of [['sMode', 'mode'], ['sTeam', 'team'], ['sFlagGoal', 'flagGoal'], ['sFlagTime', 'flagTime'], ['sFlagHome', 'flagHome'], ['sAreaGoal', 'areaGoal'], ['sAreaTime', 'areaTime'], ['sAreaMove', 'areaMove'], ['sAreaArrow', 'areaArrow'], ['sFf', 'ff'], ['sSize', 'size'], ['sWins', 'wins'], ['sBots', 'bots'], ['sLevel', 'level'], ['sTarget', 'target'], ['sMap', 'map'], ['sCols', 'cols'], ['sRows', 'rows'], ['sTime', 'time'], ['sTheme', 'theme'], ['sWeather', 'weather'], ['sGift', 'gift'], ['sGiftTime', 'giftTime'], ['sGiftChance', 'giftChance'], ['sGroundItems', 'groundItems']]) {
@@ -542,7 +541,7 @@ function shakeAt(x, y, size) { if (focus) R.shake(size * (1 - Math.hypot(x - foc
 
 function happened({ what, x, y, owner, bullet, angle, phase }, st) {
   if (what === 'shot') {
-    soundAt(['shot', 'gatling', '', 'shot', 'missile'][bullet], x, y, bullet === 1 ? 0.45 : 0.7);
+    soundAt(['shot', 'gatling', '', 'shot', 'missile', 'shot'][bullet], x, y, bullet === 1 ? 0.45 : 0.7);
     R.flash(x, y, angle, bullet === 1 ? 0.8 : 1.3);
     if (owner === myId) vibrate(bullet === 1 ? 10 : 18);
   } else if (what === 'bounce') { soundAt('bounce', x, y, 0.35); R.sparks(x, y, owner); }
@@ -598,6 +597,7 @@ function effect([, kind, x, y, a, b]) {
     R.crater(x, y, 1);
     feedLine(a === b ? T('killSelf', nameTag(a)) : nameTag(a) + ' &#10132; ' + nameTag(b));
   } else if (kind === 'boom') { R.burst(x, y, ['#f39c12', '#e74c3c', '#f7dc6f'], 30, 130); R.crater(x, y, 0.8); soundAt('boom', x, y, 0.8); shakeAt(x, y, 3); }
+  else if (kind === 'blast') { R.blast(x, y, b); R.burst(x, y, ['#ff5a1f', '#ffd23e', '#ff2f6e'], 16, 90); R.crater(x, y, 0.6); soundAt('blast', x, y, 0.8); shakeAt(x, y, 2); }
   else if (kind === 'puff') { R.burst(x, y, ['#999', '#ccc'], 10, 40); soundAt('puff', x, y, 0.5); }
   else if (kind === 'shield') { R.burst(x, y, ['#5dade2', '#aed6f1'], 22, 90); soundAt('shield', x, y, 0.8); if (a === myId) vibrate(80); }
   else if (kind === 'reveal') R.burst(x, y, ['#ccd'], 12, 50);
@@ -733,7 +733,7 @@ let tutWas = {};
 /** The box with the task; the controls that it is about are highlighted. */
 function drawTutorial(t, me) {
   document.body.classList.toggle('tut', !!t);
-  const hint = t && !t.ok && !t.end ? { move: 'stick', back: 'stick', turn: 'turn', bounce: 'turn', fire: 'fire', laser: me[4] ? 'fire' : '', swap: me[4] === 1 ? 'fire' : '' }[t.id] || '' : '';
+  const hint = t && !t.ok && !t.end ? { move: 'stick', back: 'stick', turn: 'turn', bounce: 'turn', fire: 'fire', laser: me[4] ? 'fire' : '', blast: 'fire', swap: me[4] === 1 ? 'fire' : '' }[t.id] || '' : '';
   document.body.dataset.hint = hint;
   if (!t) { if (special !== 'practice') put('tutBox', ''); tutWas = {}; return; }
   if (t.id === tutWas.id && t.got > tutWas.got && !t.ok) play('pick', 0.6);
