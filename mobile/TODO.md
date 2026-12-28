@@ -49,13 +49,7 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
     stop the explosion; the circle around a tank belongs only to this power-up, other hits stay as they are
   - A tank destroyed by the circle does not set off another one; a chain reaction can be switched on, but only in the game rules, in the
     category of this power-up, not at the setup of a match
-  - Idea of the owner, planned but to be talked through first: the explosion removes the piece of wall it hits. To be solved:
-    - the outer walls must stay; a piece is one side of one cell (the walls are merged into long rectangles, so they are built anew)
-    - the game: maze grid, collision grid (`W`), the bots' stored ways, the missile's way and the areas' ways have to follow at once
-    - every phone has to be told, also who joins later; bullets and the aim line are computed on each phone with the same walls
-    - the picture of the maze is painted once per round (`ground.js`) and must not be drawn into during a round, because the phone would
-      copy all of it: the hole needs a small picture of its own on top, also in the overview map; measure on a phone
-    - the game: how many walls may go in a match (modes without rounds last long), flag bases and mirrored mazes, on/off as a rule
+  - First without breaking walls (owner); that idea is in section 5
   - Belongs to it: icon, texts, weight and rules (`rules.js`, `i18n_rules.js`), bots, tutorial and test area, sound, tests. Power-up
     codes are shared: the new one goes at the end, and `isWeapon` is a range check
 - [ ] The owner's own default values, when the owner asks for it: write a file like `settings.txt` on `main` with every value of the phone
@@ -64,3 +58,18 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
   the PC's defaults stay as they are unless the owner says otherwise. Until then the area goal stays at 100 points for everybody
   for himself too
 - [ ] (postponed by the owner) Reconnect after a lost connection, see section 3
+
+## 5. To think about (not decided)
+- [ ] Explosive bullets break the wall they hit. Possible, but much more work than the power-up itself, which comes first and without it.
+  Owner's idea: try it on a branch of its own and merge it into `mobile-port` only when it is good. Later as a rule that can be switched on and off.
+  - Difficulties:
+    - the walls are merged into long rectangles, so they have to be built anew without the piece
+    - the maze grid, the collision grid (`W`), the bots' stored ways, the missile's way and the areas' ways have to follow at once
+    - every phone has to be told, also who joins later; the aim line is computed on each phone with the same walls
+    - the picture of the maze is painted once per round (`ground.js`) and must not be drawn into during a round, because the phone would
+      copy all of it: the hole needs a small picture of its own on top, also in the overview map; to be measured on a real phone
+  - Questions to the owner:
+    - do the outer walls stay (suggested: yes, otherwise tanks leave the map)
+    - does every explosion remove a piece one cell long
+    - in the modes without rounds matches are long and the maze gets emptier and emptier: a limit, or do the walls come back after a while
+    - may the walls around flag bases go, and what about the mirrored mazes, which are then no longer the same for both teams
