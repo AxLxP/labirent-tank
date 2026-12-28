@@ -58,6 +58,41 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
     - does every explosion remove a piece one cell long
     - in the modes without rounds matches are long and the maze gets emptier and emptier: a limit, or do the walls come back after a while
     - may the walls around flag bases go, and what about the mirrored mazes, which are then no longer the same for both teams
+- [ ] **Tank types** (owner's idea; to be planned with the owner before anything is built). A setting that applies to the whole game: tanks have a
+  type, each with its own strengths and weaknesses. All numbers below have to be adjustable in the game rules.
+  - **Normal tank:** as today
+  - **Sniper tank**
+    - \+ sees a larger area
+    - \+ sees the path of its bullet up to 3 bounces
+    - \+ its bullets go through the first 2 walls they hit
+    - \- waits 2 s longer between shots than the normal tank
+    - \- drives more slowly
+  - **Mortar tank**
+    - drives as fast as the normal tank
+    - the fire button fixes the tank to its place and raises the barrel; then the player touches a place inside a round area and it fires
+      there; a button leaves the mortar mode
+    - long range; the camera rises until the whole area it can reach is on the screen
+    - it cannot hit a zone close around itself
+    - waits longer between shots than the normal tank
+    - not exact: the shell lands somewhere inside a circle around the touched place
+    - the shell is seen flying from the tank to its target, slowly enough that the others notice it coming from above and can get away
+  - Difficulties (assistant's notes):
+    - the simulation, the bots' shot planning and the aim line know one kind of tank: speed, reload time and bullet must become values of each tank
+    - the bots see only the area of a player's screen (`VIEW_W`, `VIEW_H`); a larger view per type changes that, the camera, and how much the phone draws
+    - the shell flies over the walls, so it needs its own flight, shadow and landing (the explosion can use `blast`), and bots that aim and dodge it
+    - the sniper's aim line has to show the walls it goes through; what about the outer walls
+  - Questions to the owner:
+    - who chooses the type: every player in the room, the host for all, or by chance; may it change during a match, and which types do bots get
+    - is it an option of the match setup, off by default like the changing maze, and for every kind of game, tournament too
+    - sniper: does the bullet bounce as usual after the 2 walls, and does its path show the walls it goes through; does it always see
+      more, or only while aiming
+    - mortar: does the fire button only open the mode, and every touch fires; can it still fire normal bullets; can it be hit while it is fixed
+      (suggested: yes); how large are range, dead zone, scatter circle and explosion; does it hit its owner and teammates
+    - mortar: does it see opponents in the whole area it can reach, or only the maze there; do the others see where the shell will land
+      (suggested: a shadow that grows)
+    - how do power-ups work with the types, for example the laser on a sniper or a mortar with explosive bullets
+    - how do the types look different: the tanks keep their look so far, because the owner has other plans for them (section 2); is this that plan
+    - other types later
 
 ## 6. To test: exceptions
 Things that work in the normal case; to be tried in the unusual ones, and changed only where something is wrong or unclear.
