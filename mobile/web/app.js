@@ -75,7 +75,7 @@ function mapPicker(act, opt, enabled = true) {
 }
 
 // ---------------------------------------------------------------- menu and settings
-const savedSingle = { cols: 36, rows: 22, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, team: 3, ff: false, mode: 0, size: 8, wins: 3, bots: 1, level: 1, map: 0, target: 5, time: 90, theme: THEME_RANDOM, weather: false, ...prefs.get('single', {}) };
+const savedSingle = { cols: 36, rows: 22, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, gift: 0, giftTime: 10, giftChance: 50, groundItems: true, team: 3, ff: false, mode: 0, size: 8, wins: 3, bots: 1, level: 1, map: 0, target: 5, time: 90, theme: THEME_RANDOM, weather: false, ...prefs.get('single', {}) };
 const savedRoom = { theme: THEME_RANDOM, ...prefs.get('roomOpt', {}) };
 const saved = { rules: cleanRules(prefs.get('rules', {})) }; // the rules of this phone
 applyRules(saved.rules);
@@ -148,7 +148,7 @@ function drawSettings() {
     cat('sound', T('soundHead'), () => stepper(T('volume'), 'feel_volume', named(T('volumes')), feel.volume) + onOff('vibrate')) +
     cat('look', T('lookHead'), () => onOff('themes') + stepper(T('depth'), 'feel_depth', named(T('depths')), feel.depth) + onOff('slides') +
       stepper(T('arrow'), 'feel_arrow', named(T('arrows')), feel.arrow) + `<div class="note"><canvas class="arrowShow" id="arrowShow"></canvas>${T('arrowNote')}</div>`) +
-    cat('effects', T('effectsHead'), () => EFFECTS.map(onOff).join('') + `<div class="note">${T('effectsNote')}</div>`);
+    cat('stats', T('statsHead'), statsTable) + cat('effects', T('effectsHead'), () => EFFECTS.map(onOff).join('') + `<div class="note">${T('effectsNote')}</div>`);
   const some = Object.keys(saved.rules).length;
   $('settingsBody').innerHTML = (settingsFrom === 'menu' ? stepper(T('language'), 'lang', [['en', 'English'], ['tr', 'Türkçe']], lang) + phone() : '') +
     `<h3>${T('rulesHead')}</h3><div class="note">${T('rulesNote')}</div>` + (some ? `<button data-act="rulesReset">${T('rulesReset')} · ${T('nChanged', some)}</button>` : '') +
@@ -246,6 +246,11 @@ const manyWarning = (n, opt) => n > MANY ? `<div class="warn">${T('many', MANY)}
 
 const themeStepper = (act, v, enabled) => stepper(T('theme'), act, named(T('themes')), v, enabled);
 const weatherStepper = (act, v, enabled) => stepper(T('weather'), act, [[false, T('off')], [true, T('on')]], v, enabled) + (v ? `<div class="note">${T('weatherNote')}</div>` : '');
+/** Power-ups that come by themselves, and those on the ground. */
+const giftRows = (act, o, enabled) => stepper(T('gift'), act('gift'), named(T('gifts')), o.gift, enabled) +
+  (o.gift ? stepper(T('giftTime'), act('giftTime'), [5, 10, 15, 20, 30, 45, 60].map(n => [n, T('secs', n)]), o.giftTime, enabled) : '') +
+  (o.gift === 2 ? stepper(T('giftChance'), act('giftChance'), [10, 25, 50, 75, 90].map(n => [n, T('percent', n)]), o.giftChance, enabled) : '') +
+  stepper(T('groundItems'), act('groundItems'), [[false, T('off')], [true, T('on')]], o.groundItems, enabled) + (o.gift ? `<div class="note">${T('giftNote', o.gift, o.giftTime, o.giftChance)}</div>` : '');
 
 const WINS = () => [1, 2, 3, 5].map(n => [n, T('nRounds', n)]);
 const cupNote = (wins) => `<div class="note">${T('cupNote', wins, matchTime(wins))}</div>`;
@@ -264,22 +269,22 @@ const flagRows = (act, o, enabled) => stepper(T('flagGoal'), act('flagGoal'), [1
 // ---------------------------------------------------------------- single player
 function drawSingle() {
   const o = savedSingle, kind = stepper(T('kind'), 'sMode', [0, FLAG, AREA_TEAMS, AREA, CUP1, CUP2].map(n => [n, T('kinds')[n]]), o.mode);
-  const act = (k) => 's' + k[0].toUpperCase() + k.slice(1), twoTeams = hasTeams(o.mode), bots = stepper('Bot', 'sBots', Array.from({ length: SLOTS - 1 }, (_, i) => [i + 1, String(i + 1)]), o.bots) + manyWarning(o.bots + 1, o);
+  const act = (k) => 's' + k[0].toUpperCase() + k.slice(1), extras = themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather) + giftRows(act, o), twoTeams = hasTeams(o.mode), bots = stepper('Bot', 'sBots', Array.from({ length: SLOTS - 1 }, (_, i) => [i + 1, String(i + 1)]), o.bots) + manyWarning(o.bots + 1, o);
   $('singleBody').innerHTML = `<div class="cols"><div>` + kind + (endless(o.mode) ? (twoTeams ? stepper(T('teamSize'), 'sTeam', Array.from({ length: SLOTS / 2 }, (_, i) => [i + 1, `${i + 1}v${i + 1}`]), o.team) + manyWarning(o.team * 2, o) : bots) +
     stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) + endlessRows(act, o) + (twoTeams ? stepper(T('ff'), 'sFf', [[false, T('off')], [true, T('on')]], o.ff) : '') +
-    themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather) + endlessNote(o.mode) : o.mode ? stepper(T('entrants'), 'sSize', [4, 8, 16, 32].map(n => [n, String(n)]), o.size) + manyWarning(o.size) +
-    stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) + stepper(T('winsLabel'), 'sWins', WINS(), o.wins) + cupNote(o.wins) + themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather) : bots +
+    extras + endlessNote(o.mode) : o.mode ? stepper(T('entrants'), 'sSize', [4, 8, 16, 32].map(n => [n, String(n)]), o.size) + manyWarning(o.size) +
+    stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) + stepper(T('winsLabel'), 'sWins', WINS(), o.wins) + cupNote(o.wins) + extras : bots +
     stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) +
     stepper(T('target'), 'sTarget', TARGETS.map(n => [n, targetText(n, o.bots === 1)]), o.target) +
-    stepper(T('time'), 'sTime', TIME_OPTIONS(), o.time) + themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather)) + `</div><div class="wide">` + mapPicker(act, o) + rulesButton() + '</div></div>';
+    stepper(T('time'), 'sTime', TIME_OPTIONS(), o.time) + extras) + `</div><div class="wide">` + mapPicker(act, o) + rulesButton() + '</div></div>';
   drawPreview($('singleBody').querySelector('.maps'), o);
 }
-for (const [act, key] of [['sMode', 'mode'], ['sTeam', 'team'], ['sFlagGoal', 'flagGoal'], ['sFlagTime', 'flagTime'], ['sFlagHome', 'flagHome'], ['sAreaGoal', 'areaGoal'], ['sAreaTime', 'areaTime'], ['sAreaMove', 'areaMove'], ['sAreaArrow', 'areaArrow'], ['sFf', 'ff'], ['sSize', 'size'], ['sWins', 'wins'], ['sBots', 'bots'], ['sLevel', 'level'], ['sTarget', 'target'], ['sMap', 'map'], ['sCols', 'cols'], ['sRows', 'rows'], ['sTime', 'time'], ['sTheme', 'theme'], ['sWeather', 'weather']]) {
+for (const [act, key] of [['sMode', 'mode'], ['sTeam', 'team'], ['sFlagGoal', 'flagGoal'], ['sFlagTime', 'flagTime'], ['sFlagHome', 'flagHome'], ['sAreaGoal', 'areaGoal'], ['sAreaTime', 'areaTime'], ['sAreaMove', 'areaMove'], ['sAreaArrow', 'areaArrow'], ['sFf', 'ff'], ['sSize', 'size'], ['sWins', 'wins'], ['sBots', 'bots'], ['sLevel', 'level'], ['sTarget', 'target'], ['sMap', 'map'], ['sCols', 'cols'], ['sRows', 'rows'], ['sTime', 'time'], ['sTheme', 'theme'], ['sWeather', 'weather'], ['sGift', 'gift'], ['sGiftTime', 'giftTime'], ['sGiftChance', 'giftChance'], ['sGroundItems', 'groundItems']]) {
   handlers[act] = (v) => { savedSingle[key] = JSON.parse(v); prefs.set('single', savedSingle); drawSingle(); };
 }
 handlers.startSingle = () => {
   const o = savedSingle;
-  startWorker({ bots: Array(hasTeams(o.mode) ? o.team * 2 - 1 : isCup(o.mode) ? o.size - 1 : o.bots).fill(o.level), opt: { mode: o.mode, wins: o.wins, level: o.level, ff: hasTeams(o.mode) && o.ff, flagGoal: o.flagGoal, flagTime: o.flagTime, flagHome: o.flagHome, areaGoal: o.areaGoal, areaTime: o.areaTime, areaMove: o.areaMove, areaArrow: o.areaArrow, time: o.time, target: o.target, map: o.map, cols: o.cols, rows: o.rows, rules: saved.rules, theme: o.theme, weather: o.weather } }, 'single');
+  startWorker({ bots: Array(hasTeams(o.mode) ? o.team * 2 - 1 : isCup(o.mode) ? o.size - 1 : o.bots).fill(o.level), opt: { mode: o.mode, wins: o.wins, level: o.level, ff: hasTeams(o.mode) && o.ff, flagGoal: o.flagGoal, flagTime: o.flagTime, flagHome: o.flagHome, areaGoal: o.areaGoal, areaTime: o.areaTime, areaMove: o.areaMove, areaArrow: o.areaArrow, time: o.time, target: o.target, map: o.map, cols: o.cols, rows: o.rows, rules: saved.rules, theme: o.theme, weather: o.weather, gift: o.gift, giftTime: o.giftTime, giftChance: o.giftChance, groundItems: o.groundItems } }, 'single');
 };
 
 // ---------------------------------------------------------------- rooms: open, find, connect
@@ -349,17 +354,17 @@ let myId = -1, roster = null, bySlot = {}, lastFx = -1, lastSent = '', ping = 0,
 function receive(m) {
   if (m.t === 'welcome') {
     clearTimeout(connectTimer);
-    joined = true; myId = m.id; lastFx = -1; lastSent = ''; ping = 0; watching = -1; fullMap = false; focus = null; $('feed').textContent = '';
+    joined = true; myId = m.id; lastFx = -1; lastSent = ''; tookPart = false; ping = 0; watching = -1; fullMap = false; focus = null; $('feed').textContent = '';
     resetClock();
     if (link.kind === 'single') { link.send({ t: 'start' }); }
   } else if (m.t === 'closed') leave('lost');
   else if (!joined) return;
-  else if (m.t === 'cup') setCup(m);
+  else if (m.t === 'cup') { countCup(m); setCup(m); }
   else if (m.t === 'maze') { if (cup) { lastFx = -1; watching = -1; } applyRules(m.rules); R.setMaze(m); resetClock(); focus = null; }
-  else if (m.t === 'state') onState(m);
+  else if (m.t === 'state') { if (m.phase === 'playing' && m.part[myId]) tookPart = true; onState(m); }
   else if (m.t === 'pong') { const d = performance.now() - m.c; ping = ping ? ping * 0.8 + d * 0.2 : d; }
   else if (m.t === 'roster') onRoster(m);
-  else if (m.t === 'result') showResult(m);
+  else if (m.t === 'result') { countResult(m); showResult(m); }
 }
 setInterval(() => { if (joined) link.send({ t: 'ping', c: performance.now() }); }, 1000);
 
@@ -405,14 +410,14 @@ function drawRoom() {
   if (listed.length && added.length) document.querySelector(`.pl[data-slot="${added[added.length - 1]}"]`).scrollIntoView({ block: 'nearest' });
   listed = slots;
   const st = (label, key, options) => stepper(T(label), 'opt_' + key, options, opt[key], host);
-  $('roomOpts').innerHTML = st('kind', 'mode', named(T('kinds'))) + mapPicker((k) => 'opt_' + k, opt, host) + themeStepper('opt_theme', opt.theme, host) + weatherStepper('opt_weather', opt.weather, host) +
+  $('roomOpts').innerHTML = st('kind', 'mode', named(T('kinds'))) + mapPicker((k) => 'opt_' + k, opt, host) + themeStepper('opt_theme', opt.theme, host) + weatherStepper('opt_weather', opt.weather, host) + giftRows((k) => 'opt_' + k, opt, host) +
     (teams ? st('split', 'pick', [[0, T('splitPick')], [1, T('splitAuto')]]) : '') + (teams || pairs ? st('ff', 'ff', [[false, T('off')], [true, T('on')]]) : '') +
     (endless(opt.mode) ? endlessRows((k) => 'opt_' + k, opt, host) + endlessNote(opt.mode) : cupOn ? st('winsLabel', 'wins', WINS()) + st('fillLevel', 'level', named(T('levels'))) + cupNote(opt.wins) : st('time', 'time', TIME_OPTIONS()) +
     st('target', 'target', TARGETS.map(n => [n, targetText(n, teams || players.length === 2)])));
   $('roomOpts').insertAdjacentHTML('beforeend', host ? rulesButton() : rulesList(opt.rules));
   drawPreview($('roomOpts').querySelector('.maps'), opt);
 }
-for (const key of ['map', 'cols', 'rows', 'theme', 'weather', 'mode', 'pick', 'ff', 'time', 'target', 'wins', 'level', 'flagGoal', 'flagTime', 'flagHome', 'areaGoal', 'areaTime', 'areaMove', 'areaArrow']) {
+for (const key of ['map', 'cols', 'rows', 'theme', 'weather', 'mode', 'pick', 'ff', 'time', 'target', 'wins', 'level', 'flagGoal', 'flagTime', 'flagHome', 'areaGoal', 'areaTime', 'areaMove', 'areaArrow', 'gift', 'giftTime', 'giftChance', 'groundItems']) {
   handlers['opt_' + key] = (v) => {
     const value = { [key]: JSON.parse(v) };
     prefs.set('roomOpt', Object.assign(savedRoom, value));
@@ -440,7 +445,7 @@ let cup = null, cupAt = 0, cupShown = '', goldenSeen = false;
 function setCup(m) {
   const was = cup && cup.phase;
   cup = m; cupAt = performance.now();
-  if (!m) { $('cup').classList.remove('on'); $('cup').innerHTML = ''; cupShown = ''; return; }
+  if (!m) { cupSeen = null; $('cup').classList.remove('on'); $('cup').innerHTML = ''; cupShown = ''; return; }
   if (m.phase !== was) {
     $('cup').classList.toggle('on', m.phase !== 'play');
     if (m.phase !== 'play') { release(); if (paused) closePanels(); }
@@ -728,7 +733,7 @@ let tutWas = {};
 /** The box with the task; the controls that it is about are highlighted. */
 function drawTutorial(t, me) {
   document.body.classList.toggle('tut', !!t);
-  const hint = t && !t.ok && !t.end ? { move: 'stick', back: 'stick', turn: 'turn', bounce: 'turn', fire: 'fire', laser: me[4] ? 'fire' : '' }[t.id] || '' : '';
+  const hint = t && !t.ok && !t.end ? { move: 'stick', back: 'stick', turn: 'turn', bounce: 'turn', fire: 'fire', laser: me[4] ? 'fire' : '', swap: me[4] === 1 ? 'fire' : '' }[t.id] || '' : '';
   document.body.dataset.hint = hint;
   if (!t) { if (special !== 'practice') put('tutBox', ''); tutWas = {}; return; }
   if (t.id === tutWas.id && t.got > tutWas.got && !t.ok) play('pick', 0.6);
@@ -806,6 +811,8 @@ function hud(st, dead) {
     if (weapon) img.src = R.iconUrl(weapon);
     $('fire').querySelector('span').textContent = weapon && me[5] > 1 ? me[5] : '';
   }
+  const swap = (st.swap || []).find(x => x[0] === myId);
+  put('swap', swap && me[3] && !paused ? `&#8644;<img src="${R.iconUrl(swap[1])}" alt="">` : '');
   put('passive', me[3] && me[6] ? `<img src="${R.iconUrl(me[6])}" alt="">${Math.ceil(me[7])}` : '');
 }
 
@@ -842,6 +849,42 @@ function showResult({ mode, duel, ts, players }) {
   $('result').classList.add('on');
 }
 handlers.closeResult = () => $('result').classList.remove('on');
+
+// ---------------------------------------------------------------- statistics of the player of this phone (settings)
+const NO_STATS = { played: 0, won: 0, hits: 0, got: 0, streak: 0, best: 0, cups: 0 };
+let stats = { ...NO_STATS, ...prefs.get('stats', {}) }, tookPart = false, cupSeen = null; // cupSeen: what is already counted of this tournament
+function count(matches, wins, hits, got) {
+  stats.played += matches; stats.won += wins; stats.hits += hits; stats.got += got;
+  if (matches) { stats.streak = wins ? stats.streak + 1 : 0; stats.best = Math.max(stats.best, stats.streak); }
+  prefs.set('stats', stats);
+}
+function countResult({ mode, ts, players }) {
+  const me = players.find(p => p.s === myId);
+  if (!me || !tookPart) return;
+  tookPart = false;
+  const teams = hasTeams(mode), mine = teams ? ts[me.tm] : me.sc, others = teams ? [ts[1 - me.tm]] : players.filter(p => p !== me).map(p => p.sc);
+  count(1, +others.every(v => v < mine), me.k, me.d);
+}
+/** Every match of a tournament counts as soon as it is over. */
+function countCup(m) {
+  const mine = m.ents.findIndex(e => e.s.includes(myId));
+  if (m.phase === 'draw' || !cupSeen) cupSeen = { ms: m.phase === 'draw' ? [] : m.ms.filter(x => x.w >= 0).map(x => x.id), k: 0, d: 0, end: false };
+  if (mine < 0) return;
+  for (const x of m.ms) if (x.w >= 0 && !cupSeen.ms.includes(x.id)) {
+    cupSeen.ms.push(x.id);
+    if (x.a !== mine && x.b !== mine) continue;
+    const [k, d] = m.stat[myId] || [0, 0];
+    count(1, +(x.w === mine), k - cupSeen.k, d - cupSeen.d); cupSeen.k = k; cupSeen.d = d;
+  }
+  if (m.phase === 'end' && !cupSeen.end) { cupSeen.end = true; if (m.rank[0][2] === mine) { stats.cups++; prefs.set('stats', stats); } }
+}
+const statsTable = () => `<table class="stats">` + [['stPlayed', stats.played], ['stWon', stats.won + (stats.played ? ` (${T('percent', Math.round(stats.won / stats.played * 100))})` : '')], ['stBest', stats.best], ['stStreak', stats.streak], ['stHits', stats.hits], ['stGot', stats.got], ['stCups', stats.cups]]
+  .map(([k, v]) => `<tr><td>${T(k)}</td><td>${v}</td></tr>`).join('') + `</table><div class="note">${T('statsNote')}</div><button data-act="statsReset">${T('statsReset')}</button>`;
+/** Asks once more: the first press only changes the button. */
+handlers.statsReset = (_, b) => {
+  if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = T('statsSure'); return; }
+  stats = { ...NO_STATS }; prefs.set('stats', stats); drawSettings();
+};
 
 function closePanels(except) {
   for (const id of ['list', 'gameMenu']) if (id !== except) $(id).classList.remove('on');
@@ -892,6 +935,11 @@ function sendInput() {
   if (s !== lastSent) { lastSent = s; link.send(m); }
 }
 initInput(canvas, $('fire'), [$('turnL'), $('turnR')], () => {}, () => { if (screen === 'game' && joined && !paused) link.send({ t: 'fire' }); });
+$('swap').addEventListener('pointerdown', (e) => { // not a click: another finger is on the joystick
+  e.preventDefault();
+  const s = shownState && (shownState.swap || []).find(x => x[0] === myId);
+  if (s && joined && !paused) link.send({ t: 'swap', v: s[1] });
+});
 
 addEventListener('pointerdown', unlockSound, true); addEventListener('pointerup', unlockSound, true);
 // ---------------------------------------------------------------- pictures behind the menu

@@ -1,6 +1,6 @@
 // The tutorial: short tasks in the real game, one after another. Runs in host.js like a single player match; the texts
 // are in i18n.js (tut), the page shows them (hud in app.js). A new feature that players must know belongs in LESSONS.
-import { C, SLOTS, THEME_RANDOM, PW_AIM, PW_LASER, PW_NONE, PW_COUNT, isWeapon } from './settings.js';
+import { C, SLOTS, THEME_RANDOM, PW_AIM, PW_LASER, PW_MINE, PW_NONE, PW_COUNT, isWeapon } from './settings.js';
 import { hyp, normAngle } from './physics.js';
 import { Flags } from './flags.js';
 import { Area } from './area.js';
@@ -14,6 +14,7 @@ const cage = (c, r) => [[c, r, 'e'], [c - 1, r, 'e'], [c, r, 's'], [c, r - 1, 's
  *  marks: places to drive to; targets: tanks that stand still (oneByOne: the next appears when the last is hit).
  *  still: the tank cannot drive, only turn; turn: the task is to point at the targets; aim: aim line always on;
  *  flags: cells of the two bases, the task is to bring the other flag home; area: center cell of an area, the task is to get points;
+ *  have: a weapon the tank always carries, so that the one on the ground can only be taken by swapping;
  *  items: [kind, column, row], they come back; free: no task, ends with the button; duel: an easy bot in a real maze. */
 export const LESSONS = [
   { id: 'move', theme: 0, size: [10, 5], walls: [...row(4, 0, 2)], at: [1, 2], face: 0, marks: [[3, 3], [7, 3], [7, 1]] },
@@ -22,6 +23,7 @@ export const LESSONS = [
   { id: 'fire', theme: 2, size: [10, 5], walls: [[4, 0, 'e'], [4, 4, 'e']], at: [2, 2], face: 0, targets: [[7, 2], [6, 1]], oneByOne: true },
   { id: 'bounce', theme: 0, size: [10, 5], walls: row(4, 1, 4), at: [2, 2], face: -20, targets: [[7, 2]], still: true, aim: true },
   { id: 'laser', theme: 4, size: [10, 5], walls: cage(7, 2), at: [1, 2], face: 0, targets: [[7, 2]], items: [[PW_LASER, 3, 3]] },
+  { id: 'swap', theme: 3, size: [10, 5], walls: cage(7, 3), at: [1, 2], face: 0, targets: [[7, 3]], items: [[PW_LASER, 3, 2]], have: PW_MINE },
   { id: 'powers', theme: 1, size: [13, 7], walls: [...row(3, 2, 4), ...row(8, 2, 4)], at: [6, 5], face: -90, targets: [[1, 3], [6, 1], [11, 3]], free: true,
     items: Array.from({ length: PW_COUNT - 1 }, (_, i) => [i + 1, 2 + i, [6, 1, 5, 1, 3, 1, 5, 1, 6][i]]) },
   { id: 'storm', theme: 2, size: [14, 9], walls: [...row(4, 0, 5), ...row(8, 3, 8)], at: [1, 1], face: 90, targets: [[12, 6]], storm: true },
@@ -89,11 +91,12 @@ export class Tutorial extends Game {
     if (this.doneIn > 0) { this.doneIn -= dt; if (this.doneIn <= 0) this.next(); return; }
     if (this.retryIn > 0) { this.retryIn -= dt; if (this.retryIn <= 0) this.load(this.n, true); return; }
     if (L.aim) { me.passive = PW_AIM; me.ptime = C.aim_time; }
+    if (L.have && !me.weapon && me.alive) this.applyPower(me, L.have);
     if (L.storm) this.storm = 1;
     (L.items || []).forEach(([kind, c, r], k) => {
       const [x, y] = this.cellCenter([c, r]);
       if (this.items.some(it => it.x === x && it.y === y)) { this.itemsBack[k] = 2.5; return; }
-      if (!L.free && (isWeapon(kind) ? me.weapon : me.passive) !== PW_NONE) return; // still has it
+      if (!L.free && (isWeapon(kind) ? me.weapon : me.passive) !== (L.have || PW_NONE)) return; // still has it
       this.itemsBack[k] -= dt;
       if (this.itemsBack[k] <= 0 && hyp(me.x - x, me.y - y) > C.cell_size) this.items.push({ x, y, kind, life: 1e9 });
     });

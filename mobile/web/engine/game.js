@@ -45,7 +45,7 @@ export class Game {
     this.score = this.slots.map(() => 0);
     this.bots = this.slots.map(() => null);
     this.host = -1; this.joinSeq = 0;
-    this.opt = { mode: 0, pick: 0, ff: false, time: 90, target: 10, map: 1, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, cols: 36, rows: 22, rules: {} };
+    this.opt = { mode: 0, pick: 0, ff: false, time: 90, target: 10, map: 1, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, gift: 0, giftTime: 10, giftChance: 50, groundItems: true, cols: 36, rows: 22, rules: {} };
     this.flags = null;       // phone version: capture the flag (flags.js)
     this.area = null;        // phone version: holding an area (area.js)
     this.teamScore = [0, 0]; this.inMatch = false; this.matchOver = false; this.duel = false;
@@ -166,6 +166,7 @@ export class Game {
     for (const b of this.beams) b.t -= dt;
     this.beams = this.beams.filter(b => b.t > 0);
     this.updateItems(dt);
+    if (this.opt.gift && this.phase === 'playing') this.updateGifts(dt);
     if (this.live && this.phase === 'playing') this.live.step(dt);
     if (this.phase === 'roundover') {
       this.timer -= dt;
@@ -522,7 +523,7 @@ export class Game {
   updateItems(dt) {
     for (const it of this.items) it.life -= dt;
     this.items = this.items.filter(it => it.life > 0);
-    if (this.phase !== 'playing') return;
+    if (this.phase !== 'playing' || !this.opt.groundItems) return;
     this.itemTimer -= dt;
     if (this.itemTimer > 0) return;
     this.itemTimer = (C.item_min_delay + this.rng.random() * (C.item_max_delay - C.item_min_delay)) / this.itemFactor();
@@ -531,11 +532,34 @@ export class Game {
   /** Phone version: more power-ups on maps bigger than the large one. */
   itemFactor() { return this.vision && C.item_scale ? Math.max(1, this.M.cols * this.M.rows / BIG) : 1; }
 
-  spawnItem() {
-    const sum = C.power_weights.reduce((a, b) => a + b);
-    if (!sum) return;
+  /** A random power-up by the weights of the rules; 0 if there is none. `not`: one that must not come. */
+  randomPower(not = 0) {
+    const w = C.power_weights.map((v, k) => k && k === not ? 0 : v), sum = w.reduce((a, b) => a + b);
+    if (!sum) return PW_NONE;
     let n = this.rng.range(sum), kind = 1;
-    while (n >= C.power_weights[kind]) n -= C.power_weights[kind++];
+    while (n >= w[kind]) n -= w[kind++];
+    return kind;
+  }
+  /** Phone version, an option of the match (opt.gift: 0 off, 1 every time, 2 by chance): who carries no power-up for
+   *  opt.giftTime seconds gets a random one; with 2 only with a chance of opt.giftChance %, otherwise the time starts again. */
+  updateGifts(dt) {
+    const { gift, giftTime, giftChance } = this.opt;
+    this.tanks.forEach((t, i) => {
+      if (!t.alive || !this.part[i]) return;
+      if (t.weapon || t.passive || t.gift === undefined) { t.gift = giftTime; return; }
+      if ((t.gift -= dt) > 0) return;
+      t.gift = giftTime;
+      if (gift === 2 && this.rng.random() * 100 >= giftChance) return;
+      const kind = this.randomPower(this.flags && this.flags.carries(i) ? PW_INVIS : 0);
+      if (!kind) return;
+      this.applyPower(t, kind);
+      this.addEvent('pick', t.x, t.y, i, kind);
+    });
+  }
+
+  spawnItem() {
+    const kind = this.randomPower();
+    if (!kind) return;
     const cs = C.cell_size;
     for (let k = 0; k < 60; k++) {
       const x = (this.rng.range(this.M.cols) + 0.5) * cs, y = (this.rng.range(this.M.rows) + 0.5) * cs;
@@ -559,13 +583,34 @@ export class Game {
     });
   }
 
+  /** Phone version: the nearest power-up within `reach` that tank i could take instead of its own one, or undefined.
+   *  Only of another kind in a slot (weapon / passive) that is taken: everything else is picked up by itself. */
+  swapFor(i, reach = C.cell_size, kind = 0) {
+    const t = this.tanks[i], d = (it) => hyp(it.x - t.x, it.y - t.y);
+    if (!t.alive || this.phase !== 'playing' || !(t.weapon || t.passive)) return undefined;
+    const can = (it) => {
+      const own = isWeapon(it.kind) ? t.weapon : t.passive;
+      return own && own !== it.kind && (!kind || it.kind === kind) && d(it) < reach && !(it.kind === PW_INVIS && this.flags && this.flags.carries(i)) && this.lineClear(t.x, t.y, it.x, it.y, 1);
+    };
+    return this.items.filter(can).sort((a, b) => d(a) - d(b))[0];
+  }
+  /** The player pressed the swap button (it showed `kind`): the own power-up is lost, the one on the ground is taken. */
+  swap(i, kind) {
+    const it = this.swapFor(i, C.cell_size * 1.6, int(kind, 0, PW_COUNT - 1)), t = this.tanks[i]; // further: he saw it a moment ago
+    if (!it) return;
+    this.items.splice(this.items.indexOf(it), 1);
+    if (isWeapon(it.kind)) { this.clearWeapon(t); this.applyPower(t, it.kind); } else { t.passive = it.kind; t.ptime = this.passiveTime(it.kind); }
+    this.addEvent('pick', t.x, t.y, i, it.kind);
+  }
+  passiveTime(kind) { return { [PW_SHIELD]: C.shield_time, [PW_SPEED]: C.speed_time, [PW_INVIS]: C.invis_time, [PW_AIM]: C.aim_time }[kind]; }
+
   applyPower(t, kind) {
     if (isWeapon(kind)) {
       t.weapon = kind;
       t.ammo = kind === PW_GATLING ? C.gatling_ammo : kind === PW_MINE ? C.mine_count : 1;
     } else {
       t.passive = kind;
-      t.ptime = { [PW_SHIELD]: C.shield_time, [PW_SPEED]: C.speed_time, [PW_INVIS]: C.invis_time, [PW_AIM]: C.aim_time }[kind];
+      t.ptime = this.passiveTime(kind);
     }
     t.wtime = 0; t.wstarted = false; t.charge = 0;
   }
@@ -696,7 +741,8 @@ export class Game {
       this.opt = { ...this.opt, mode: int(o.mode, 0, AREA_TEAMS), pick: int(o.pick, 0, 1), ff: !!o.ff, time: int(o.time, 0, 600), target: int(o.target, 0, 100), map: int(o.map, 0, CUSTOM),
         cols: int(o.cols / 2, MAPS[0][0] / 2, MAPS[CUSTOM - 1][0] / 2) * 2, rows: int(o.rows, MAPS[0][1], MAPS[CUSTOM - 1][1]), rules: cleanRules(o.rules), // even: half of it is mirrored
         theme: int(o.theme, 0, THEME_RANDOM), weather: !!o.weather, flagGoal: int(o.flagGoal, 1, 20), flagTime: int(o.flagTime, 60, 1800), flagHome: !!o.flagHome,
-        areaGoal: int(o.areaGoal, 1, 1000), areaTime: int(o.areaTime, 60, 1800), areaMove: int(o.areaMove, 0, 600), areaArrow: !!o.areaArrow };
+        areaGoal: int(o.areaGoal, 1, 1000), areaTime: int(o.areaTime, 60, 1800), areaMove: int(o.areaMove, 0, 600), areaArrow: !!o.areaArrow,
+        gift: int(o.gift, 0, 2), giftTime: int(o.giftTime, 1, 300), giftChance: int(o.giftChance, 1, 100), groundItems: !!o.groundItems };
       if (JSON.stringify([mapCells(this.opt), this.opt.rules]) !== before) { applyRules(this.opt.rules); this.newMaze(); this.broadcast(this.mazeMsg()); }
     } else if (m.t === 'addbot') this.addSlot('', int(m.v, 0, BOT_LEVELS.length - 1));
     else if (m.t === 'rmbot') { if (s && s.bot >= 0) this.leave(m.s); return; }
@@ -751,6 +797,7 @@ export class Game {
       bullets: this.bullets.map(b => [r1(b.x), r1(b.y), b.owner, b.kind, r2(Math.atan2(b.vy, b.vx)), b.locked ? b.target : -1, b.id]),
       mines: this.mines.map(m => [r1(m.x), r1(m.y), m.owner, m.age >= C.mine_arm ? 1 : 0, m.age >= C.mine_hide ? 1 : 0]),
       items: this.items.map(it => [r1(it.x), r1(it.y), it.kind, it.life < 3 ? 1 : 0]),
+      swap: this.slots.map((s, i) => { const it = s && s.bot < 0 && this.swapFor(i); return it ? [i, it.kind] : null; }).filter(Boolean),
       beams: this.beams.map(b => [b.owner, r2(b.t / C.laser_show), b.pts.map(r1)]),
       aims: this.tanks.map((t, i) => t.alive && t.charge > 0 ? [i, this.laserPath(i).pts.map(r1)] : null).filter(Boolean),
       rt: limit ? Math.max(0, r1(live ? live.clock : this.opt.time - this.roundTime)) : -1, flag: this.flags ? this.flags.state() : undefined, area: this.area ? this.area.state() : undefined,

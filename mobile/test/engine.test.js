@@ -183,7 +183,7 @@ test('lobby: rights, settings, bots, teams, start and leaving', () => {
   const a = g.join('  A<b>li  '), b = g.join('Veli');
   assert.strictEqual(g.slots[a].name, 'Abli'); assert.strictEqual(g.host, a);
   g.message(b, { t: 'settings', v: { map: 2 } }); assert.strictEqual(g.opt.map, 1);
-  g.message(a, { t: 'settings', v: { map: 2, time: 'x', target: 3 } }); assert.deepStrictEqual(g.opt, { mode: 0, pick: 0, ff: false, time: 0, target: 3, map: 2, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, cols: 36, rows: 22, rules: {} });
+  g.message(a, { t: 'settings', v: { map: 2, time: 'x', target: 3 } }); assert.deepStrictEqual(g.opt, { mode: 0, pick: 0, ff: false, time: 0, target: 3, map: 2, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, gift: 0, giftTime: 10, giftChance: 50, groundItems: true, cols: 36, rows: 22, rules: {} });
   assert.deepStrictEqual([g.M.cols, g.M.rows], MAPS[2]);
   for (let i = 0; i < SLOTS + 1; i++) g.message(a, { t: 'addbot', v: 1 });
   assert.strictEqual(g.count(), SLOTS); assert.strictEqual(new Set(g.slots.map(s => s.color)).size, SLOTS); assert.strictEqual(g.join('late'), -1);
@@ -258,17 +258,52 @@ test('tutorial: every lesson can be done, in this order', () => {
   let k = 0, retries = 0; // some angle hits by a bounce; hitting oneself starts the lesson again
   pass(200, () => { if (g.retryIn > 0) retries++; if (!g.bullets.length && !(g.retryIn > 0) && g.n === 4) { me().a = -1.2 + (k++ % 40) * 0.03; g.fire(0); } });
   pass(20, () => { if (!me().weapon && g.n === 5 && g.items[0] && !g.doneIn) { me().x = g.items[0].x; me().y = g.items[0].y; } else if (g.n === 5) { const t = g.tanks[1]; if (t.alive) { point(t); g.fire(0); } } });
+  assert.strictEqual(id(), 'swap'); let swapped = 0; // the laser lies there, but only the swap button gives it
+  pass(30, () => {
+    if (g.n !== 6 || g.doneIn > 0) return;
+    if (me().weapon === 1) { point(g.tanks[1]); g.fire(0); return; }
+    const it = g.items[0]; if (!it) { [me().x, me().y] = g.cellCenter([1, 2]); return; }
+    me().x = it.x; me().y = it.y; const s = g.state().swap[0]; if (s) { assert.strictEqual(me().weapon, 5); g.swap(...s); swapped++; }
+  });
+  assert(swapped);
   run(g, 5); assert.strictEqual(g.items.length, 9); assert.strictEqual(id(), 'powers'); g.message(0, { t: 'skip' });
   assert(g.state().storm === 0); run(g, 0.1); assert(g.state().storm === 1);
-  pass(20, () => { if (g.n === 7 && g.tanks[1].alive && !g.bullets.length) { me().x = g.tanks[1].x - 60; me().y = g.tanks[1].y; point(g.tanks[1]); g.fire(0); } });
+  pass(20, () => { if (g.n === 8 && g.tanks[1].alive && !g.bullets.length) { me().x = g.tanks[1].x - 60; me().y = g.tanks[1].y; point(g.tanks[1]); g.fire(0); } });
   assert.strictEqual(id(), 'flag'); const f = () => g.state().flag.f[1];
-  pass(20, () => { if (g.n !== 8 || g.doneIn > 0) return; const [x, y] = f()[3] === 0 ? g.flags.bases[0] : f(); me().x = x; me().y = y; });
+  pass(20, () => { if (g.n !== 9 || g.doneIn > 0) return; const [x, y] = f()[3] === 0 ? g.flags.bases[0] : f(); me().x = x; me().y = y; });
   assert(!g.state().flag); assert.strictEqual(id(), 'area'); // two inside: no points; the target has to go first
   [me().x, me().y] = g.cellCenter([5, 3]); run(g, 1.5); assert(g.state().area.on === 2 && g.score[0] === 0);
   g.hitTank(1, 0); pass(10); assert(!g.state().area);
   g.hitTank(0, 1); assert(g.state().tut.hit); run(g, 2); assert(me().alive && g.state().tut.retry && id() === 'duel'); // hit: once more
   g.hitTank(1, 0); run(g, 3); assert(g.state().tut.end);
-  assert.deepStrictEqual(done, ['move', 'back', 'turn', 'fire', 'bounce', 'laser', 'storm', 'flag', 'area']);
+  assert.deepStrictEqual(done, ['move', 'back', 'turn', 'fire', 'bounce', 'laser', 'swap', 'storm', 'flag', 'area']);
+});
+test('timed power-ups: after the time without one, by chance, and none on the ground', () => {
+  const start = (v) => { const g = new Cup({ random: lcg(4) }); g.join('A'); g.join('B'); g.message(0, { t: 'settings', v: { mode: 0, map: 0, time: 0, ...v } }); g.message(0, { t: 'start' }); run(g, 5, () => g.phase === 'playing'); return g; };
+  const g = start({ gift: 1, giftTime: 5, groundItems: false }), t = g.tanks[0], has = () => t.weapon || t.passive, kinds = new Set();
+  const take = () => { t.weapon = t.passive = t.ammo = 0; };
+  for (let k = 0; k < 60; k++) {
+    let n = 0; while (!has()) { g.step(DT); n += DT; assert(n < 6); } assert(n > 4.9 && n < 5.1, 'after ' + n); kinds.add(has());
+    if (k === 0) { t.passive = 6; t.weapon = 0; t.ptime = 99; run(g, 12); assert(!t.weapon && t.passive === 6); } // no second one, and the time waits
+    take(); g.step(DT); g.tanks[1].weapon = 1; // the other one: untouched
+  }
+  assert(kinds.size >= 7 && !g.items.length, [...kinds].join());
+  const h = start({ gift: 2, giftTime: 5, giftChance: 25 }), u = h.tanks[0]; let got = 0; h.updateItems = () => {};
+  for (let k = 0; k < 200; k++) { u.weapon = u.passive = 0; u.gift = 0.001; h.updateGifts(DT); if (u.weapon || u.passive) got++; } assert(got > 30 && got < 72, 'chance ' + got);
+  const off = start({}); off.updateItems = () => {}; run(off, 30); assert(!off.tanks[0].weapon && !off.tanks[0].passive);
+  const cup = start({ mode: 2, gift: 1, giftTime: 5 }); cup.message(0, { t: 'next' }); cup.step(DT); assert(cup.cup.live[0].opt.gift === 1 && cup.cup.live[0].opt.giftTime === 5);
+  const f = flagGame({ gift: 1 }).g; f.tanks[0].gift = 0.001; C.power_weights.fill(0, 1, 8); C.power_weights[9] = 0; f.flags.carries = () => true; f.updateGifts(DT); const kind = f.tanks[0].passive; applyRules({}); assert.strictEqual(kind, 0);
+});
+test('swap: only beside another kind for a taken place, not through walls; the old one is lost', () => {
+  const g = new Practice({ random: lcg(8), name: 'T' }); g.join('A'); g.message(0, { t: 'start' }); g.items = []; g.itemsBack.fill(1e9);
+  const t = g.tanks[0], [c, r] = g.cellOf(t.x, t.y); [t.x, t.y] = g.cellCenter([c, r]); g.M.east.fill(0); g.M.south.fill(0); g.setMaze(g.M);
+  const at = (kind, dx) => { g.items = [{ x: t.x + dx, y: t.y, kind, life: 99 }]; }, dir = c > 3 ? -1 : 1, offer = () => { const s = g.state().swap; return s.length ? s[0][1] : 0; };
+  at(1, 30 * dir); assert.strictEqual(offer(), 0); // the place is free: it is picked up anyway
+  t.weapon = 2; t.ammo = 7; assert.strictEqual(offer(), 1); at(6, 30 * dir); assert.strictEqual(offer(), 0); at(2, 30 * dir); assert.strictEqual(offer(), 0); at(1, 45 * dir); assert.strictEqual(offer(), 0);
+  at(1, 30 * dir); g.swap(0, 3); assert.strictEqual(t.weapon, 2); g.swap(0, 1); assert(t.weapon === 1 && t.ammo === 1 && !g.items.length); g.swap(0, 1); g.swap(0); g.swap(0, 'x');
+  t.passive = 7; t.ptime = 1; at(6, 10); g.swap(0, 6); assert(t.passive === 6 && t.ptime === C.shield_time && t.weapon === 1);
+  at(3, 30 * dir); g.M.east[r * g.M.cols + (dir > 0 ? c : c - 1)] = 1; g.setMaze(g.M); assert.strictEqual(offer(), 0);
+  t.alive = false; g.swap(0, 3); assert.strictEqual(g.items.length, 1);
 });
 test('mazes: every round has a new one, with real random numbers', () => {
   const g = new Game(), seen = new Set();

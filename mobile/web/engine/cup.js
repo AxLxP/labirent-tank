@@ -106,6 +106,7 @@ export class Cup extends Game {
   }
   setInput(i, m) { const g = this.cup ? this.matchOf(i) : null; if (g) g.setInput(i, m); else if (!this.cup) super.setInput(i, m); }
   fire(i) { const g = this.cup ? this.matchOf(i) : null; if (g) g.fire(i); else if (!this.cup) super.fire(i); }
+  swap(i, kind) { const g = this.cup ? this.matchOf(i) : null; if (g) g.swap(i, kind); else if (!this.cup) super.swap(i, kind); }
   matchOf(i) { return this.cup.live.find(m => m.has(i) && !m.gone); }
 
   // ---------------------------------------------------------------- the draw
@@ -237,7 +238,7 @@ export class Cup extends Game {
     const c = this.cup;
     return { t: 'cup', phase: c.phase, left: Math.max(0, Math.round(c.left)), leg: c.legs[Math.max(0, c.phase === 'break' ? c.leg + 1 : c.leg)], fast: c.fast, wins: this.opt.wins, two: this.opt.mode === CUP2, ms: c.ms,
       ents: c.ents.map(e => ({ s: e.slots, no: e.no, n: e.slots.map(i => this.slots[i].name), c: e.slots.map(i => this.slots[i].color), bot: e.slots.map(i => this.slots[i].bot) })),
-      rank: c.phase === 'end' ? this.ranking() : null, stat: c.phase === 'end' ? c.stat : null }; // stat: slot -> [hits, times hit]
+      rank: c.phase === 'end' ? this.ranking() : null, stat: c.stat }; // stat: slot -> [hits, times hit]
   }
   sendCup() { if (this.cup) this.sendMany(this.humans(), this.cupMsg()); }
   /** For somebody who joins while a tournament runs: watches. */

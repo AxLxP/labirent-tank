@@ -22,25 +22,17 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
 - [x] Tutorial in nine short tasks (0.10), offered at the first start and in the menu. Important to the owner:
   every new feature that a player has to know goes into the tutorial in the same change
 - [x] Test area in the settings: try controls, power-ups, themes and storms without opponents (0.11)
-- [ ] (postponed by the owner) Statistics on the phone (wins, hits, best streak), with a reset button
+- [x] Statistics on the phone (wins, hits, best streak), with a reset button (0.18)
 
 ## Bugs to fix
-- [ ] Tournament: on the screen with the matches (the tree) the menu button opens the menu ("Resume", "Leave game") partly behind the
-  matches, so it cannot be seen completely (reported by the owner, 0.17). Probable cause, from reading `style.css` only: `.tree .m` has
-  `z-index: 1`, and `#cup` does not keep that to itself, so the match boxes lie above `#gameMenu`
+- [x] Tournament: the menu opened partly behind the matches (0.18)
 
 ## 4. Later
 - [x] Tournament 1v1 and 2v2 (0.13), alone or in a room; the decisions are in AGENTS.md
 - [x] Capture the flag (0.14), alone or in a room; the decisions are in AGENTS.md
 - [x] Game rules in the settings, own and mega map sizes, 32 tanks, tournament for 32 (0.15); the owner likes it
 - [x] Holding an area (0.16), alone or in a room; the decisions are in AGENTS.md; not yet tried on the owner's phone
-- [ ] Power-ups by time, a fun option next to the kinds of game (not a kind of its own): every player regularly gets a random power-up
-  without picking one up. Owner's wishes:
-  - the time can be changed like the other settings, for example 10 s; it can count from the moment the player has used up the last one
-  - two ways to draw, for each player separately: (1) a random power-up from a list, every time; (2) in two steps: first by chance
-    whether he gets one at all this time, then which one
-  - To clear up with the owner before building: do both ways become a choice in the setup, and is the chance in (2) a setting; do
-    power-ups still lie on the map; does the time run for weapons and passives separately (a tank can carry one of each)
+- [x] Power-ups by time, swap button, statistics (0.18); the decisions are in AGENTS.md; not yet tried on the owner's phone
 - [ ] The owner's own default values, when the owner asks for it: write a file like `settings.txt` on `main` with every value of the phone
   version (`engine/rules.js`, and the options of the match setup such as goals and times); the owner goes through it and changes
   values; these then become the defaults. Mind: the parity test compares with Python matches recorded with the PC's defaults, and

@@ -83,6 +83,7 @@ function receive(id, m) {
   } else if (slot === undefined) return;
   else if (m.t === 'in') game.setInput(slot, m);
   else if (m.t === 'fire') game.fire(slot);
+  else if (m.t === 'swap') game.swap(slot, m.v);
   else game.message(slot, m);
 }
 
