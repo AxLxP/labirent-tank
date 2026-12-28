@@ -39,6 +39,18 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
   bigger than Large" in its explanation in both languages (`i18n_rules.js`), in `settings.js` and in AGENTS.md. Bots go for the nearest
   opponent in their view on every map already. To check: the point they go to is up to 4 cells beside the opponent, which is a lot on a
   14x9 map, so perhaps less there; does it make the small maps too hard (0 still switches it off); the test for big maps
+- [ ] Changing maze: a mode in which the maze changes during the game, at certain intervals or triggered by something. Owner's wishes: in the moment of
+  the change all players freeze (in a room too), the maze is built anew, and who would then stand in a wall starts at a free place close by.
+  - Good to know: `newMaze` and the `maze` message exist already; a new maze of the same size has its walls only on the edges of cells, so
+    it is enough to push a tank towards the middle of its own cell. The freeze also hides the time that painting the new picture takes
+    (`ground.js`; measure it on a phone, above all on Mega) and gives every phone the time to get the new maze before it goes on
+  - To clear up with the owner before building: a kind of game of its own or an option for all of them (suggested: option, like the timed power-ups);
+    what triggers it: time (which one), a hit, a power-up, a button in the maze; a warning before it (suggested: 3 s) and how long the
+    freeze is (suggested: 1-1.5 s); the whole maze or only a part of it; what happens to bullets, mines, power-ups on the ground (suggested:
+    bullets and mines go, power-ups stay); can one be hit right after it
+  - Mind: in capture the flag the maze is mirrored and has open bases, in holding an area it has yards (the owner decided there that the walls never
+    change: ask again); every match of a tournament has its own maze; bots, missiles and the aim line need the new walls at once; storms
+  - Related to breaking walls in section 5: both need a maze that changes during a round, so think about them together
 - [ ] The owner's own default values, when the owner asks for it: write a file like `settings.txt` on `main` with every value of the phone
   version (`engine/rules.js`, and the options of the match setup such as goals and times); the owner goes through it and changes
   values; these then become the defaults. Mind: the parity test compares with Python matches recorded with the PC's defaults, and
