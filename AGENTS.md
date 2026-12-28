@@ -281,6 +281,9 @@ A separate, self-contained version for phones; the Python version does not chang
 - **Themes and storms:** the host chooses `opt.theme` (0-4, 5 = new every round) and `opt.weather`; the `maze` message carries
   `theme`, the state carries `storm` (0..1). The game decides when a storm comes; it also shortens the bots' sight (`inView`,
   `STORM_VIEW`). Each phone can switch themes off (`lt_feel.themes`), but never storms: that would be an advantage.
+- **Places of the controls:** `controls.js` (only geometry, tested) computes joystick, turn buttons, fire and swap button for the game screen,
+  the touches (`input.js`) and the screen that moves them (`#arrange`, `drawArrange` in `app.js`). `layout.place` holds only what the player
+  changed, as shares of the screen and as for the right-handed layout. `touch.at`: where the thumb brought the joystick (`layout.float`).
 - **Tutorial:** `engine/tutorial.js` (`Tutorial extends Game`, tasks in `LESSONS`) runs in the worker like single player; the state
   carries `tut`, the texts are `tut` in `i18n.js` and depend on the player's joystick settings. **A new feature that players must
   know gets a lesson, or goes into one, in the same change** (owner's wish); a test plays through all of them.
@@ -334,8 +337,11 @@ A separate, self-contained version for phones; the Python version does not chang
 - One app with one menu (single player, open room, join room, settings) instead of one launcher per mode.
 - Joystick on the left, fire button on the right. The tank goes where the joystick points on the screen whichever way it
   faces: like converting the joystick vector to the tank's body axes. If that is behind the tank it reverses without turning;
-  "back" never means the bottom of the screen. It always drives at full speed. A turn
-  button on each side of the joystick turns the tank on the spot for aiming (starts slowly, so a tap is a small correction).
+  "back" never means the bottom of the screen. It always drives at full speed. Two turn
+  buttons turn the tank on the spot for aiming (starts slowly, so a tap is a small correction): small curved pieces
+  that touch the joystick at its upper left and upper right (the owner disliked the tall ones beside it).
+  The joystick has a fixed place, or by a setting comes under the thumb together with the turn buttons. In the settings every control
+  (joystick, both turn buttons, fire, swap) can be dragged to any place and resized on its own.
   An earlier aiming zone inside the joystick was too small to be useful and was removed. Reversing and speed can be changed
   in the settings (turn around first; proportional speed), next to an animated demo and an explanation of the chosen options (`demo.js`, uses the real steering code). The owner first asked for an arrow-key-like joystick
   (up/down drives, left/right turns), tried it and found it uncomfortable; it is still available in the settings.

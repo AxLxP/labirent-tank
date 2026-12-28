@@ -1,15 +1,19 @@
-// Touch controls: joystick, a turn button on each side of it (to aim without driving) and fire button. Two joystick styles (a setting):
+// Touch controls: joystick, two turn buttons at it (to aim without driving) and fire button; where they are: controls.js.
+// The joystick has a fixed place or (setting, float) comes under the thumb, and the turn buttons with it. Two styles (a setting):
 // - direction (default): the tank goes where the joystick points on the screen, in reverse if that is behind it
 // - tank: like the arrow keys, but proportionally: up/down drives, left/right turns, both together drive a curve
 // A keyboard works too (WASD/arrows + Space).
-export const touch = { stick: null, fire: false, turn: 0 }; // stick: { x, y (center), dx, dy (-1..1) }; turn: -1, 0, 1
+import { place } from './controls.js';
+
+// stick: { x, y (from where the push is measured), dx, dy (-1..1) }; at: where the thumb brought it, null: its own place; turn: -1, 0, 1
+export const touch = { stick: null, at: null, fire: false, turn: 0 };
 let onChange = () => {}, onFire = () => {}, layout = { swap: false, k: 1, tank: false, back: true, full: true };
 let stickId = null, turnSince = 0;
 const keys = new Set();
 const KEY = { ArrowUp: 'u', KeyW: 'u', ArrowDown: 'd', KeyS: 'd', ArrowLeft: 'l', KeyA: 'l', ArrowRight: 'r', KeyD: 'r', Space: 'f', Enter: 'f' };
 
-export const stickRadius = () => 56 * layout.k;
-export const setLayout = (l) => { layout = l; };
+let usable = { l: 0, r: 1, w: 1, h: 1 };
+export const setLayout = (l, a) => { layout = l; usable = a; touch.at = null; };
 
 // Below DEAD an axis counts as zero, so driving straight does not turn by accident; from FULL on it is 100%.
 const DEAD = 0.2, FULL = 0.8;
@@ -41,7 +45,7 @@ export function current() {
 }
 
 function moveStick(e) {
-  const s = touch.stick, R = stickRadius();
+  const s = touch.stick, R = s.r;
   let dx = (e.clientX - s.x) / R, dy = (e.clientY - s.y) / R;
   const d = Math.hypot(dx, dy);
   if (d > 1) { dx /= d; dy /= d; }
@@ -71,14 +75,16 @@ function hold(btn, down, up) {
 export function initInput(area, fireBtn, turnBtns, change, fire) {
   onChange = change; onFire = fire;
   area.addEventListener('pointerdown', (e) => {
-    const side = (e.clientX < innerWidth / 2) !== layout.swap;
-    if (!side || stickId !== null || e.clientY < innerHeight * 0.25) return;
+    if (stickId !== null) return;
+    const home = place(layout, usable).stick, R = home.r;
+    if (layout.float ? (e.clientX < innerWidth / 2) !== (home.x < innerWidth / 2) || e.clientY < innerHeight * 0.25 : Math.hypot(e.clientX - home.x, e.clientY - home.y) > R * 1.9) return;
     e.preventDefault();
     stickId = e.pointerId;
     area.setPointerCapture(e.pointerId);
-    // the joystick appears under the thumb, but stays completely on the screen
-    const R = stickRadius(), fit = (v, max) => Math.min(max - R - 8, Math.max(R + 8, v));
-    touch.stick = { x: fit(e.clientX, innerWidth), y: fit(e.clientY, innerHeight), dx: 0, dy: 0 };
+    // under the thumb, but completely on the screen; it stays there until the next touch
+    const fit = (v, max) => Math.min(max - R - 8, Math.max(R + 8, v));
+    if (layout.float) touch.at = { x: fit(e.clientX, innerWidth), y: fit(e.clientY, innerHeight) };
+    touch.stick = { ...(touch.at || { x: home.x, y: home.y }), r: R, dx: 0, dy: 0 };
     moveStick(e);
   });
   area.addEventListener('pointermove', (e) => { if (e.pointerId === stickId) moveStick(e); });

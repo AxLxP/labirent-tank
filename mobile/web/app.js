@@ -5,7 +5,8 @@ import { generate, buildWalls, Rng } from './engine/maze.js';
 import { normAngle } from './engine/physics.js';
 import * as R from './render.js';
 import { drawStickAt, drawDemo, restartDemo } from './demo.js';
-import { touch, current, initInput, release, setLayout, stickRadius } from './input.js';
+import { touch, current, initInput, release, setLayout } from './input.js';
+import { PARTS, SIZE_MIN, SIZE_MAX, place, moved, resized, sizeOf, bandPath, overlapping } from './controls.js';
 import { changes } from './changes.js';
 import { THEMES } from './ground.js';
 import { stormName } from './storm.js';
@@ -79,7 +80,7 @@ const savedSingle = { cols: 36, rows: 22, flagGoal: 3, flagTime: 300, flagHome: 
 const savedRoom = { theme: THEME_RANDOM, ...prefs.get('roomOpt', {}) };
 const saved = { rules: cleanRules(prefs.get('rules', {})) }; // the rules of this phone
 applyRules(saved.rules);
-let layout = { swap: false, k: 1, tank: false, back: true, full: true, ...prefs.get('layout', {}) };
+let layout = { swap: false, k: 1, float: false, place: {}, tank: false, back: true, full: true, ...prefs.get('layout', {}) };
 let feel = { volume: 2, vibrate: true, flash: true, trail: true, sparks: true, shake: true, tracks: true, marks: true, glow: true, themes: true, depth: 2, slides: true, arrow: 2, ...prefs.get('feel', {}) };
 const EFFECTS = ['flash', 'trail', 'sparks', 'shake', 'tracks', 'marks', 'glow'];
 function applyFeel() { setSound(feel.volume, feel.vibrate); R.setEffects(feel); }
@@ -94,9 +95,25 @@ function applyTexts() {
     `<button data-act="go" data-v="${k}"${k === 'single' ? ' class="go"' : ''}>${T(k)}${k === 'settings' ? '' : `<small>${T(k + 'Sub')}</small>`}</button>`).join('');
 }
 function applyLayout() {
-  document.body.classList.toggle('swap', layout.swap);
-  document.documentElement.style.setProperty('--k', layout.k);
-  setLayout(layout);
+  setLayout(layout, usable()); arrangeControls();
+}
+/** The screen between the camera hole and the like. */
+const usable = () => { const b = $('safe').getBoundingClientRect(); return { l: b.left, r: b.right, w: innerWidth, h: innerHeight }; };
+let spots = null, spotsAt = null; // where everything is; for which place of the thumb
+const turnSvg = (p, dir) => `<path class="hit" d="${bandPath(p, 14)}"/><path class="shape" d="${bandPath(p)}"/><text class="glyph" font-size="${Math.round((p.r1 - p.r0) * 0.72)}">${dir < 0 ? '&#8634;' : '&#8635;'}</text>`;
+/** Puts the buttons of the game screen where they belong; also whenever the joystick came under the thumb. */
+function arrangeControls() {
+  spots = place(layout, usable(), touch.at); spotsAt = touch.at;
+  const { fire, swap } = spots, css = (id, o) => Object.assign($(id).style, o), px = (v) => Math.round(v * 10) / 10 + 'px';
+  for (const [id, dir] of [['turnL', -1], ['turnR', 1]]) {
+    const p = spots[id], svg = `<svg viewBox="-150 -150 300 300">${turnSvg(p, dir)}</svg>`;
+    css(id, { left: px(p.x), top: px(p.y) });
+    if ($(id).dataset.shape !== svg) { $(id).dataset.shape = svg; $(id).innerHTML = svg; }
+  }
+  css('fire', { left: px(fire.x), top: px(fire.y), width: px(2 * fire.r), height: px(2 * fire.r) });
+  css('swap', { left: px(swap.x), top: px(swap.y) }); $('swap').style.setProperty('--k', swap.k);
+  const right = fire.x > innerWidth / 2; // the passive power-up: beside the fire button, towards the middle
+  css('passive', { left: right ? 'auto' : px(fire.x + fire.r + 20), right: right ? px(innerWidth - fire.x + fire.r + 20) : 'auto', bottom: px(innerHeight - fire.y - fire.r + 4) });
 }
 $('name').value = prefs.get('playerName', '');
 $('name').onchange = () => prefs.set('playerName', $('name').value.trim());
@@ -144,7 +161,8 @@ function drawSettings() {
     (layout.tank ? '' : stepper(T('backLabel'), 'layoutBack', [[true, T('backs')[0]], [false, T('backs')[1]]], layout.back) +
       stepper(T('speedLabel'), 'layoutFull', [[true, T('speeds')[0]], [false, T('speeds')[1]]], layout.full)) +
     stepper(T('swap'), 'layoutSwap', [[false, T('right')], [true, T('left')]], layout.swap) +
-    stepper(T('size'), 'layoutK', [0.8, 1, 1.25].map((k, i) => [k, T('sizes')[i]]), layout.k)) +
+    stepper(T('stickPlace'), 'layoutFloat', [[false, T('stickPlaces')[0]], [true, T('stickPlaces')[1]]], layout.float) + `<div class="note">${T('stickPlaceNotes')[+layout.float]}</div>` +
+    `<button data-act="arrange">${T('arrange')}</button>` + stepper(T('size'), 'layoutK', [0.8, 1, 1.25].map((k, i) => [k, T('sizes')[i]]), layout.k)) +
     cat('sound', T('soundHead'), () => stepper(T('volume'), 'feel_volume', named(T('volumes')), feel.volume) + onOff('vibrate')) +
     cat('look', T('lookHead'), () => onOff('themes') + stepper(T('depth'), 'feel_depth', named(T('depths')), feel.depth) + onOff('slides') +
       stepper(T('arrow'), 'feel_arrow', named(T('arrows')), feel.arrow) + `<div class="note"><canvas class="arrowShow" id="arrowShow"></canvas>${T('arrowNote')}</div>`) +
@@ -235,6 +253,38 @@ for (const key of ['volume', 'vibrate', 'themes', 'depth', 'slides', 'arrow', ..
 }
 handlers.lang = (v) => { setLang(JSON.parse(v)); applyTexts(); drawSettings(); };
 const setLay = (k) => (v) => { layout[k] = JSON.parse(v); prefs.set('layout', layout); applyLayout(); restartDemo(); drawSettings(); };
+handlers.layoutFloat = setLay('float');
+// ---- the screen on which the player moves the controls and changes their size
+let chosen = 'stick', dragging = null;
+function setPlace(v) { layout.place = v; prefs.set('layout', layout); applyLayout(); drawArrange(); }
+function drawArrange() {
+  const p = place(layout, usable()), bad = overlapping(p), { l, r } = usable();
+  const g = (id, inner) => `<g data-part="${id}" class="${id === chosen ? 'sel' : ''}${bad.has(id) ? ' bad' : ''}" transform="translate(${p[id].x.toFixed(1)} ${p[id].y.toFixed(1)})">${inner}</g>`;
+  const { stick, turnL, turnR, fire, swap: w } = p, icon = (kind, d) => `<image href="${R.iconUrl(kind)}" x="${-d / 2}" y="${-d / 2}" width="${d}" height="${d}"/>`;
+  $('parts').innerHTML = `<rect class="ghost" x="${l}" y="8" width="135" height="68" rx="4"/><rect class="ghost" x="${r - 96}" y="8" width="96" height="44" rx="10"/>` +
+    g('stick', `<circle class="shape" r="${stick.r}"/><circle class="shape knob" r="${stick.r * 0.42}"/>`) + g('turnL', turnSvg(turnL, -1).replace('class="hit"', 'fill="transparent"')) + g('turnR', turnSvg(turnR, 1).replace('class="hit"', 'fill="transparent"')) +
+    g('fire', `<circle class="shape fire" r="${fire.r}"/>`) + g('swap', `<rect class="shape swap" x="${-46 * w.k}" y="${-27 * w.k}" width="${92 * w.k}" height="${54 * w.k}" rx="${27 * w.k}"/><text class="glyph" x="${-18 * w.k}" font-size="${24 * w.k}">&#8644;</text><g transform="translate(${16 * w.k} 0)">${icon(1, 34 * w.k)}</g>`);
+  const s = sizeOf(layout, chosen);
+  $('partBar').innerHTML = `<div><button data-act="partSize" data-v="-1"${s <= SIZE_MIN ? ' disabled' : ''}>&#8722;</button><b>${T('parts')[PARTS.indexOf(chosen)]}<br><i>${T('percent', Math.round(s * 100))}</i></b><button data-act="partSize" data-v="1"${s >= SIZE_MAX ? ' disabled' : ''}>+</button>` +
+    `<button data-act="partReset">${T('partReset')}</button><button class="go" data-act="back">${T('done')}</button></div>` + (bad.size ? `<div class="warn">${T('partOverlap')}</div>` : `<div class="note">${T('partNote')}</div>`);
+}
+handlers.arrange = () => { chosen = 'stick'; show('arrange'); drawArrange(); };
+handlers.partSize = (v) => setPlace(resized(layout, chosen, sizeOf(layout, chosen) + 0.1 * v));
+handlers.partReset = () => setPlace({});
+$('parts').addEventListener('pointerdown', (e) => {
+  const g = e.target.closest('[data-part]');
+  if (!g || dragging) return;
+  chosen = g.dataset.part;
+  const p = place(layout, usable())[chosen];
+  dragging = { id: e.pointerId, dx: p.x - e.clientX, dy: p.y - e.clientY, far: false, x: e.clientX, y: e.clientY };
+  $('parts').setPointerCapture(e.pointerId); drawArrange();
+});
+$('parts').addEventListener('pointermove', (e) => {
+  if (!dragging || e.pointerId !== dragging.id) return;
+  if (!dragging.far && Math.hypot(e.clientX - dragging.x, e.clientY - dragging.y) < 5) return; // only a tap to choose it
+  dragging.far = true; setPlace(moved(layout, usable(), chosen, e.clientX + dragging.dx, e.clientY + dragging.dy));
+});
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) $('parts').addEventListener(type, (e) => { if (dragging && e.pointerId === dragging.id) dragging = null; });
 handlers.layoutSwap = setLay('swap'); handlers.layoutK = setLay('k'); handlers.layoutTank = setLay('tank'); handlers.layoutBack = setLay('back'); handlers.layoutFull = setLay('full');
 
 const TARGETS = [3, 5, 10, 20, 50, 0];
@@ -353,7 +403,7 @@ let myId = -1, roster = null, bySlot = {}, lastFx = -1, lastSent = '', ping = 0,
 function receive(m) {
   if (m.t === 'welcome') {
     clearTimeout(connectTimer);
-    joined = true; myId = m.id; lastFx = -1; lastSent = ''; tookPart = false; ping = 0; watching = -1; fullMap = false; focus = null; $('feed').textContent = '';
+    joined = true; myId = m.id; lastFx = -1; lastSent = ''; tookPart = false; ping = 0; watching = -1; fullMap = false; focus = null; applyLayout(); $('feed').textContent = '';
     resetClock();
     if (link.kind === 'single') { link.send({ t: 'start' }); }
   } else if (m.t === 'closed') leave('lost');
@@ -620,8 +670,8 @@ function resize() {
   canvas.width = Math.round(sw * dpr); canvas.height = Math.round(sh * dpr);
 }
 addEventListener('resize', () => {
-  resize(); release();
-  if (screen === 'single') drawSingle(); else if (screen === 'room' && roster) drawRoom();
+  resize(); release(); applyLayout();
+  if (screen === 'arrange') drawArrange(); else if (screen === 'single') drawSingle(); else if (screen === 'room' && roster) drawRoom();
 });
 
 /** Normally a small part of a big map; touched: the whole map, larger. Returns the shown part. */
@@ -701,8 +751,8 @@ function frame(now) {
 const ARROW = [0, 10, 14, 19], ARROW_ALPHA = 0.8;
 function drawArrows(st, cam) {
   const s = sw / cam.w, r = ARROW[feel.arrow], me = st.tanks[myId], pad = r + 6;
-  const boxes = ['turnL', 'turnR', 'fire', 'mini'].map(id => { const e = $(id); return [e.offsetLeft, e.offsetTop, e.offsetLeft + e.offsetWidth, e.offsetTop + e.offsetHeight]; });
-  boxes.push([Math.min(boxes[0][0], boxes[1][0]), boxes[0][1] - 20, Math.max(boxes[0][2], boxes[1][2]), sh]); // the joystick between the turn buttons
+  const boxes = ['stick', 'turnL', 'turnR', 'fire'].map(id => { const { x, y, box } = spots[id]; return [x + box[0], y + box[1], x + box[2], y + box[3]]; }), e = $('mini');
+  boxes.push([e.offsetLeft, e.offsetTop, e.offsetLeft + e.offsetWidth, e.offsetTop + e.offsetHeight]);
   const to = st.flag ? st.flag.f.map(([, , on, by], team) => on === 1 && by !== myId && [st.tanks[by], R.FLAG_COLOR[team]]).filter(Boolean)
     : [[st.area.at, R.areaColor(st.area)], ...(st.area.next ? [[st.area.next, '#fff']] : [])];
   to.forEach(([t, color]) => {
@@ -716,9 +766,7 @@ function drawArrows(st, cam) {
   });
 }
 function drawStick() {
-  const s = touch.stick, Rr = stickRadius();
-  const l = $('turnL'), r = $('turnR'); // it rests between the turn buttons
-  const x = s ? s.x : (l.offsetLeft + r.offsetLeft + r.offsetWidth) / 2, y = s ? s.y : l.offsetTop + l.offsetHeight / 2;
+  const s = touch.stick, { x, y, r: Rr } = spots.stick;
   if (!s && document.body.dataset.hint === 'stick') {
     const k = (performance.now() / 1100) % 1;
     ctx.globalAlpha = 1 - k; ctx.strokeStyle = '#6fb1f5'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(x, y, Rr * (0.9 + 0.3 * k), 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
@@ -915,6 +963,7 @@ window.onBack = () => {
   if (screen === 'menu') return false;
   if (screen === 'game') { if ($('list').classList.contains('on')) closePanels(); else if (cup && cup.phase === 'play' && $('cup').classList.contains('on')) handlers.list(); else handlers.menu(); }
   else if (screen === 'room') leave();
+  else if (screen === 'arrange') { show('settings'); drawSettings(); }
   else if (screen === 'settings' && settingsFrom !== 'menu') { show(settingsFrom); if (settingsFrom === 'room') drawRoom(); else drawSingle(); }
   else { // single, join, settings
     if (link) link.close();
@@ -934,7 +983,7 @@ function sendInput() {
   const m = current(), s = JSON.stringify(m);
   if (s !== lastSent) { lastSent = s; link.send(m); }
 }
-initInput(canvas, $('fire'), [$('turnL'), $('turnR')], () => {}, () => { if (screen === 'game' && joined && !paused) link.send({ t: 'fire' }); });
+initInput(canvas, $('fire'), [$('turnL'), $('turnR')], () => { if (spots && touch.at !== spotsAt) arrangeControls(); }, () => { if (screen === 'game' && joined && !paused) link.send({ t: 'fire' }); });
 $('swap').addEventListener('pointerdown', (e) => { // not a click: another finger is on the joystick
   e.preventDefault();
   const s = shownState && (shownState.swap || []).find(x => x[0] === myId);

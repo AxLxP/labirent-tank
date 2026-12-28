@@ -21,7 +21,7 @@ Never commit it; without the secrets the build uses a temporary key. Planned wor
 | Part | What it does |
 |---|---|
 | `web/index.html`, `style.css`, `app.js` | The page every phone shows (a WebView inside the app): menus, room, game screen |
-| `web/render.js`, `input.js`, `demo.js`, `i18n.js` | Drawing, joystick and fire button, joystick example in the settings, English and Turkish texts |
+| `web/render.js`, `input.js`, `controls.js`, `demo.js`, `i18n.js` | Drawing, joystick and buttons, their places and sizes, joystick example in the settings, English and Turkish texts |
 | `web/sound.js`, `changes.js` | Sounds computed by formula and vibration; finds shots, bounces, lasers and mines by comparing two states |
 | `web/ground.js`, `storm.js` | Themes, floor and walls painted once per round (big maps in sharp tiles around you), craters; storms |
 | `web/slides/` | Pictures behind the menu, made from the real game by `tools/make_slides.js` (run it again when the look changes) |

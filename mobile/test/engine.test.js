@@ -14,6 +14,7 @@ import { synth } from '../web/sound.js';
 import { Ground } from '../web/ground.js';
 import { changes } from '../web/changes.js';
 import { fromStick, turnSpeed } from '../web/input.js';
+import { PARTS, place, moved, resized, sizeOf, overlapping, bandPath } from '../web/controls.js';
 import { generate, generateMirrored, Rng } from '../web/engine/maze.js';
 import * as F from '../web/engine/physics.js';
 import { C, SLOTS, MAPS, CUSTOM, VIEW_W, VIEW_H, viewCenter, PW_NONE, PW_INVIS, PW_SHIELD } from '../web/engine/settings.js';
@@ -141,6 +142,22 @@ test('shots and bounces are found by comparing states', () => {
   }
   assert(shots > 5 && Math.abs(n.shot - shots) <= 2, `${n.shot} of ${shots} shots`);
   assert(bounces > 20 && Math.abs(n.bounce - bounces) <= bounces * 0.03 + 1, `${n.bounce} of ${bounces} bounces`);
+});
+test('controls: on the screen, joined to the joystick, never on top of each other; moving, sizes, left hand', () => {
+  for (const [w, h, l, r] of [[640, 320, 14, 626], [800, 360, 44, 786], [1280, 800, 14, 1266]]) for (const k of [0.8, 1, 1.25]) for (const swap of [false, true]) {
+    const lay = { swap, k, place: {} }, area = { l, r, w, h }, p = place(lay, area), at = [w, h, k, swap].join(), gone = (q) => q.x + q.box[0] < l - 6.1 || q.x + q.box[2] > r + 6.1 || q.y + q.box[1] < 5.9 || q.y + q.box[3] > h - 5.9;
+    const joined = (q) => { for (const t of [q.turnL, q.turnR]) near(Math.hypot(t.x - q.stick.x, t.y - q.stick.y), (t.r0 + t.r1) / 2, 0.01, 'touches the joystick ' + at); assert(q.turnL.x < q.stick.x && q.turnR.x > q.stick.x && q.turnL.y < q.stick.y && q.turnR.y < q.stick.y, 'above ' + at); };
+    assert(!PARTS.some(id => gone(p[id])), 'outside ' + at); assert.strictEqual(overlapping(p).size, 0, at); joined(p); assert(!bandPath(p.turnL, 14).includes('NaN'));
+    assert(swap ? p.stick.x > w / 2 && p.fire.x < w / 2 : p.stick.x < w / 2 && p.fire.x > w / 2);
+    for (const f of [{ x: 5, y: h - 5 }, { x: w * 0.3, y: h * 0.6 }, { x: w - 5, y: h * 0.3 }]) { const q = place(lay, area, f); joined(q); assert(!gone(q.stick) && !gone(q.turnL) && !gone(q.turnR)); }
+    // moved: everything is where it was put; the turn buttons go with the joystick, the swap button with the fire button
+    lay.place = moved(lay, area, 'stick', w * 0.45, h * 0.6); let q = place(lay, area); near(q.stick.x, w * 0.45, 1, at); near(q.stick.y, h * 0.6, 1, at); joined(q);
+    lay.place = moved(lay, area, 'fire', w * 0.45 + 30, h * 0.6); const f = place(lay, area); near(f.fire.x, w * 0.45 + 30, 1, at); near(f.swap.x - f.fire.x, 0, 0.01, at); assert(overlapping(f).has('fire') && overlapping(f).has('stick'));
+    lay.place = moved(lay, area, 'turnL', w * 0.75, h * 0.3); q = place(lay, area); near(q.turnL.x, w * 0.75, 2, at); near(q.turnL.y, h * 0.3, 2, at); near(q.turnR.x, f.turnR.x, 0.01, at);
+    const t = q.turnR, d = (t.r0 + t.r1) / 2 + 8; lay.place = moved(lay, area, 'turnR', q.stick.x + d, q.stick.y); q = place(lay, area); near(q.turnR.x - q.stick.x, d - 8, 0.1, 'snaps'); // close to it: touches it again
+    lay.place = resized(lay, 'turnR', 1.5); lay.place = resized(lay, 'fire', 9); assert(sizeOf(lay, 'turnR') === 1.5 && sizeOf(lay, 'turnL') === 1 && sizeOf(lay, 'fire') === 2); near(place(lay, area).turnR.x - q.stick.x, d - 8 + 8 * k, 0.5, 'bigger, still joined');
+    for (const id of PARTS) { lay.place = moved(lay, area, id, -500, 9999); assert(!gone(place(lay, area)[id]), id); }
+  }
 });
 test('camera stays near the map', () => {
   assert.deepStrictEqual(viewCenter(400, 250, 800, 520), [400, 250]);

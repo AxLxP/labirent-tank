@@ -5,6 +5,7 @@ import { steer } from './engine/steer.js';
 import { simMove, buildWorld } from './engine/physics.js';
 import { drawTankBody } from './render.js';
 import { fromStick, turnSpeed } from './input.js';
+import { bandPath } from './controls.js';
 import { T } from './i18n.js';
 
 export function drawStickAt(c, x, y, R, dx, dy, active) {
@@ -62,12 +63,13 @@ export function drawDemo(cv, lay, dt) {
   drawTankBody(c, '#e6194b', '#8f1030', 0);
   c.restore();
   c.fillStyle = '#c9c2b0'; c.fillRect(0, 0, left, h);
-  drawStickAt(c, left / 2, my, 38, run.stick[0], run.stick[1], on && !btn);
+  const stickY = my + 12;
+  drawStickAt(c, left / 2, stickY, 34, run.stick[0], run.stick[1], on && !btn);
   c.font = '20px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
   for (const dir of [-1, 1]) {
-    const x = left / 2 + dir * 70, down = on && btn === dir;
-    c.fillStyle = down ? '#2f7fd6' : 'rgba(20,23,28,.45)'; c.fillRect(x - 14, my - 24, 28, 48);
-    c.fillStyle = '#fff'; c.fillText(dir < 0 ? '\u21ba' : '\u21bb', x, my);
+    const a = -Math.PI / 2 + dir * Math.PI / 4, x = left / 2 + Math.cos(a) * 49, y = stickY + Math.sin(a) * 49, down = on && btn === dir;
+    c.save(); c.translate(x, y); c.fillStyle = down ? '#2f7fd6' : 'rgba(20,23,28,.5)'; c.fill(new Path2D(bandPath({ r0: 38, r1: 60, half: 0.48, a })));
+    c.fillStyle = '#fff'; c.fillText(dir < 0 ? '\u21ba' : '\u21bb', 0, 0); c.restore();
   }
   c.fillStyle = '#1d2128'; c.fillRect(0, h - 28, w, 28);
   c.fillStyle = '#fff'; c.font = '600 14px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';

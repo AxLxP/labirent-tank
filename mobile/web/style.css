@@ -101,7 +101,8 @@ ul.note { margin: 0; padding-left: 18px; opacity: .8; } ul.note li { margin-bott
 .practice #tutBox { padding: 0; background: none; width: min(470px, 52%); }
 #tutBox .bar { margin: 0; gap: 6px; flex-wrap: wrap; justify-content: center; } .bar button { min-height: 38px; font-size: 13px; padding: 0 12px; }
 @keyframes hint { 50% { box-shadow: 0 0 0 7px rgba(111,177,245,.75); } }
-[data-hint=turn] .turn, [data-hint=fire] #fire { animation: hint 1.1s infinite; }
+@keyframes hintTurn { 50% { stroke: rgba(111,177,245,.9); stroke-width: 9; } }
+[data-hint=turn] .turn .shape { animation: hintTurn 1.1s infinite; } [data-hint=fire] #fire { animation: hint 1.1s infinite; }
 /* tournament */
 #cup { isolation: isolate; inset: 0; display: none; flex-direction: column; gap: 6px; padding: 8px var(--r) 8px var(--l); background: #171a20; pointer-events: auto; }
 #cup.on { display: flex; } #cup header { gap: 10px; min-height: 44px; } #cup header h2 { font-size: 17px; } #cup header h2 small { display: block; font-size: 12px; font-weight: 400; opacity: .7; }
@@ -136,26 +137,30 @@ ul.note { margin: 0; padding-left: 18px; opacity: .8; } ul.note li { margin-bott
 /* whole map: everything moves into the corners, next to the map */
 .full #watch div { display: none; } .full #watch { left: auto; right: var(--r); transform: none; }
 .full #top { left: var(--l); transform: none; }
-#fire { right: calc(var(--r) + 14px); bottom: 22px; width: calc(96px * var(--k)); height: calc(96px * var(--k)); border-radius: 50%; padding: 0;
-  background: rgba(200,60,50,.55); border: 2px solid rgba(255,255,255,.7); touch-action: none; }
-.turn { --w: calc(56px * var(--k)); --gap: calc(var(--w) + 16px + 112px * var(--k)); width: var(--w); height: calc(84px * var(--k)); bottom: calc(36px * var(--k)); padding: 0;
-  font-size: calc(30px * var(--k)); background: rgba(20,23,28,.4); border: 2px solid rgba(255,255,255,.55); border-radius: 16px; touch-action: none; }
-.turn.down { background: rgba(47,127,214,.85); }
-#turnL { left: var(--l); } #turnR { left: calc(var(--l) + var(--gap)); }
-.swap #turnL { left: auto; right: calc(var(--r) + var(--gap)); } .swap #turnR { left: auto; right: var(--r); }
+/* the controls: controls.js says where they are and how big, arrangeControls in app.js puts them there */
+#safe { position: fixed; top: 0; bottom: 0; left: var(--l); right: var(--r); visibility: hidden; pointer-events: none; }
+#fire { transform: translate(-50%, -50%); border-radius: 50%; padding: 0; background: rgba(200,60,50,.55); border: 2px solid rgba(255,255,255,.7); touch-action: none; }
+#game .turn { width: 0; height: 0; min-height: 0; padding: 0; border: 0; background: none; touch-action: none; }
+.turn svg { position: absolute; left: -150px; top: -150px; width: 300px; height: 300px; overflow: visible; pointer-events: none; } .turn .hit { fill: transparent; pointer-events: all; }
+.shape { fill: rgba(20,23,28,.45); stroke: rgba(255,255,255,.7); stroke-width: 2; stroke-linejoin: round; } .turn.down .shape { fill: rgba(47,127,214,.85); }
+.glyph { fill: #fff; text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+/* the screen to move them on */
+#arrange { padding: 0; background: linear-gradient(rgba(23,26,32,.35), rgba(23,26,32,.35)), url(slides/0.webp) center / cover; } #parts { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+#parts g { cursor: move; } #parts .fire { fill: rgba(200,60,50,.7); } #parts .swap { fill: rgba(35,120,75,.9); } #parts .knob { fill: rgba(255,255,255,.55); stroke: none; }
+#parts .sel .shape { stroke: #6fb1f5; stroke-width: 4; } #parts .bad .shape { stroke: #ff6a5a; stroke-dasharray: 7 5; } #parts .ghost { fill: rgba(12,14,18,.35); stroke: rgba(255,255,255,.35); stroke-dasharray: 5 5; pointer-events: none; }
+#partBar { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 62%; display: flex; flex-direction: column; gap: 4px; align-items: center; padding: 6px 8px; border-radius: 12px; background: rgba(20,23,29,.92); }
+#partBar > div { display: flex; align-items: center; gap: 8px; } #partBar b { min-width: 112px; text-align: center; font-size: 14px; } #partBar i { font-style: normal; min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
+#partBar button { padding: 0 12px; min-height: 40px; font-size: 14px; } #partBar .note { opacity: .85; font-size: 12px; text-align: center; line-height: 1.3; } #partBar .warn { font-size: 12px; }
 /* another power-up near a tank that already has one: only while it can be swapped */
-#swap { right: calc(var(--r) + 14px + 48px * var(--k)); transform: translateX(50%); bottom: calc(34px + 96px * var(--k)); height: calc(54px * var(--k)); padding: 0 calc(12px * var(--k)); border-radius: 28px;
+#swap { --k: 1; transform: translate(-50%, -50%); height: calc(54px * var(--k)); min-height: 0; padding: 0 calc(12px * var(--k)); border-radius: 28px;
   display: flex; align-items: center; gap: 6px; background: rgba(35,120,75,.9); border: 2px solid rgba(255,255,255,.8); font-size: calc(24px * var(--k)); touch-action: none; }
 #swap:empty { display: none; } #swap img { width: calc(34px * var(--k)); pointer-events: none; }
-.swap #swap { right: auto; left: calc(var(--l) + 14px + 48px * var(--k)); transform: translateX(-50%); }
 #fire.down { background: rgba(230,80,60,.9); }
 #fire img { width: 52%; display: block; margin: auto; pointer-events: none; }
 #fire span { position: absolute; right: 2px; bottom: 2px; min-width: 24px; border-radius: 12px; background: #14171c; font-size: 14px; font-weight: 700; padding: 2px 6px; }
 #fire span:empty { display: none; }
-#passive { right: calc(var(--r) + 34px + 96px * var(--k)); bottom: 26px; display: flex; align-items: center; gap: 6px; background: rgba(12,14,18,.65); border-radius: 20px; padding: 4px 12px 4px 4px; font-weight: 700; }
+#passive { display: flex; align-items: center; gap: 6px; background: rgba(12,14,18,.65); border-radius: 20px; padding: 4px 12px 4px 4px; font-weight: 700; }
 #passive img { width: 30px; }
-.swap #fire { right: auto; left: calc(var(--l) + 14px); }
-.swap #passive { right: auto; left: calc(var(--l) + 34px + 96px * var(--k)); }
 .dead #fire, .dead #swap, .dead .turn, .dead #passive, .dead #mini { display: none; }
 .panel { display: none; inset: 0; margin: auto; width: min(460px, 90%); height: fit-content; max-height: 92%; overflow-y: auto; touch-action: pan-y;
   background: rgba(20,23,29,.95); border: 1px solid #44505f; border-radius: 14px; padding: 14px 18px; }
