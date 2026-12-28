@@ -38,6 +38,18 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
 - [ ] Swap button: the owner finds the distance from which a power-up can be swapped much too big; make it half of what it is in 0.18
   (`swapFor` in `game.js`: `reach` from `C.cell_size` to half of it, and the tolerance in `swap`, 1.6 cells, along with it; update the
   tests, AGENTS.md and, if needed, the lesson `swap`)
+- [ ] New power-up: explosive bullets (similar to the frag bomb, but for the normal bullets). Owner's wishes:
+  - a bullet that would normally bounce explodes at the first wall it touches and also destroys the tanks within a small radius
+  - if it hits a tank directly, that tank explodes and with it the other tanks in a circle around it, not a very big one either
+  - radius of the bullet's own explosion: about 75% of the size of a tank (a rough idea, not an exact number). The tank's radius is
+    9.75 and its diameter 19.5 units, a cell is 40: so about 7 (of the radius) or 15 (of the diameter) from the point of the explosion;
+    the circle around a hit tank a bit bigger. Both become game rules, to be tried out
+  - its own explosion effect
+  - To clear up with the owner before building: how long it lasts (a number of bullets or a time); does the explosion hit the player
+    himself and teammates; is it stopped by walls (suggested: yes); does a tank destroyed by the circle set off another one (suggested: no);
+    does the circle around a tank belong only to this power-up (understood so) or to every tank that is hit
+  - Belongs to it: icon, texts, weight and rules (`rules.js`, `i18n_rules.js`), bots, tutorial and test area, sound, tests. Power-up
+    codes are shared: the new one goes at the end, and `isWeapon` is a range check
 - [ ] The owner's own default values, when the owner asks for it: write a file like `settings.txt` on `main` with every value of the phone
   version (`engine/rules.js`, and the options of the match setup such as goals and times); the owner goes through it and changes
   values; these then become the defaults. Mind: the parity test compares with Python matches recorded with the PC's defaults, and
