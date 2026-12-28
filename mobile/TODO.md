@@ -34,6 +34,11 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
 - [x] Holding an area (0.16), alone or in a room; the decisions are in AGENTS.md; not yet tried on the owner's phone
 - [x] Power-ups by time, swap button, statistics (0.18); the decisions are in AGENTS.md; not yet tried on the owner's phone
 - [x] Team game in single player, half the distance for swapping, explosive bullets (0.19); the decisions are in AGENTS.md; not yet tried on the owner's phones
+- [ ] Joining a room while a match is running: check what happens to the new player in every kind of game and whether something has to
+  be done. The owner asks: does he wait in the lobby, play at once, or watch until the round ends? From reading the code (0.19, not yet
+  tried on phones): modes with rounds: he is in the game screen at once, watches, reads "You join in the next round." (`late`) and gets a
+  tank in the next round (`newRound`); flag and area: he plays at once; tournament: he only watches until it is over. To look at: is that
+  clear enough to him, which team does he get, his points in a match that is nearly over, a full room, a long round without a time limit
 - [ ] The owner's own default values, when the owner asks for it: write a file like `settings.txt` on `main` with every value of the phone
   version (`engine/rules.js`, and the options of the match setup such as goals and times); the owner goes through it and changes
   values; these then become the defaults. Mind: the parity test compares with Python matches recorded with the PC's defaults, and
