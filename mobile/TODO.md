@@ -44,12 +44,15 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
   - Good to know: `newMaze` and the `maze` message exist already; a new maze of the same size has its walls only on the edges of cells, so
     it is enough to push a tank towards the middle of its own cell. The freeze also hides the time that painting the new picture takes
     (`ground.js`; measure it on a phone, above all on Mega) and gives every phone the time to get the new maze before it goes on
-  - To clear up with the owner before building: a kind of game of its own or an option for all of them (suggested: option, like the timed power-ups);
-    what triggers it: time (which one), a hit, a power-up, a button in the maze; a warning before it (suggested: 3 s) and how long the
-    freeze is (suggested: 1-1.5 s); the whole maze or only a part of it; what happens to bullets, mines, power-ups on the ground (suggested:
-    bullets and mines go, power-ups stay); can one be hit right after it
-  - Mind: in capture the flag the maze is mirrored and has open bases, in holding an area it has yards (the owner decided there that the walls never
-    change: ask again); every match of a tournament has its own maze; bots, missiles and the aim line need the new walls at once; storms
+  - Questions to the owner, not answered yet:
+    1. a kind of game of its own, or an option for every kind of game (suggested: option, like the timed power-ups)
+    2. what triggers it: time, a hit, a power-up from the ground (suggested: begin with time; which intervals can be chosen)
+    3. a warning before it, and how long is the freeze (suggested: a short warning 3 s before, freeze 1-1.5 s)
+    4. does the whole maze change or only a part of it
+    5. what happens to bullets in the air, mines and power-ups on the ground (suggested: bullets and mines go, power-ups stay)
+    6. does it also work in holding an area, where the owner decided that the walls never change during a match
+    7. can somebody be hit right after the change, or is everybody protected for a moment
+  - Mind: in capture the flag the maze is mirrored and has open bases, in holding an area it has yards (see question 6); every match of a tournament has its own maze; bots, missiles and the aim line need the new walls at once; storms
   - Related to breaking walls in section 5: both need a maze that changes during a round, so think about them together
 - [ ] The owner's own default values, when the owner asks for it: write a file like `settings.txt` on `main` with every value of the phone
   version (`engine/rules.js`, and the options of the match setup such as goals and times); the owner goes through it and changes
