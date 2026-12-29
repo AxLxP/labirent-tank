@@ -626,10 +626,10 @@ function shakeAt(x, y, size) { if (focus) R.shake(size * (1 - Math.hypot(x - foc
 
 function happened({ what, x, y, owner, bullet, angle, phase }, st) {
   if (what === 'shot') {
-    soundAt(['shot', 'gatling', '', 'shot', 'missile', 'shot', 'snipe'][bullet], x, y, bullet === 1 ? 0.45 : 0.7);
+    soundAt(['shot', 'gatling', '', 'shot', 'missile', 'shot', 'snipe'][bullet], x, y, bullet === 1 ? 0.45 : bullet === K_SNIPE ? 1 : 0.7);
     R.flash(x, y, angle, bullet === 1 ? 0.8 : 1.3);
-    if (owner === myId) vibrate(bullet === 1 ? 10 : 18);
-    if (owner === myId && bullet === K_SNIPE) R.recoil(angle, 5);
+    if (owner === myId) vibrate(bullet === 1 ? 10 : bullet === K_SNIPE ? 45 : 18);
+    if (owner === myId && bullet === K_SNIPE) R.recoil(angle, 12);
   } else if (what === 'bounce') { soundAt('bounce', x, y, 0.35); R.sparks(x, y, owner); }
   else if (what === 'laser') { soundAt('laser', x, y, 0.9); if (owner === myId) vibrate(40); }
   else if (what === 'mine') { if (R.friend(owner)) soundAt('mine', x, y, 0.6); } // opponents must not hear it

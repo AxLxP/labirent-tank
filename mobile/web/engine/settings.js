@@ -30,11 +30,11 @@ export const C = {
   mine_count: 2, mine_arm: 1.5, mine_hide: 2,
   shield_time: 8, speed_time: 6, speed_mul: 1.6, invis_time: 5, aim_time: 8,
   // phone version only
-  blast_count: 5, blast_r: 15, blast_tank_r: 22, blast_chain: 0, // explosive bullets: how many, reach of an explosion at a wall and around a hit tank
+  blast_count: 5, blast_r: 20, blast_tank_r: 22, blast_chain: 0, // explosive bullets: how many, reach of an explosion at a wall and around a hit tank
   item_scale: 1,                             // bigger maps than BIG get more power-ups
   bot_hint: 15,                              // bots that saw nobody for so long go near an opponent (s); 0: never
   // sniper tank: shares of the normal tank's speed, view and turning speed (while it aims); seconds it aims and loads; its bullet
-  sniper_speed: 0.85, sniper_view: 1.3, sniper_turn: 0.3, sniper_aim: 1.25, sniper_reload: 1,
+  sniper_speed: 0.85, sniper_view: 1.3, sniper_turn: 0.15, sniper_aim: 1.25, sniper_reload: 1,
   sniper_bullet: 450, sniper_bullet_r: 1.8, sniper_pierce: 2, sniper_bounces: 1,
   shift_wait: 0.25,                          // changing maze: everybody stands still for so long after every phone has drawn it (s)
   flag_back: 3, flag_safe: 2, flag_lie: 15,  // capture the flag: back after a hit, protected then, a flag on the ground goes home (s)

@@ -224,7 +224,7 @@ export function sparks(x, y, owner) { if (fx.sparks) burst(x, y, ['#ffd166', '#f
 /** Shakes the picture a little; size in world units. */
 export function shake(size) { if (fx.shake) shaking = Math.min(5, Math.max(shaking, size)); }
 /** Recoil: the picture jumps back from a shot in direction a, and trembles. */
-export function recoil(a, size) { if (fx.shake) { kick = [Math.cos(a) * size, Math.sin(a) * size]; shake(size * 0.6); } }
+export function recoil(a, size) { if (fx.shake) { kick = [Math.cos(a) * size, Math.sin(a) * size]; shaking = Math.max(shaking, size * 0.6); } }
 export function shakeOffset(time) { return [Math.sin(time * 71) * shaking + kick[0], Math.cos(time * 59) * shaking + kick[1]]; }
 
 /** Remembers where bullets and tanks were, for the trails and the track marks. */
@@ -340,7 +340,7 @@ export function updateEffects(dt, st) {
   dust = dust.filter(e => e.life > 0);
   flashes = flashes.filter(e => e.life > 0); blasts = blasts.filter(e => e.life > 0); tracks = tracks.filter(e => e.life > 0);
   shaking = shaking < 0.1 ? 0 : shaking * Math.exp(-9 * dt);
-  kick = Math.hypot(...kick) < 0.1 ? [0, 0] : kick.map(v => v * Math.exp(-9 * dt));
+  kick = Math.hypot(...kick) < 0.1 ? [0, 0] : kick.map(v => v * Math.exp(-7 * dt));
   const f = Math.pow(0.04, dt);
   for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= f; p.vy *= f; p.life -= dt; }
   particles = particles.filter(p => p.life > 0);

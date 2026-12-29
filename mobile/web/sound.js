@@ -28,13 +28,17 @@ export function synth(rate) {
     return u < 0 ? s : s + (Math.sin(TAU * f * u) + 0.3 * Math.sin(2 * TAU * f * u)) * fade(u, len) * Math.min(1, u / 0.008);
   }, 0);
   const one = (n, p, f) => (t) => f(t, n ? n() : 0, p ? p(t) : 0);
-  const crack = noise(1500), rumble = noise(330);
+  const crack = noise(1500), rumble = noise(330), growl = sweep(400, 210, 0.35);
   return {
     shot: make(0.32, 0.95, one(noise(750), sweep(300, 75, 0.12), (t, n, s) => warm(s * fade(t, 0.09) + n * 0.6 * fade(t, 0.05), 2.2))),
     gatling: make(0.13, 0.7, one(noise(900), sweep(330, 130, 0.06), (t, n, s) => warm(s * fade(t, 0.035) + n * 0.5 * fade(t, 0.02), 1.8))),
     bounce: make(0.13, 0.7, one(noise(600), sweep(430, 260, 0.05), (t, n, s) => warm(s * fade(t, 0.03) + n * 0.4 * fade(t, 0.012), 1.4))),
-    // sniper tank: a dry crack with a long dark tail; a wall that a bullet goes through
-    snipe: make(0.75, 1, one(noise(520), sweep(480, 70, 0.1), (t, n, s) => warm(crack() * 0.6 * fade(t, 0.025) + s * fade(t, 0.08) + n * 0.7 * fade(t, 0.2), 2.6))),
+    // sniper tank: a heavy gun, much deeper and longer than the normal shot, with an echo from the walls; a wall that its bullet goes through
+    snipe: make(1.2, 1, one(noise(380), sweep(240, 55, 0.3), (t, n, s) => {
+      const u = t - 0.24, echo = u < 0 ? 0 : (rumble() * 0.5 + 0.2 * Math.sin(TAU * 260 * u)) * Math.min(1, u / 0.03) * fade(u, 0.2);
+      // `growl` is the part that a phone's speaker can play
+      return warm(crack() * 0.5 * fade(t, 0.02) + s * 0.7 * fade(t, 0.17) + growl(t) * 0.9 * fade(t, 0.13) + n * 0.8 * fade(t, 0.13), 2.8) + echo;
+    })),
     pierce: make(0.16, 0.7, one(noise(700), sweep(340, 180, 0.06), (t, n, s) => warm(n * fade(t, 0.035) + s * 0.5 * fade(t, 0.03), 1.8))),
     // a short crack, a heavy thump and a long uneven rumble
     boom: make(1.5, 1, one(null, sweep(190, 38, 0.45), (t, n, s) => warm(crack() * 0.7 * fade(t, 0.04) + s * 1.1 * fade(t, 0.22)
