@@ -61,7 +61,7 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
 - [ ] **Tank types** (owner's idea; the mortar is to be planned with the owner before it is built). Tanks have a
   type, each with its own strengths and weaknesses. All numbers below have to be adjustable in the game rules.
   - **Normal tank:** as today
-  - [x] **Sniper tank** (0.23), with everything all types need (choice, menu, setup, room, rules); the decisions are in AGENTS.md; not yet tried on the owner's phones
+  - [x] **Sniper tank** (0.23), with everything all types need (choice, menu, setup, room, rules); the decisions are in AGENTS.md; the owner tried it: aiming time and handling are good
   - **Mortar tank**
     - drives as fast as the normal tank
     - the fire button fixes the tank to its place and raises the barrel; then the player touches a place inside a round area and it fires

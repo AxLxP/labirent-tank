@@ -1,5 +1,5 @@
 // The app on every phone: menus, connection to the game (host.js), and the game screen (camera, HUD, spectating).
-import { FLAG, AREA, AREA_TEAMS, isArea, hasTeams, THEME_RANDOM, SLOTS, MANY, C, MAPS, CUSTOM, mapCells, VIEW_W, VIEW_H, viewCenter, viewOf, tankType, TANK_COUNT } from './engine/settings.js';
+import { FLAG, AREA, AREA_TEAMS, isArea, hasTeams, THEME_RANDOM, SLOTS, MANY, C, MAPS, CUSTOM, mapCells, VIEW_W, VIEW_H, viewCenter, K_SNIPE, viewOf, tankType, TANK_COUNT } from './engine/settings.js';
 import { RULES, ruleOf, applyRules, cleanRules } from './engine/rules.js';
 import { generate, buildWalls, Rng } from './engine/maze.js';
 import { normAngle } from './engine/physics.js';
@@ -629,6 +629,7 @@ function happened({ what, x, y, owner, bullet, angle, phase }, st) {
     soundAt(['shot', 'gatling', '', 'shot', 'missile', 'shot', 'snipe'][bullet], x, y, bullet === 1 ? 0.45 : 0.7);
     R.flash(x, y, angle, bullet === 1 ? 0.8 : 1.3);
     if (owner === myId) vibrate(bullet === 1 ? 10 : 18);
+    if (owner === myId && bullet === K_SNIPE) R.recoil(angle, 5);
   } else if (what === 'bounce') { soundAt('bounce', x, y, 0.35); R.sparks(x, y, owner); }
   else if (what === 'laser') { soundAt('laser', x, y, 0.9); if (owner === myId) vibrate(40); }
   else if (what === 'mine') { if (R.friend(owner)) soundAt('mine', x, y, 0.6); } // opponents must not hear it

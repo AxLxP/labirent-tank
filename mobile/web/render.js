@@ -11,7 +11,7 @@ export const FLAG_COLOR = ['#e0483e', '#3d84e0']; // by team, like the tanks
 export const PW_COLOR = ['', '#8e44ad', '#e67e22', '#c0392b', '#d35400', '#5d6d7e', '#2e86de', '#27ae60', '#7f8fa6', '#16a085', '#c2185b'];
 let ctx = null; // canvas being drawn on
 let maze = null, world = null, W = 0, H = 0;
-let particles = [], floaters = [], blasts = [], flashes = [], tracks = [], trails = new Map(), lastTrack = [], shaking = 0;
+let particles = [], floaters = [], blasts = [], flashes = [], tracks = [], trails = new Map(), lastTrack = [], shaking = 0, kick = [0, 0];
 let fx = { flash: true, trail: true, sparks: true, shake: true, tracks: true, marks: true, glow: true, themes: true, depth: 2 }; // switched in the settings
 let craters = [], dust = [], closeScale = 1, dpr = 1; // closeScale: pixels per world unit in the normal view
 const ground = new Ground();
@@ -24,7 +24,7 @@ export function setMaze(m) {
   maze = m; mazeCount++; world = buildWorld(m.walls, m.cols, m.rows, C.cell_size);
   W = m.cols * C.cell_size; H = m.rows * C.cell_size;
   particles = []; floaters = []; aimCache = {};
-  flashes = []; blasts = []; tracks = []; lastTrack = []; trails = new Map(); shaking = 0; craters = []; dust = [];
+  flashes = []; blasts = []; tracks = []; lastTrack = []; trails = new Map(); shaking = 0; kick = [0, 0]; craters = []; dust = [];
 }
 export function setCloseScale(s, ratio) { closeScale = s; dpr = ratio; }
 /** Is the picture of the maze ready, also sharp where the screen is? */
@@ -223,7 +223,9 @@ export function flash(x, y, a, size) { if (fx.flash) flashes.push({ x, y, a, siz
 export function sparks(x, y, owner) { if (fx.sparks) burst(x, y, ['#ffd166', '#fff3c4', colorOf(owner)], 5, 70); }
 /** Shakes the picture a little; size in world units. */
 export function shake(size) { if (fx.shake) shaking = Math.min(5, Math.max(shaking, size)); }
-export function shakeOffset(time) { return [Math.sin(time * 71) * shaking, Math.cos(time * 59) * shaking]; }
+/** Recoil: the picture jumps back from a shot in direction a, and trembles. */
+export function recoil(a, size) { if (fx.shake) { kick = [Math.cos(a) * size, Math.sin(a) * size]; shake(size * 0.6); } }
+export function shakeOffset(time) { return [Math.sin(time * 71) * shaking + kick[0], Math.cos(time * 59) * shaking + kick[1]]; }
 
 /** Remembers where bullets and tanks were, for the trails and the track marks. */
 function follow(st) {
@@ -338,6 +340,7 @@ export function updateEffects(dt, st) {
   dust = dust.filter(e => e.life > 0);
   flashes = flashes.filter(e => e.life > 0); blasts = blasts.filter(e => e.life > 0); tracks = tracks.filter(e => e.life > 0);
   shaking = shaking < 0.1 ? 0 : shaking * Math.exp(-9 * dt);
+  kick = Math.hypot(...kick) < 0.1 ? [0, 0] : kick.map(v => v * Math.exp(-9 * dt));
   const f = Math.pow(0.04, dt);
   for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= f; p.vy *= f; p.life -= dt; }
   particles = particles.filter(p => p.life > 0);

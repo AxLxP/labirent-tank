@@ -398,9 +398,10 @@ A separate, self-contained version for phones; the Python version does not chang
 - Types of tanks, each with strengths and weaknesses (the mortar comes later, `mobile/TODO.md`). Every player chooses his own in the Tank menu of the main menu, which shows
   pictures and what they can do; also at the setup and in the room, not during a match. Whoever sets up the match can switch the types off (all normal) or give everybody the
   same one, with an explanation below. Single player: how many of the bots are snipers; room: the type of every bot, like its level.
-- Sniper tank: sees 30% more; pressing fire stops it, the path of the bullet shows only while it aims (1.25 s, the owner is not sure about the time yet), it can turn slowly
+- Sniper tank: sees 30% more; pressing fire stops it, the path of the bullet shows only while it aims (1.25 s, tried by the owner: good), it can turn slowly
   meanwhile, then it fires by itself. Small, very fast bullet through the first 2 walls, then 1 bounce, gone at the next wall. Shoots less often (aiming 1.25 s + loading 1 s = the
-  owner's 2 s more than the normal tank) and drives a little more slowly. Opponents see only a small light at the barrel. Weapons from power-ups work as usual, without aiming. Everything
+  owner's 2 s more than the normal tank) and drives a little more slowly. Opponents see only a small light at the barrel. Weapons from power-ups work as usual, without aiming.
+  After the shot the shooter's own screen jumps back and trembles a little (`recoil` in `render.js`, switch "screen shake"). Everything
   can be changed in the rules. Look: longer, thinner barrel, a little wider at its end.
 - Timed power-ups are an option beside the kinds of game, off by default; bots get them too. A new one comes only after everything carried is used up.
 - Explosive bullets: 5 bullets that explode at the first wall or tank instead of bouncing and hit who is close, the shooter too; teammates only
