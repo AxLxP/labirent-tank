@@ -315,7 +315,7 @@ A separate, self-contained version for phones; the Python version does not chang
   a new wall out of it inside its own cell; bullets, mines and power-ups stay. The `maze` message then has `shift: true`; every phone answers `drawn {v: maze id}` when its
   picture is ready (`ground.ready`), the game waits for all of them (at most 1.5 s) and then for the rule `shift_wait`. The state has `shift` (3, 2, 1, otherwise 0).
   Whatever remembers ways through the maze needs a `newWalls()` (bots, flags, area).
-- **Types of tanks:** `TANK_NORMAL` 0, `TANK_SNIPER` 1 in `settings.js`. `slot.type` is what the player (bots: the host) has chosen, roster `ty`; the option
+- **Types of tanks:** `TANK_NORMAL` 0, `TANK_SNIPER` 1, `TANK_MORTAR` 2 in `settings.js`. `slot.type` is what the player (bots: the host) has chosen, roster `ty`; the option
   `tanks` (0 everybody his own, otherwise type + 1 for all) decides with `tankType(opt, type)`: ask `game.typeOf(i)` / `typeOf(i)` in the page, never `slot.type`.
   Chosen in the menu (`lt_tank`, sent with `hello`/`open`), at the setup and in the room (message `tank {v, s?}`, lobby only), so it is fixed during a match.
   Tournament bots that fill up: option `fillTank` (`TANK_COUNT`: mixed). **A new type gets an entry in `tanks`/`tankInfo`/`tankOpts` in `i18n.js`** and a lesson.
@@ -323,6 +323,12 @@ A separate, self-contained version for phones; the Python version does not chang
   weapons from power-ups work as with the normal tank. The bullet (`K_SNIPE` 6) moves with `stepPierce`: goes through `sniper_pierce` inner walls, always bounces off the
   outer ones, after a bounce goes through nothing; it starts inside the tank. The state's tanks have two more fields: aiming (s) and loading (s, sniper only); fx kind
   `pierce`. Its view is larger (`viewOf`: camera, preview, `inView`, bots). Bots: `snipe`, `keepAim`, `retreat` in `bot.js`. Only the shooter's phone draws the path.
+- **Mortar tank:** `engine/mortar.js` (geometry: sector, target circle, flight, `modeView` = what the camera shows; used by game, bots and page) and `toggleMode`/`updateMode`/
+  `updateShells` in `game.js`. Message `mode` (the button) sets it up or folds it up: tank fields `want`, `dug` (0..1), `tx`, `ty`; `fixed(t)`: no driving or turning, the input moves the
+  circle; `ready(t)`: fires. `game.shells` is separate from the bullets (they hit nothing on the way) and ends in `blast()` with `mortar_blast`. A mortar's entry in the state's tanks has four more
+  fields (`dug want tx ty`, field 10 is its loading time), state `shells` `[[x, y, 0..1, owner, id, x0, y0]]`, fx kind `nospot` (no place on the map in this direction). Every phone gets the
+  circle, but only the player's own page draws it; everybody sees the shadow. Bots: `digIn`, `inMode`, `flee` (all types run from shells) in `bot.js`. The mode button is a part
+  of its own in `controls.js` (`lay.mortar`); with it the swap button has a second place (`swapM`). Camera: `raised`/`high` in `app.js`; the ground picture is not painted again for it (`w0`).
 - **Timed power-ups:** options `gift` (0 off, 1 every time, 2 by chance), `giftTime`, `giftChance` (%) and `groundItems`, in every kind of game
   (`updateGifts` in `game.js`; the kind is drawn by the weights of the rules). The time runs only while a tank carries nothing at all.
 - **Swapping a power-up:** in every kind of game. `swapFor` finds a power-up within half a cell, in sight, of another kind for a place (weapon /
@@ -395,7 +401,7 @@ A separate, self-contained version for phones; the Python version does not chang
 - Changing maze, for fun like the timed power-ups: an option beside the kinds of game, off by default, at a fixed time or by chance. The whole maze changes
   at once, without an effect; a small countdown 3 s before; everybody is frozen only while it is computed and drawn plus 0.25 s (a rule in steps of 0.25);
   bullets, mines and power-ups stay; no protection afterwards. In capture the flag and holding an area too, bases and yards stay in their places.
-- Types of tanks, each with strengths and weaknesses (the mortar comes later, `mobile/TODO.md`). Every player chooses his own in the Tank menu of the main menu, which shows
+- Types of tanks, each with strengths and weaknesses (normal, sniper, mortar). Every player chooses his own in the Tank menu of the main menu, which shows
   pictures and what they can do; also at the setup and in the room, not during a match. Whoever sets up the match can switch the types off (all normal) or give everybody the
   same one, with an explanation below. Single player: how many of the bots are snipers; room: the type of every bot, like its level.
 - Sniper tank: sees 30% more; pressing fire stops it, the path of the bullet shows only while it aims (1.25 s, tried by the owner: good), it can turn very slowly (15%)
@@ -403,6 +409,12 @@ A separate, self-contained version for phones; the Python version does not chang
   owner's 2 s more than the normal tank) and drives a little more slowly. Opponents see only a small light at the barrel. Weapons from power-ups work as usual, without aiming.
   After the shot the shooter's own screen jumps back and trembles clearly (`recoil` in `render.js`, switch "screen shake"). The shot is a dry crack with a dark tail; a deeper, longer one with an echo sounded like an empty drum to the owner and was taken back. Everything
   can be changed in the rules. Look: longer, thinner barrel, a little wider at its end.
+- Mortar tank: weak outside of its mode (view 25% smaller, one slow and inaccurate shot in 1.5 s), drives as fast as the normal tank. A button above the fire button sets it up in 2 s: feet on
+  four sides like a crane, the barrel rises; it can neither drive nor turn but can be hit; the same button folds it up (1 s), as long as the mode lasts every press of fire is a shell.
+  Reach: a sector of 75 degrees in front, 3 to 12 cells (not close, like the mortar of Clash of Clans); the camera rises until all of it is visible and everybody in that view is seen except
+  invisible tanks. The joystick, not a touch, moves the circle (1.5 tanks wide, starts in the tank's direction); the shell lands anywhere in it. The shell grows and shrinks on its way (1.2-2 s) and
+  everybody sees its shadow at the landing place; it hits two tanks when it lands between them, the shooter too. The swap button moves beside the mode button; both can be moved in the settings.
+  Every number is a rule. Later: power-ups that work together with the types, balancing with the owner's default values.
 - Timed power-ups are an option beside the kinds of game, off by default; bots get them too. A new one comes only after everything carried is used up.
 - Explosive bullets: 5 bullets that explode at the first wall or tank instead of bouncing and hit who is close, the shooter too; teammates only
   with friendly fire. Walls stop the explosion. The radius at a wall is about the size of a tank (20, raised from 15 at the owner's wish), a bit more around a hit tank; other weapons do not

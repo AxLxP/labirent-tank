@@ -177,5 +177,10 @@ ul.note { margin: 0; padding-left: 18px; opacity: .8; } ul.note li { margin-bott
 .tk h3 { margin: 0; } .tk p { margin: 2px 0 4px; font-size: 14px; opacity: .8; } .tk ul { margin: 0; padding: 0; list-style: none; font-size: 13.5px; line-height: 1.45; }
 .tk li::before { display: inline-block; width: 16px; font-weight: 700; } .tk .plus::before { content: '+'; color: #7ddc8a; } .tk .minus::before { content: '\2212'; color: #ff8a80; }
 /* sniper tank: the ring around the fire button */
+/* mortar tank: sets it up and folds it up again; the ring shows how far it is */
+#mode { transform: translate(-50%, -50%); border-radius: 50%; padding: 0; min-height: 0; background: rgba(40,70,120,.75); border: 2px solid rgba(255,255,255,.75); touch-action: none; display: none; }
+#mode.on { display: block; } #mode.set { background: rgba(220,150,40,.9); } #mode svg { width: 74%; display: block; margin: auto; pointer-events: none; }
+#mode.moves::after { content: ''; position: absolute; inset: -8px; border-radius: 50%; background: conic-gradient(#ffd75e var(--p), rgba(0,0,0,.25) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 0); mask: radial-gradient(farthest-side, transparent calc(100% - 6px), #000 0); }
+#fire.off { opacity: .45; } #parts .mode { fill: rgba(40,70,120,.9); } [data-hint=mode] #mode { animation: hint 1.1s infinite; }
 #fire.aims::after, #fire.loads::after { content: ''; position: absolute; inset: -9px; border-radius: 50%; background: conic-gradient(#ffd75e var(--p), rgba(0,0,0,.25) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 0); mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 0); }
 #fire.loads::after { background: conic-gradient(#fff var(--p), rgba(0,0,0,.25) 0); }

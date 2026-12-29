@@ -1,6 +1,7 @@
 // Drawing: the map with everything on it, and the overview map. Tank, bullet and icon shapes are
 // the same as in the PC client (labirent_tank/static/index.html).
-import { C, K_GATLING, K_SHARD, K_BOMB, K_MISSILE, K_BLAST, K_SNIPE, SNIPE_LIFE, SNIPER_TIP, TANK_SNIPER, PW_BLAST, PW_LASER, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM } from './engine/settings.js';
+import { reach } from './engine/mortar.js';
+import { C, K_GATLING, K_SHARD, K_BOMB, K_MISSILE, K_BLAST, K_SNIPE, SNIPE_LIFE, SNIPER_TIP, TANK_SNIPER, TANK_MORTAR, PW_BLAST, PW_LASER, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM } from './engine/settings.js';
 import { buildWorld, stepBounce, stepPierce, barrelClear } from './engine/physics.js';
 import { THEMES, Ground, craterSprite, softSprite, VARIANTS, CRATER_R } from './ground.js';
 import { drawStorm } from './storm.js';
@@ -126,11 +127,33 @@ function longBarrel(c, grow = 0) {
   const w = 1.7 + grow, e = 3.1 + grow, end = SNIPER_TIP * 15;
   c.beginPath(); c.moveTo(2, -w); c.lineTo(end - 5, -w); c.lineTo(end + grow, -e); c.lineTo(end + grow, e); c.lineTo(end - 5, w); c.lineTo(2, w); c.closePath();
 }
-/** Tank body: origin at the tank center, drawn for a 15-unit radius. type: TANK_... */
-export function drawTankBody(c, color, dark, charge, shadow = true, rim = '', type = 0) {
+/** Mortar tank: a short thick barrel; up (0..1): how far it is raised, seen from above it becomes shorter and its mouth rounder. */
+function mortarBarrel(c, up, dark, grow = 0) {
+  const w = 4.4 + grow, end = 18.5 - 9 * up;
+  if (grow || !dark) { c.fillRect(1, -w, end - 4, 2 * w); c.fillRect(end - 4 - grow, -5.6 - grow, 4 + 2 * grow, 11.2 + 2 * grow); return; }
+  c.fillStyle = '#1d2026'; c.fillRect(2, -w - 1, end - 4, 2 * w + 2); c.fillStyle = dark; c.fillRect(2, -w, end - 4, 2 * w);
+  c.fillStyle = 'rgba(255,255,255,0.22)'; c.fillRect(6, -w + 1.2, end - 9, 1.8); // light on the tube
+  c.fillStyle = '#3a3f49'; c.fillRect(end - 4, -5.6, 4, 11.2); // the thick edge of the mouth
+  c.fillStyle = '#15171b'; c.beginPath(); c.ellipse(end - 0.4, 0, 1.2 + 3.2 * up, 4.2, 0, 0, Math.PI * 2); c.fill();
+  if (up > 0) { c.strokeStyle = dark; c.lineWidth = 1.7; c.globalAlpha *= up; c.stroke(); c.globalAlpha /= up; }
+}
+/** Its feet: out (0..1) from the four corners, like those of a crane. */
+function feet(c, out, dark) {
+  for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    const x = sx * (9 + 10 * out), y = sy * (9 + 10 * out);
+    c.lineCap = 'butt'; c.strokeStyle = '#23262c'; c.lineWidth = 4.6; c.beginPath(); c.moveTo(sx * 7, sy * 7); c.lineTo(x, y); c.stroke();
+    c.strokeStyle = '#8d939d'; c.lineWidth = 2.2; c.stroke();
+    if (out > 0.6) { c.fillStyle = dark; c.strokeStyle = '#23262c'; c.lineWidth = 1.2; c.beginPath(); c.arc(x, y, 1.5 + 3.5 * (out - 0.6) / 0.4, 0, Math.PI * 2); c.fill(); c.stroke(); }
+  }
+}
+const part = (v, from, to) => { const k = Math.max(0, Math.min(1, (v - from) / (to - from))); return k * k * (3 - 2 * k); };
+/** Tank body: origin at the tank center, drawn for a 15-unit radius. type: TANK_...; dug (0..1): mortar that has set itself up. */
+export function drawTankBody(c, color, dark, charge, shadow = true, rim = '', type = 0, dug = 0) {
+  const mortar = type === TANK_MORTAR; if (dug > 0) feet(c, part(dug, 0, 0.6), dark);
   const sniper = type === TANK_SNIPER, tip = sniper ? SNIPER_TIP * 15 : 22;
   if (shadow) { c.fillStyle = 'rgba(0,0,0,0.18)'; roundRectPath(-12, -11, 28, 26, 4, c); c.fill(); }
-  if (rim) { c.strokeStyle = rim; c.lineWidth = 2.4; c.strokeRect(-13, -12, 26, 24); if (sniper) { longBarrel(c); c.stroke(); } else c.strokeRect(2, -2.5, 19, 5); }
+  if (rim && mortar) { c.fillStyle = rim; mortarBarrel(c, part(dug, 0.4, 1), '', 1.2); }
+  if (rim) { c.strokeStyle = rim; c.lineWidth = 2.4; c.strokeRect(-13, -12, 26, 24); if (sniper) { longBarrel(c); c.stroke(); } else if (!mortar) c.strokeRect(2, -2.5, 19, 5); }
   c.fillStyle = '#2b2b2b';
   c.fillRect(-13, -12, 26, 6);
   c.fillRect(-13, 6, 26, 6);
@@ -140,8 +163,9 @@ export function drawTankBody(c, color, dark, charge, shadow = true, rim = '', ty
   roundRectPath(-11, -8, 22, 16, 3, c); c.fill();
   c.strokeStyle = dark; c.lineWidth = 1.5; c.stroke();
   c.fillStyle = dark;
-  if (sniper) { longBarrel(c); c.fill(); } else c.fillRect(2, -2.5, 19, 5);
-  c.beginPath(); c.arc(0, 0, 6, 0, Math.PI * 2); c.fill();
+  if (sniper) { longBarrel(c); c.fill(); } else if (!mortar) c.fillRect(2, -2.5, 19, 5);
+  c.beginPath(); c.arc(0, 0, mortar ? 7 : 6, 0, Math.PI * 2); c.fill();
+  if (mortar) { c.fillStyle = dark; mortarBarrel(c, part(dug, 0.4, 1), dark); }
   if (charge > 0) { // laser: growing light at the barrel tip
     const k = Math.max(0, 1 - charge / C.laser_charge), a0 = c.globalAlpha;
     c.fillStyle = PW_COLOR[PW_LASER]; c.globalAlpha = a0 * (0.5 + 0.5 * k);
@@ -186,11 +210,11 @@ function drawTank(t, i, time, starting) {
   }
   ctx.save(); // the shadow falls the same way as those of the walls
   ctx.translate(x + 2, y + 2.4); ctx.rotate(a); ctx.scale(ts, ts);
-  ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(-13, -12, 26, 24); if (typeOf(i) === TANK_SNIPER) { longBarrel(ctx); ctx.fill(); } else ctx.fillRect(13, -2.5, 8, 5);
+  ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fillRect(-13, -12, 26, 24); if (typeOf(i) === TANK_SNIPER) { longBarrel(ctx); ctx.fill(); } else if (typeOf(i) !== TANK_MORTAR) ctx.fillRect(13, -2.5, 8, 5); else mortarBarrel(ctx, part(t[11] || 0, 0.4, 1), '');
   ctx.restore();
   ctx.save();
   ctx.translate(x, y); ctx.rotate(a); ctx.scale(ts, ts);
-  drawTankBody(ctx, colorOf(i), darkOf(i), t[8], false, THEMES[kind()].rim, typeOf(i));
+  drawTankBody(ctx, colorOf(i), darkOf(i), t[8], false, THEMES[kind()].rim, typeOf(i), t[11] || 0);
   if (t[9] > 0) glint(1 - t[9] / C.sniper_aim, time);
   ctx.restore();
   if (passive === PW_SHIELD && !(ptime < 2 && Math.sin(time * 18) < 0)) {
@@ -312,6 +336,47 @@ function drawBlasts() {
     ctx.strokeStyle = '#ff2f6e'; ctx.lineWidth = 0.6 + 2 * k; ctx.beginPath(); ctx.arc(b.x, b.y, r, 0, Math.PI * 2); ctx.stroke();
   }
   ctx.globalAlpha = 1;
+}
+// ---------------- Mortar ----------------
+/** Everybody sees where a shell comes down: its shadow, smaller and darker the closer it is. */
+function drawShellShadows(shells) {
+  const soft = softSprite('#000000');
+  for (const [x, y, k] of shells) {
+    const r = C.mortar_blast * (2.1 - 1.1 * k);
+    ctx.globalAlpha = 0.45 + 0.5 * k; ctx.drawImage(soft, x - r, y - r, 2 * r, 2 * r);
+    ctx.globalAlpha = 0.35 + 0.45 * k; ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(x, y, 3 + 4 * k, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+/** The shells themselves: larger the higher they are. */
+function drawShells(shells) {
+  for (const [x1, y1, k, owner, , x0, y0] of shells) {
+    const h = 4 * k * (1 - k), r = 3.4 * (1 + 1.9 * h), x = x0 + (x1 - x0) * k, y = y0 + (y1 - y0) * k;
+    ctx.globalAlpha = 0.28 * (1 - 0.5 * h); ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(x + 2 + 13 * h, y + 2.4 + 15 * h, r * 0.9, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+    ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(y1 - y0, x1 - x0)); ctx.scale(r, r);
+    ctx.fillStyle = darkOf(owner); ctx.strokeStyle = THEMES[kind()].rim || '#14171c'; ctx.lineWidth = 0.22;
+    ctx.beginPath(); ctx.moveTo(1.5, 0); ctx.quadraticCurveTo(0.9, -0.95, -0.4, -0.9); ctx.lineTo(-1.2, -0.45); ctx.lineTo(-1.2, 0.45); ctx.lineTo(-0.4, 0.9); ctx.quadraticCurveTo(0.9, 0.95, 1.5, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = colorOf(owner); ctx.fillRect(-0.45, -0.8, 0.6, 1.6);
+    ctx.restore();
+  }
+}
+/** Only for the player himself: the sector that his mortar reaches and the circle in which the next shell comes down. */
+function drawTarget(st, time) {
+  const t = st.tanks[myId];
+  if (!t || !t[3] || !(t[11] > 0)) return;
+  const [near, far] = reach(), half = C.mortar_angle / 2, k = part(t[11], 0.3, 1), on = t[12] && t[11] >= 1, c = colorOf(myId);
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip(); ctx.beginPath(); ctx.arc(t[0], t[1], near + (far - near) * k, t[2] - half, t[2] + half); ctx.arc(t[0], t[1], near, t[2] + half, t[2] - half, true); ctx.closePath();
+  ctx.globalAlpha = 0.13 * k; ctx.fillStyle = '#fff'; ctx.fill();
+  ctx.setLineDash([9, 7]); ctx.globalAlpha = 0.45 * k; ctx.strokeStyle = '#000'; ctx.lineWidth = 4.4; ctx.stroke(); // seen on snow too
+  ctx.globalAlpha = 0.9 * k; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([]);
+  if (on) {
+    const r = Math.max(4, C.mortar_circle / 2), load = Math.min(1, 1 - t[10] / Math.max(C.mortar_reload, 0.01)), [x, y] = [t[13], t[14]];
+    ctx.globalAlpha = 0.28; ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 0.95; ctx.strokeStyle = '#fff'; ctx.lineWidth = 5; ctx.stroke(); // while it loads, the colored ring closes
+    ctx.strokeStyle = c; ctx.lineWidth = 2.8; ctx.beginPath(); ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * load); ctx.stroke();
+    if (load >= 1) { ctx.lineWidth = 2; ctx.beginPath(); for (let n = 0; n < 4; n++) { const a = n * Math.PI / 2, e = r + 5 + 1.5 * Math.sin(time * 6); ctx.moveTo(x + Math.cos(a) * (r - 4), y + Math.sin(a) * (r - 4)); ctx.lineTo(x + Math.cos(a) * e, y + Math.sin(a) * e); } ctx.stroke(); }
+  }
+  ctx.restore();
 }
 function drawFlashes() {
   for (const f of flashes) {
@@ -566,6 +631,7 @@ export function drawScene(c, r, cx, cy, s, st, time, sight = null) {
       drawIcon(ctx, kind, x, y, 9 * pulse);
     }
     if (st.flag) drawFlags(st, time, false);
+    if (st.shells.length) drawShellShadows(st.shells);
     st.tanks.forEach((t, i) => { if (t[3] && seen(t[0], t[1])) drawTank(t, i, time, st.phase === 'starting'); });
     if (st.flag || st.area) drawSafe((st.flag || st.area).safe, st, time);
   }
@@ -574,10 +640,10 @@ export function drawScene(c, r, cx, cy, s, st, time, sight = null) {
   for (const [x, y, w, h] of maze.walls) if (x < x1 && x + w > x0 && y < y1 && y + h > y0) ground.copy(ctx, Math.max(x, x0), Math.max(y, y0), Math.min(x + w, x1), Math.min(y + h, y1));
 
   if (st) {
-    drawAimLine(st);
+    drawAimLine(st); drawTarget(st, time);
     drawTrails(st);
     for (const b of st.bullets) if (seen(b[0], b[1])) drawBullet(b, time);
-    drawBlasts(); drawFlashes();
+    drawBlasts(); drawFlashes(); drawShells(st.shells);
     ctx.save();
     ctx.setLineDash([4, 4]); ctx.lineWidth = 1; ctx.globalAlpha = 0.65;
     for (const [own, pts] of st.aims) {

@@ -1,5 +1,6 @@
 // The app on every phone: menus, connection to the game (host.js), and the game screen (camera, HUD, spectating).
-import { FLAG, AREA, AREA_TEAMS, isArea, hasTeams, THEME_RANDOM, SLOTS, MANY, C, MAPS, CUSTOM, mapCells, VIEW_W, VIEW_H, viewCenter, K_SNIPE, viewOf, tankType, TANK_COUNT } from './engine/settings.js';
+import { FLAG, AREA, AREA_TEAMS, isArea, hasTeams, THEME_RANDOM, SLOTS, MANY, C, MAPS, CUSTOM, mapCells, VIEW_W, VIEW_H, viewCenter, K_SNIPE, viewOf, tankType, TANK_COUNT, TANK_SNIPER, TANK_MORTAR, PW_INVIS } from './engine/settings.js';
+import { modeView } from './engine/mortar.js';
 import { RULES, ruleOf, applyRules, cleanRules } from './engine/rules.js';
 import { generate, buildWalls, Rng } from './engine/maze.js';
 import { normAngle } from './engine/physics.js';
@@ -77,7 +78,7 @@ function mapPicker(act, opt, enabled = true) {
 
 // ---------------------------------------------------------------- menu and settings
 let myTank = Math.min(TANK_COUNT - 1, prefs.get('tank', 0)); // the type that the player of this phone has chosen
-const savedSingle = { tanks: 0, snipers: 0, cols: 36, rows: 22, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, gift: 0, giftTime: 10, giftChance: 50, groundItems: true, shift: 0, shiftTime: 30, team: 3, ff: false, mode: 0, size: 8, wins: 3, bots: 1, level: 1, map: 0, target: 5, time: 90, theme: THEME_RANDOM, weather: false, ...prefs.get('single', {}) };
+const savedSingle = { tanks: 0, snipers: 0, mortars: 0, cols: 36, rows: 22, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, gift: 0, giftTime: 10, giftChance: 50, groundItems: true, shift: 0, shiftTime: 30, team: 3, ff: false, mode: 0, size: 8, wins: 3, bots: 1, level: 1, map: 0, target: 5, time: 90, theme: THEME_RANDOM, weather: false, ...prefs.get('single', {}) };
 const savedRoom = { theme: THEME_RANDOM, ...prefs.get('roomOpt', {}) };
 const saved = { rules: cleanRules(prefs.get('rules', {})) }; // the rules of this phone
 applyRules(saved.rules);
@@ -95,17 +96,24 @@ function applyTexts() {
   $('tiles').innerHTML = ['single', 'host', 'join', 'tank', 'tutorial', 'settings'].map(k =>
     `<button data-act="go" data-v="${k}"${k === 'single' ? ' class="go"' : ''}>${T(k)}${k === 'settings' ? '' : `<small>${T(k + 'Sub', T('tanks')[myTank])}</small>`}</button>`).join('');
 }
+/** The own tank in the game, or on the screen that moves the buttons the chosen one, is a mortar: there is one more button. */
+let arrangeMortar = false;
+const isMortar = () => (screen === 'arrange' ? arrangeMortar : screen === 'game' && joined && typeOf(myId) === TANK_MORTAR);
+const lay = () => ({ ...layout, mortar: isMortar() });
 function applyLayout() {
   setLayout(layout, usable()); arrangeControls();
 }
 /** The screen between the camera hole and the like. */
 const usable = () => { const b = $('safe').getBoundingClientRect(); return { l: b.left, r: b.right, w: innerWidth, h: innerHeight }; };
+/** Four feet around a mortar with a raised barrel; 46 x 46. */
+const MODE_ICON = '<g fill="none" stroke="#fff" stroke-width="3.6" stroke-linecap="round"><path d="M15 15L7 7M31 15l8-8M15 31l-8 8M31 31l8 8"/><rect x="14" y="14" width="18" height="18" rx="4"/></g><circle cx="23" cy="23" r="4.6" fill="#fff"/>';
+$('mode').innerHTML = `<svg viewBox="0 0 46 46">${MODE_ICON}</svg>`;
 let spots = null, spotsAt = null; // where everything is; for which place of the thumb
 const turnSvg = (p, dir) => `<path class="hit" d="${bandPath(p, 14)}"/><path class="shape" d="${bandPath(p)}"/><text class="glyph" font-size="${Math.round((p.r1 - p.r0) * 0.72)}">${dir < 0 ? '&#8634;' : '&#8635;'}</text>`;
 /** Puts the buttons of the game screen where they belong; also whenever the joystick came under the thumb. */
 function arrangeControls() {
-  spots = place(layout, usable(), touch.at); spotsAt = touch.at;
-  const { fire, swap } = spots, css = (id, o) => Object.assign($(id).style, o), px = (v) => Math.round(v * 10) / 10 + 'px';
+  spots = place(lay(), usable(), touch.at); spotsAt = touch.at;
+  const { fire, swap, mode } = spots, css = (id, o) => Object.assign($(id).style, o), px = (v) => Math.round(v * 10) / 10 + 'px';
   for (const [id, dir] of [['turnL', -1], ['turnR', 1]]) {
     const p = spots[id], svg = `<svg viewBox="-150 -150 300 300">${turnSvg(p, dir)}</svg>`;
     css(id, { left: px(p.x), top: px(p.y) });
@@ -113,6 +121,7 @@ function arrangeControls() {
   }
   css('fire', { left: px(fire.x), top: px(fire.y), width: px(2 * fire.r), height: px(2 * fire.r) });
   css('swap', { left: px(swap.x), top: px(swap.y) }); $('swap').style.setProperty('--k', swap.k);
+  if (mode) css('mode', { left: px(mode.x), top: px(mode.y), width: px(2 * mode.r), height: px(2 * mode.r) });
   const right = fire.x > innerWidth / 2; // the passive power-up: beside the fire button, towards the middle
   css('passive', { left: right ? 'auto' : px(fire.x + fire.r + 20), right: right ? px(innerWidth - fire.x + fire.r + 20) : 'auto', bottom: px(innerHeight - fire.y - fire.r + 4) });
 }
@@ -274,31 +283,33 @@ handlers.layoutFloat = setLay('float');
 let chosen = 'stick', dragging = null;
 function setPlace(v) { layout.place = v; prefs.set('layout', layout); applyLayout(); drawArrange(); }
 function drawArrange() {
-  const p = place(layout, usable()), bad = overlapping(p), { l, r } = usable();
+  const p = place(lay(), usable()), bad = overlapping(p), { l, r } = usable();
   const g = (id, inner) => `<g data-part="${id}" class="${id === chosen ? 'sel' : ''}${bad.has(id) ? ' bad' : ''}" transform="translate(${p[id].x.toFixed(1)} ${p[id].y.toFixed(1)})">${inner}</g>`;
   const { stick, turnL, turnR, fire, swap: w } = p, icon = (kind, d) => `<image href="${R.iconUrl(kind)}" x="${-d / 2}" y="${-d / 2}" width="${d}" height="${d}"/>`;
   $('parts').innerHTML = `<rect class="ghost" x="${l}" y="8" width="135" height="68" rx="4"/><rect class="ghost" x="${r - 96}" y="8" width="96" height="44" rx="10"/>` +
     g('stick', `<circle class="shape" r="${stick.r}"/><circle class="shape knob" r="${stick.r * 0.42}"/>`) + g('turnL', turnSvg(turnL, -1).replace('class="hit"', 'fill="transparent"')) + g('turnR', turnSvg(turnR, 1).replace('class="hit"', 'fill="transparent"')) +
-    g('fire', `<circle class="shape fire" r="${fire.r}"/>`) + g('swap', `<rect class="shape swap" x="${-46 * w.k}" y="${-27 * w.k}" width="${92 * w.k}" height="${54 * w.k}" rx="${27 * w.k}"/><text class="glyph" x="${-18 * w.k}" font-size="${24 * w.k}">&#8644;</text><g transform="translate(${16 * w.k} 0)">${icon(1, 34 * w.k)}</g>`);
-  const s = sizeOf(layout, chosen);
+    g('fire', `<circle class="shape fire" r="${fire.r}"/>`) + g('swap', `<rect class="shape swap" x="${-46 * w.k}" y="${-27 * w.k}" width="${92 * w.k}" height="${54 * w.k}" rx="${27 * w.k}"/><text class="glyph" x="${-18 * w.k}" font-size="${24 * w.k}">&#8644;</text><g transform="translate(${16 * w.k} 0)">${icon(1, 34 * w.k)}</g>`) +
+    (p.mode ? g('mode', `<circle class="shape mode" r="${p.mode.r}"/><g transform="scale(${p.mode.r / 31}) translate(-23 -23)">${MODE_ICON}</g>`) : '');
+  const s = sizeOf(lay(), chosen);
   $('partBar').innerHTML = `<div><button data-act="partSize" data-v="-1"${s <= SIZE_MIN ? ' disabled' : ''}>&#8722;</button><b>${T('parts')[PARTS.indexOf(chosen)]}<br><i>${T('percent', Math.round(s * 100))}</i></b><button data-act="partSize" data-v="1"${s >= SIZE_MAX ? ' disabled' : ''}>+</button>` +
-    `<button data-act="partReset">${T('partReset')}</button><button class="go" data-act="back">${T('done')}</button></div>` + (bad.size ? `<div class="warn">${T('partOverlap')}</div>` : `<div class="note">${T('partNote')}</div>`);
+    `<button data-act="partMortar">${T('tank')}: ${T('tanks')[arrangeMortar ? TANK_MORTAR : 0]}</button><button data-act="partReset">${T('partReset')}</button><button class="go" data-act="back">${T('done')}</button></div>` + (bad.size ? `<div class="warn">${T('partOverlap')}</div>` : `<div class="note">${T('partNote')}</div>`);
 }
-handlers.arrange = () => { chosen = 'stick'; show('arrange'); drawArrange(); };
-handlers.partSize = (v) => setPlace(resized(layout, chosen, sizeOf(layout, chosen) + 0.1 * v));
+handlers.partMortar = () => { arrangeMortar = !arrangeMortar; if (chosen === 'mode') chosen = 'swap'; drawArrange(); };
+handlers.arrange = () => { chosen = 'stick'; arrangeMortar = myTank === TANK_MORTAR; show('arrange'); drawArrange(); };
+handlers.partSize = (v) => setPlace(resized(lay(), chosen, sizeOf(lay(), chosen) + 0.1 * v));
 handlers.partReset = () => setPlace({});
 $('parts').addEventListener('pointerdown', (e) => {
   const g = e.target.closest('[data-part]');
   if (!g || dragging) return;
   chosen = g.dataset.part;
-  const p = place(layout, usable())[chosen];
+  const p = place(lay(), usable())[chosen];
   dragging = { id: e.pointerId, dx: p.x - e.clientX, dy: p.y - e.clientY, far: false, x: e.clientX, y: e.clientY };
   $('parts').setPointerCapture(e.pointerId); drawArrange();
 });
 $('parts').addEventListener('pointermove', (e) => {
   if (!dragging || e.pointerId !== dragging.id) return;
   if (!dragging.far && Math.hypot(e.clientX - dragging.x, e.clientY - dragging.y) < 5) return; // only a tap to choose it
-  dragging.far = true; setPlace(moved(layout, usable(), chosen, e.clientX + dragging.dx, e.clientY + dragging.dy));
+  dragging.far = true; setPlace(moved(lay(), usable(), chosen, e.clientX + dragging.dx, e.clientY + dragging.dy));
 });
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) $('parts').addEventListener(type, (e) => { if (dragging && e.pointerId === dragging.id) dragging = null; });
 handlers.layoutSwap = setLay('swap'); handlers.layoutK = setLay('k'); handlers.layoutTank = setLay('tank'); handlers.layoutBack = setLay('back'); handlers.layoutFull = setLay('full');
@@ -346,7 +357,8 @@ function drawSingle() {
   const o = savedSingle, kind = stepper(T('kind'), 'sMode', [0, 1, FLAG, AREA_TEAMS, AREA, CUP1, CUP2].map(n => [n, T('kinds')[n]]), o.mode);
   const act = (k) => 's' + k[0].toUpperCase() + k.slice(1), extras = themeStepper('sTheme', o.theme) + weatherStepper('sWeather', o.weather) + giftRows(act, o) + shiftRows(act, o), twoTeams = hasTeams(o.mode), bots = stepper('Bot', 'sBots', Array.from({ length: SLOTS - 1 }, (_, i) => [i + 1, String(i + 1)]), o.bots) + manyWarning(o.bots + 1, o);
   const count = botCount(o), types = tankRows(act, o) + (o.tanks ? '' : stepper(T('tankYours'), 'sMyTank', named(T('tanks')), myTank) +
-    stepper(T('sniperBots'), 'sSnipers', Array.from({ length: count + 1 }, (_, i) => [i, `${i} / ${count}`]), Math.min(count, o.snipers)));
+    stepper(T('sniperBots'), 'sSnipers', Array.from({ length: count + 1 }, (_, i) => [i, `${i} / ${count}`]), Math.min(count, o.snipers)) +
+    stepper(T('mortarBots'), 'sMortars', Array.from({ length: count + 1 }, (_, i) => [i, `${i} / ${count}`]), Math.min(count - Math.min(count, o.snipers), o.mortars)));
   const level = stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) + types, ff = stepper(T('ff'), 'sFf', [[false, T('off')], [true, T('on')]], o.ff);
   const size = twoTeams ? stepper(T('teamSize'), 'sTeam', Array.from({ length: SLOTS / 2 }, (_, i) => [i + 1, `${i + 1}v${i + 1}`]), o.team) + manyWarning(o.team * 2, o) : bots;
   const own = endless(o.mode) ? size + level + endlessRows(act, o) + (twoTeams ? ff : '') + extras + endlessNote(o.mode)
@@ -355,12 +367,14 @@ function drawSingle() {
   $('singleBody').innerHTML = `<div class="cols"><div>` + kind + own + `</div><div class="wide">` + mapPicker(act, o) + rulesButton() + '</div></div>';
   drawPreview($('singleBody').querySelector('.maps'), o);
 }
-for (const [act, key] of [['sTanks', 'tanks'], ['sSnipers', 'snipers'], ['sMode', 'mode'], ['sTeam', 'team'], ['sFlagGoal', 'flagGoal'], ['sFlagTime', 'flagTime'], ['sFlagHome', 'flagHome'], ['sAreaGoal', 'areaGoal'], ['sAreaTime', 'areaTime'], ['sAreaMove', 'areaMove'], ['sAreaArrow', 'areaArrow'], ['sFf', 'ff'], ['sSize', 'size'], ['sWins', 'wins'], ['sBots', 'bots'], ['sLevel', 'level'], ['sTarget', 'target'], ['sMap', 'map'], ['sCols', 'cols'], ['sRows', 'rows'], ['sTime', 'time'], ['sTheme', 'theme'], ['sWeather', 'weather'], ['sGift', 'gift'], ['sGiftTime', 'giftTime'], ['sGiftChance', 'giftChance'], ['sGroundItems', 'groundItems'], ['sShift', 'shift'], ['sShiftTime', 'shiftTime']]) {
-  handlers[act] = (v) => { savedSingle[key] = JSON.parse(v); prefs.set('single', savedSingle); drawSingle(); };
+for (const [act, key] of [['sTanks', 'tanks'], ['sSnipers', 'snipers'], ['sMortars', 'mortars'], ['sMode', 'mode'], ['sTeam', 'team'], ['sFlagGoal', 'flagGoal'], ['sFlagTime', 'flagTime'], ['sFlagHome', 'flagHome'], ['sAreaGoal', 'areaGoal'], ['sAreaTime', 'areaTime'], ['sAreaMove', 'areaMove'], ['sAreaArrow', 'areaArrow'], ['sFf', 'ff'], ['sSize', 'size'], ['sWins', 'wins'], ['sBots', 'bots'], ['sLevel', 'level'], ['sTarget', 'target'], ['sMap', 'map'], ['sCols', 'cols'], ['sRows', 'rows'], ['sTime', 'time'], ['sTheme', 'theme'], ['sWeather', 'weather'], ['sGift', 'gift'], ['sGiftTime', 'giftTime'], ['sGiftChance', 'giftChance'], ['sGroundItems', 'groundItems'], ['sShift', 'shift'], ['sShiftTime', 'shiftTime']]) {
+  handlers[act] = (v) => {
+    const o = savedSingle, n = o[key] = JSON.parse(v); if (key === 'snipers') o.mortars = Math.min(o.mortars, botCount(o) - n); else if (key === 'mortars') o.snipers = Math.min(o.snipers, botCount(o) - n); // both together not more than there are bots
+    prefs.set('single', savedSingle); drawSingle(); };
 }
 handlers.startSingle = () => {
   const o = savedSingle;
-  startWorker({ bots: Array.from({ length: botCount(o) }, (_, i) => [o.level, i < o.snipers ? 1 : 0]), opt: { mode: o.mode, tanks: o.tanks, wins: o.wins, level: o.level, ff: hasTeams(o.mode) && o.ff, flagGoal: o.flagGoal, flagTime: o.flagTime, flagHome: o.flagHome, areaGoal: o.areaGoal, areaTime: o.areaTime, areaMove: o.areaMove, areaArrow: o.areaArrow, time: o.time, target: o.target, map: o.map, cols: o.cols, rows: o.rows, rules: saved.rules, theme: o.theme, weather: o.weather, gift: o.gift, giftTime: o.giftTime, giftChance: o.giftChance, groundItems: o.groundItems, shift: o.shift, shiftTime: o.shiftTime } }, 'single');
+  startWorker({ bots: Array.from({ length: botCount(o) }, (_, i) => [o.level, i < o.snipers ? TANK_SNIPER : i < o.snipers + o.mortars ? TANK_MORTAR : 0]), opt: { mode: o.mode, tanks: o.tanks, wins: o.wins, level: o.level, ff: hasTeams(o.mode) && o.ff, flagGoal: o.flagGoal, flagTime: o.flagTime, flagHome: o.flagHome, areaGoal: o.areaGoal, areaTime: o.areaTime, areaMove: o.areaMove, areaArrow: o.areaArrow, time: o.time, target: o.target, map: o.map, cols: o.cols, rows: o.rows, rules: saved.rules, theme: o.theme, weather: o.weather, gift: o.gift, giftTime: o.giftTime, giftChance: o.giftChance, groundItems: o.groundItems, shift: o.shift, shiftTime: o.shiftTime } }, 'single');
 };
 
 // ---------------------------------------------------------------- rooms: open, find, connect
@@ -602,6 +616,7 @@ function sample(now) {
       if (!p[3] || !q[3] || Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) > 40) return p;
       const o = p.slice();
       o[0] = mix(p[0], q[0], k); o[1] = mix(p[1], q[1], k); o[2] = p[2] + normAngle(q[2] - p[2]) * k;
+      if (p.length > 12 && q.length > 12) { o[11] = mix(p[11], q[11], k); if (p[11] > 0 && q[11] > 0) { o[13] = mix(p[13], q[13], k); o[14] = mix(p[14], q[14], k); } } // mortar (state() in game.js)
       return o;
     }),
     bullets: a.bullets.map(p => {
@@ -611,6 +626,7 @@ function sample(now) {
       o[0] = mix(p[0], q[0], k); o[1] = mix(p[1], q[1], k);
       return o;
     }),
+    shells: a.shells.map(p => { const q = b.shells.find(s => s[4] === p[4]), o = p.slice(); if (q) o[2] = mix(p[2], q[2], k); return o; }),
   };
 }
 
@@ -632,6 +648,9 @@ function happened({ what, x, y, owner, bullet, angle, phase }, st) {
     if (owner === myId && bullet === K_SNIPE) R.recoil(angle, 12);
   } else if (what === 'bounce') { soundAt('bounce', x, y, 0.35); R.sparks(x, y, owner); }
   else if (what === 'laser') { soundAt('laser', x, y, 0.9); if (owner === myId) vibrate(40); }
+  else if (what === 'shell') { soundAt('mortar', x, y, 0.9); R.burst(x, y, ['#8a8a8a', '#c9c4b8', '#5d5d5d'], 9, 45); if (owner === myId) { vibrate(35); R.shake(4); } }
+  else if (what === 'fall') soundAt('fall', x, y, 0.55);
+  else if (what === 'mode') { const t = st.tanks[owner]; if (t[6] !== PW_INVIS || R.friend(owner)) soundAt('dig', x, y, 0.6); if (owner === myId) vibrate(30); } // an invisible opponent must not be heard
   else if (what === 'mine') { if (R.friend(owner)) soundAt('mine', x, y, 0.6); } // opponents must not hear it
   else if (phase === 'roundover') {
     const team = hasTeams(roster.opt.mode);
@@ -687,6 +706,7 @@ function effect([, kind, x, y, a, b]) {
   else if (kind === 'pierce') { R.burst(x, y, ['#b9b2a4', '#8d8779'], 6, 45); soundAt('pierce', x, y, 0.5); }
   else if (kind === 'puff') { R.burst(x, y, ['#999', '#ccc'], 10, 40); soundAt('puff', x, y, 0.5); }
   else if (kind === 'shield') { R.burst(x, y, ['#5dade2', '#aed6f1'], 22, 90); soundAt('shield', x, y, 0.8); if (a === myId) vibrate(80); }
+  else if (kind === 'nospot') { if (a === myId) notice(T('noSpot')); }
   else if (kind === 'reveal') R.burst(x, y, ['#ccd'], 12, 50);
   else if (kind === 'pick' && R.friend(a)) { R.floater(x, y, b); if (a === myId) play('pick', 0.6); }
 }
@@ -739,6 +759,7 @@ function step(d) {
 }
 handlers.prev = () => step(-1); handlers.next = () => step(1);
 
+let raised = 0, high = null; // mortar mode: how far the camera has risen (0..1), and to where
 /** Middle of the close view. The camera glides when it changes to another tank. */
 function camera(st, id, dt, dead) {
   const [W, H] = R.mapSize(), k0 = viewOf(typeOf(myId)), [vw, vh] = viewSize(k0), t = st.tanks[id] || [W / 2, H / 2];
@@ -750,7 +771,13 @@ function camera(st, id, dt, dead) {
   focus = { id, c: [c[0] + shift[0], c[1] + shift[1]] };
   const k = Math.exp(-7 * dt);
   shift = [shift[0] * k, shift[1] * k];
-  return { cx: focus.c[0], cy: focus.c[1], w: vw, h: vh };
+  // mortar mode: the camera rises until everything that the mortar reaches is on the screen
+  const own = id === myId && t[3] && t[11] > 0, [w1, h1] = viewSize(1);
+  if (own) { high = modeView({ x: t[0], y: t[1], a: t[2] }, W, H, w1, h1); if (st.tut) high.cy -= 0.1 * h1 * high.k; } // below the box with the task
+  raised += ((own ? t[11] : 0) - raised) * Math.min(1, dt * 8);
+  if (raised < 0.004 || !high) { raised = own ? raised : 0; return { cx: focus.c[0], cy: focus.c[1], w: vw, h: vh, w0: vw }; }
+  const e = raised * raised * (3 - 2 * raised), mid = (a, b) => a + (b - a) * e;
+  return { cx: mid(focus.c[0], high.cx), cy: mid(focus.c[1], high.cy), w: mid(vw, w1 * high.k), h: mid(vh, h1 * high.k), w0: vw };
 }
 
 let lastFrame = 0;
@@ -761,6 +788,7 @@ function frame(now) {
   if (screen === 'settings') drawDemo($('demo'), layout, dt);
   if (screen !== 'game' || !joined) { stormSound('', 0); return; }
   if (dt > 0) fps = fps * 0.95 + 0.05 / dt;
+  { const t = shownState && shownState.tanks[myId]; touch.fine = !!(t && t[11] > 0); }
   sendInput();
   const st = sample(performance.now());
   if (!st) return;
@@ -769,7 +797,7 @@ function frame(now) {
   if (dead) { const ids = living(st); if (!ids.includes(watching) && ids.length) watching = ids[0]; }
   const cam = camera(st, dead && watching >= 0 ? watching : myId, dt, dead), time = now / 1000;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  R.setCloseScale(sw / cam.w * dpr, dpr);
+  R.setCloseScale(sw / cam.w0 * dpr, dpr);
   stormSound(stormName(R.theme()), paused || st.phase === 'matchover' || (cup && cup.phase !== 'play') ? 0 : st.storm);
   const [shx, shy] = R.shakeOffset(time), eye = st.tanks[dead && watching >= 0 ? watching : myId];
   if (dead && fullMap) drawWhole(st, time);
@@ -789,7 +817,7 @@ function frame(now) {
 const ARROW = [0, 10, 14, 19], ARROW_ALPHA = 0.8;
 function drawArrows(st, cam) {
   const s = sw / cam.w, r = ARROW[feel.arrow], me = st.tanks[myId], pad = r + 6;
-  const boxes = ['stick', 'turnL', 'turnR', 'fire'].map(id => { const { x, y, box } = spots[id]; return [x + box[0], y + box[1], x + box[2], y + box[3]]; }), e = $('mini');
+  const boxes = ['stick', 'turnL', 'turnR', 'fire', ...(spots.mode ? ['mode'] : [])].map(id => { const { x, y, box } = spots[id]; return [x + box[0], y + box[1], x + box[2], y + box[3]]; }), e = $('mini');
   boxes.push([e.offsetLeft, e.offsetTop, e.offsetLeft + e.offsetWidth, e.offsetTop + e.offsetHeight]);
   const to = st.flag ? st.flag.f.map(([, , on, by], team) => on === 1 && by !== myId && [st.tanks[by], R.FLAG_COLOR[team]]).filter(Boolean)
     : [[st.area.at, R.areaColor(st.area)], ...(st.area.next ? [[st.area.next, '#fff']] : [])];
@@ -819,7 +847,7 @@ let tutWas = {};
 /** The box with the task; the controls that it is about are highlighted. */
 function drawTutorial(t, me) {
   document.body.classList.toggle('tut', !!t);
-  const hint = t && !t.ok && !t.end ? { move: 'stick', back: 'stick', turn: 'turn', bounce: 'turn', fire: 'fire', laser: me[4] ? 'fire' : '', blast: 'fire', sniper: 'fire', swap: me[4] === 1 ? 'fire' : '' }[t.id] || '' : '';
+  const hint = t && !t.ok && !t.end ? { move: 'stick', back: 'stick', turn: 'turn', bounce: 'turn', fire: 'fire', laser: me[4] ? 'fire' : '', blast: 'fire', sniper: 'fire', mortar: me[11] >= 1 && me[12] ? 'fire' : 'mode', swap: me[4] === 1 ? 'fire' : '' }[t.id] || '' : '';
   document.body.dataset.hint = hint;
   if (!t) { if (special !== 'practice') put('tutBox', ''); tutWas = {}; return; }
   if (t.id === tutWas.id && t.got > tutWas.got && !t.ok) play('pick', 0.6);
@@ -898,7 +926,13 @@ function hud(st, dead) {
     $('fire').querySelector('span').textContent = weapon && me[5] > 1 ? me[5] : '';
   }
   // sniper tank: a ring around the button fills while it aims (yellow) and while it loads (white)
-  const load = !me[3] || (weapon && !me[9]) ? 0 : me[9] ? 1 - me[9] / C.sniper_aim : me[10] ? 1 - me[10] / C.sniper_reload : 0, ring = Math.round(load * 50) * 2 + (me[9] ? 'a' : '');
+  const mortar = me.length > 12, dug = mortar ? me[11] : 0, wait = mortar ? (dug > 0 ? C.mortar_reload : C.mortar_rate) : C.sniper_reload; // mortar tank: also a ring while it loads
+  if (mortar !== !!spots.mode) arrangeControls();
+  const button = !mortar || !me[3] || paused ? '' : `on${me[12] ? ' set' : ''}${dug > 0 && dug < 1 ? ' moves' : ''}`;
+  if (shown.mode !== button) { shown.mode = button; $('mode').className = button; }
+  if (dug > 0 && dug < 1) $('mode').style.setProperty('--p', Math.round(dug * 100) + '%');
+  $('fire').classList.toggle('off', dug > 0 && !(me[12] && dug >= 1));
+  const load = !me[3] || (weapon && !me[9] && !dug) ? 0 : me[9] ? 1 - me[9] / C.sniper_aim : me[10] ? Math.max(0, 1 - me[10] / wait) : 0, ring = Math.round(load * 50) * 2 + (me[9] ? 'a' : '');
   if (shown.ring !== ring) { shown.ring = ring; $('fire').style.setProperty('--p', parseInt(ring) + '%'); $('fire').classList.toggle('aims', !!me[9]); $('fire').classList.toggle('loads', !me[9] && load > 0); }
   const swap = (st.swap || []).find(x => x[0] === myId);
   put('swap', swap && me[3] && !paused ? `&#8644;<img src="${R.iconUrl(swap[1])}" alt="">` : '');
@@ -1025,6 +1059,7 @@ function sendInput() {
   if (s !== lastSent) { lastSent = s; link.send(m); }
 }
 initInput(canvas, $('fire'), [$('turnL'), $('turnR')], () => { if (spots && touch.at !== spotsAt) arrangeControls(); }, () => { if (screen === 'game' && joined && !paused) link.send({ t: 'fire' }); });
+$('mode').addEventListener('pointerdown', (e) => { e.preventDefault(); if (joined && !paused) link.send({ t: 'mode' }); });
 $('swap').addEventListener('pointerdown', (e) => { // not a click: another finger is on the joystick
   e.preventDefault();
   const s = shownState && (shownState.swap || []).find(x => x[0] === myId);

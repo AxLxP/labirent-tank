@@ -3,7 +3,7 @@
 import {
   C, SLOTS, MAPS, CUSTOM, BIG, mapCells, FLAG, AREA_TEAMS, isArea, hasTeams, input, VIEW_W, VIEW_H, viewCenter, THEME_COUNT, THEME_RANDOM, STORM_VIEW, isWeapon, ITEM_R, GATLING_R, BOMB_R, SHARD_R, MISSILE_R, MINE_R,
   PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM, PW_BLAST, PW_COUNT,
-  K_NORMAL, K_GATLING, K_SHARD, K_BOMB, K_MISSILE, K_BLAST, K_SNIPE, SNIPE_LIFE, TANK_SNIPER, TANK_COUNT, tankType, viewOf,
+  K_NORMAL, K_GATLING, K_SHARD, K_BOMB, K_MISSILE, K_BLAST, K_SNIPE, SNIPE_LIFE, TANK_SNIPER, TANK_MORTAR, TANK_COUNT, tankType, viewOf,
 } from './settings.js';
 import * as F from './physics.js';
 import { generate, generateMirrored, buildWalls, Rng, ALGO_COUNT } from './maze.js';
@@ -13,6 +13,7 @@ import { Area, carveYards } from './area.js';
 import { MINE_LIFE } from './endless.js';
 import { applyRules, cleanRules } from './rules.js';
 import { steer } from './steer.js';
+import { fixed, ready, firstTarget, moveTarget, flight, modeView } from './mortar.js';
 import { Bot, BOT_LEVELS } from './bot.js';
 
 const { hyp, DIRS } = F;
@@ -24,7 +25,7 @@ const FFA_PALETTE = ['#e6194b', '#4363d8', '#2fa84f', '#f58231', '#911eb4', '#1b
   '#00ff00', '#00004b', '#ffc30f', '#d21e87', '#ff1e00', '#2d1e00', '#96960f', '#c3ff96', '#00ff87', '#ff9696', '#4ba5ff', '#961e00', '#4bc300', '#69005a', '#b400ff', '#1e9678'];
 
 export const newTank = (x = 0, y = 0, a = 0, alive = false) => ({
-  x, y, a, alive, cooldown: 0, weapon: PW_NONE, ammo: 0, wtime: 0, wstarted: false, charge: 0, passive: PW_NONE, ptime: 0, aim: 0, rev: false, // aim: sniper tank, seconds until it fires (0: does not aim); rev: see steer.js
+  x, y, a, alive, cooldown: 0, weapon: PW_NONE, ammo: 0, wtime: 0, wstarted: false, charge: 0, passive: PW_NONE, ptime: 0, aim: 0, rev: false, want: false, dug: 0, tx: 0, ty: 0, // aim: sniper tank, seconds until it fires (0: does not aim); rev: see steer.js; want, dug, tx, ty: see mortar.js
 });
 const cleanName = (s) => [...String(s || '')].filter(ch => ch >= ' ' && ch !== '\x7f' && !'<>&"\'`'.includes(ch)).join('').trim().slice(0, 14).trim();
 const int = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.trunc(+v) || 0));
@@ -105,6 +106,7 @@ export class Game {
     this.M = M; this.walls = walls;
     this.W = F.buildWorld(walls, M.cols, M.rows, C.cell_size);
     this.P = { turn: C.turn_speed, speed: C.tank_speed, back: C.tank_back_speed, r: C.tank_r };
+    this.mortarP = { ...this.P, speed: C.tank_speed * C.mortar_speed, back: C.tank_back_speed * C.mortar_speed };
     this.sniperP = { ...this.P, speed: C.tank_speed * C.sniper_speed, back: C.tank_back_speed * C.sniper_speed };
     this.mazeId++; this.navCache = new Map();
   }
@@ -113,8 +115,9 @@ export class Game {
   }
   typeOf(i) { return this.slots[i] ? tankType(this.opt, this.slots[i].type) : 0; }
   isSniper(i) { return this.typeOf(i) === TANK_SNIPER; }
+  isMortar(i) { return this.typeOf(i) === TANK_MORTAR; }
   /** Speeds and size of tank i, for simMove. */
-  moveOf(i) { return this.isSniper(i) ? this.sniperP : this.P; }
+  moveOf(i) { const type = this.typeOf(i); return type === TANK_SNIPER ? this.sniperP : type === TANK_MORTAR ? this.mortarP : this.P; }
   open(c, r, dc, dr) { return F.openDir(this.M, c, r, dc, dr); }
   cellOf(x, y) {
     return [F.clamp(Math.trunc(x / C.cell_size), 0, this.M.cols - 1), F.clamp(Math.trunc(y / C.cell_size), 0, this.M.rows - 1)];
@@ -126,6 +129,10 @@ export class Game {
   inView(t, x, y, k = 1) {
     if (!this.vision) return true;
     if (this.storm > 0.5 && hyp(x - t.x, y - t.y) > STORM_VIEW) return false;
+    if (ready(t)) {
+      const v = modeView(t, this.M.cols * C.cell_size, this.M.rows * C.cell_size, VIEW_W, VIEW_H);
+      return Math.abs(x - v.cx) <= VIEW_W * v.k / 2 && Math.abs(y - v.cy) <= VIEW_H * v.k / 2;
+    }
     const [cx, cy] = viewCenter(t.x, t.y, this.M.cols * C.cell_size, this.M.rows * C.cell_size, VIEW_W * k, VIEW_H * k, k);
     return Math.abs(x - cx) <= VIEW_W * k / 2 && Math.abs(y - cy) <= VIEW_H * k / 2;
   }
@@ -181,6 +188,7 @@ export class Game {
     this.separateTanks();
     this.fireQ.fill(false);
     this.updateBullets(dt);
+    this.updateShells(dt);
     this.updateMines(dt);
     for (const b of this.beams) b.t -= dt;
     this.beams = this.beams.filter(b => b.t > 0);
@@ -209,7 +217,7 @@ export class Game {
   clearRoundObjects() {
     this.storm = 0; this.stormIn = this.opt.weather ? 8 + this.rng.random() * 14 : 0;
     this.shift = this.opt.shift ? new Shift(this, this.opt.shift, this.opt.shiftTime) : null;
-    this.bullets = []; this.pending = []; this.mines = []; this.items = []; this.beams = [];
+    this.bullets = []; this.pending = []; this.mines = []; this.items = []; this.beams = []; this.shells = [];
     this.itemTimer = (C.item_min_delay + this.rng.random() * (C.item_max_delay - C.item_min_delay)) * 0.5;
   }
 
@@ -251,6 +259,7 @@ export class Game {
       t.ptime -= dt;
       if (t.ptime <= 0) { t.passive = PW_NONE; t.ptime = 0; }
     }
+    if (fixed(t)) { this.updateMode(i, dt); this.pickupItems(i); return; }
     const mul = t.passive === PW_SPEED ? C.speed_mul : 1;
     let { m, t: turn } = inp;
     if (inp.d !== null) [m, turn] = steer(t, inp, mul, dt); // phone version
@@ -268,8 +277,8 @@ export class Game {
       let dx = b.x - a.x, dy = b.y - a.y, d = hyp(dx, dy);
       if (d >= 2 * C.tank_r) continue;
       if (d < 1e-6) { dx = 1; dy = 0; d = 1; }
-      const push = (2 * C.tank_r - d) / 2;
-      a.x -= dx / d * push; a.y -= dy / d * push; b.x += dx / d * push; b.y += dy / d * push;
+      const push = (2 * C.tank_r - d) / 2, still = fixed(a) !== fixed(b), pa = push * (still ? (fixed(a) ? 0 : 2) : 1), pb = 2 * push - pa; // a mortar that is set up is not pushed
+      a.x -= dx / d * pa; a.y -= dy / d * pa; b.x += dx / d * pb; b.y += dy / d * pb;
       F.resolveCircle(this.W, a, C.tank_r); F.resolveCircle(this.W, b, C.tank_r);
     }
   }
@@ -304,6 +313,13 @@ export class Game {
     const t = this.tanks[i], pressed = this.fireQ[i];
     if (pressed && this.live) this.live.safe[i] = 0;
     if (t.aim > 0 || (t.weapon === PW_NONE && this.isSniper(i))) { this.handleAim(i, pressed, dt); return; }
+    if (t.weapon === PW_NONE && this.isMortar(i)) { // outside of its mode: slow and inaccurate
+      if (pressed && t.cooldown <= 0 && this.countNormal(i) < C.max_bullets && this.barrelClear(t, C.bullet_r)) {
+        this.spawnProj(i, K_NORMAL, t.a + (this.rng.random() * 2 - 1) * C.mortar_spread, C.mortar_bullet, C.bullet_r, C.bullet_life);
+        t.cooldown = C.mortar_rate;
+      }
+      return;
+    }
     switch (t.weapon) {
       case PW_NONE:
         if (pressed && t.cooldown <= 0 && this.countNormal(i) < C.max_bullets && this.barrelClear(t, C.bullet_r)) {
@@ -371,6 +387,43 @@ export class Game {
     const c = Math.cos(t.a), s = Math.sin(t.a), d = C.tank_r - C.sniper_bullet_r; // inside the tank: also a wall at the barrel is only one to go through
     Object.assign(this.bullet(t.x + c * d, t.y + s * d, c * C.sniper_bullet, s * C.sniper_bullet, SNIPE_LIFE, C.sniper_bullet_r, i, K_SNIPE), { pierce: C.sniper_pierce, inside: false });
     t.cooldown = C.sniper_reload;
+  }
+
+  // ---------------------------------------------------------------- mortar tank (mortar.js)
+  /** The player pressed the button for the mortar mode: sets the tank up, or folds it up again. */
+  toggleMode(i) {
+    const t = this.tanks[i];
+    if (!t.alive || !this.isMortar(i) || (this.phase !== 'playing' && this.phase !== 'roundover') || t.charge > 0) return;
+    if (t.want) { t.want = false; return; }
+    if (!t.dug) {
+      const p = firstTarget(t, this.M.cols * C.cell_size, this.M.rows * C.cell_size);
+      if (!p) { this.addEvent('nospot', t.x, t.y, i, 0); return; }
+      [t.tx, t.ty] = p; t.rev = false;
+    }
+    t.want = true;
+  }
+  /** While it is set up, or on the way there: the joystick moves the target circle, fire sends a shell. */
+  updateMode(i, dt) {
+    const t = this.tanks[i], { m, t: turn, d } = this.inputs[i];
+    if (this.fireQ[i] && this.live) this.live.safe[i] = 0;
+    t.dug = F.clamp(t.dug + (t.want ? dt / Math.max(C.mortar_setup, 1e-6) : -dt / Math.max(C.mortar_pack, 1e-6)), 0, 1);
+    const step = C.mortar_move * dt, [dx, dy] = d !== null ? [Math.cos(d) * m, Math.sin(d) * m] : [turn, -m];
+    moveTarget(t, dx * step, dy * step, this.M.cols * C.cell_size, this.M.rows * C.cell_size);
+    if (!ready(t) || !this.fireQ[i] || t.cooldown > 0) return;
+    this.breakInvis(i);
+    const a = this.rng.random() * 2 * Math.PI, r = Math.sqrt(this.rng.random()) * C.mortar_circle / 2; // anywhere in the circle
+    const p = { x: F.clamp(t.tx + Math.cos(a) * r, C.wall_t, this.M.cols * C.cell_size - C.wall_t), y: F.clamp(t.ty + Math.sin(a) * r, C.wall_t, this.M.rows * C.cell_size - C.wall_t) };
+    F.resolveCircle(this.W, p, 1.5); // beside a wall, not in it
+    this.shells.push({ x0: t.x, y0: t.y, x: p.x, y: p.y, age: 0, time: Math.max(0.05, flight(hyp(p.x - t.x, p.y - t.y))), owner: i, id: ++this.bulletId });
+    t.cooldown = C.mortar_reload;
+  }
+  /** Shells fly over everything and explode where they come down. */
+  updateShells(dt) {
+    if (!this.shells.length) return;
+    for (const s of this.shells) s.age += dt;
+    const down = this.shells.filter(s => s.age >= s.time);
+    this.shells = this.shells.filter(s => s.age < s.time);
+    for (const s of down) { F.resolveCircle(this.W, s, 1.5); this.blast(s.x, s.y, C.mortar_blast, s.owner); }
   }
 
   countNormal(i) {
@@ -780,6 +833,7 @@ export class Game {
     this.pending = this.pending.filter(b => b.owner !== i);
     this.mines = this.mines.filter(m => m.owner !== i);
     this.beams = this.beams.filter(b => b.owner !== i);
+    this.shells = this.shells.filter(s => s.owner !== i);
     this.slots[i] = null; this.bots[i] = null; this.inputs[i] = input(); this.score[i] = 0;
     if (this.inMatch && (this.count() < 2 || (this.live && hasTeams(this.opt.mode) && this.emptyTeam()))) this.toLobby();
     else this.checkRoundEnd();
@@ -861,7 +915,9 @@ export class Game {
     const live = this.live, limit = live ? live.clock < Infinity : this.opt.time > 0 && (this.phase === 'playing' || this.phase === 'starting');
     return {
       t: 'state', phase: this.phase, maze: this.mazeId, score: this.score.slice(), part: this.part.map(p => p ? 1 : 0),
-      tanks: this.tanks.map((t, i) => [r1(t.x), r1(t.y), Math.round(t.a * 1000) / 1000, t.alive ? 1 : 0, t.weapon, t.ammo, t.passive, r1(t.ptime), r2(t.charge), r2(t.aim), this.isSniper(i) ? r2(Math.max(0, t.cooldown)) : 0]),
+      tanks: this.tanks.map((t, i) => [r1(t.x), r1(t.y), Math.round(t.a * 1000) / 1000, t.alive ? 1 : 0, t.weapon, t.ammo, t.passive, r1(t.ptime), r2(t.charge), r2(t.aim), this.typeOf(i) ? r2(Math.max(0, t.cooldown)) : 0,
+        ...(this.isMortar(i) ? [Math.floor(t.dug * 100) / 100, t.want ? 1 : 0, r1(t.tx), r1(t.ty)] : [])]),
+      shells: this.shells.map(s => [r1(s.x), r1(s.y), r2(s.age / s.time), s.owner, s.id, r1(s.x0), r1(s.y0)]),
       bullets: this.bullets.map(b => [r1(b.x), r1(b.y), b.owner, b.kind, r2(Math.atan2(b.vy, b.vx)), b.locked ? b.target : -1, b.id]),
       mines: this.mines.map(m => [r1(m.x), r1(m.y), m.owner, m.age >= C.mine_arm ? 1 : 0, m.age >= C.mine_hide ? 1 : 0]),
       items: this.items.map(it => [r1(it.x), r1(it.y), it.kind, it.life < 3 ? 1 : 0]),

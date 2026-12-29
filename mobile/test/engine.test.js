@@ -14,10 +14,11 @@ import { synth } from '../web/sound.js';
 import { Ground } from '../web/ground.js';
 import { changes } from '../web/changes.js';
 import { fromStick, turnSpeed } from '../web/input.js';
-import { PARTS, place, moved, resized, sizeOf, overlapping, bandPath } from '../web/controls.js';
+import { ready, fixed, reach, moveTarget, firstTarget, modeView, flight } from '../web/engine/mortar.js';
+import { PARTS as ALL_PARTS, place, moved, resized, sizeOf, overlapping, bandPath } from '../web/controls.js';
 import { generate, generateMirrored, Rng } from '../web/engine/maze.js';
 import * as F from '../web/engine/physics.js';
-import { FLAG, AREA, AREA_TEAMS, TANK_SNIPER, K_SNIPE, C, SLOTS, MAPS, CUSTOM, VIEW_W, VIEW_H, viewCenter, PW_NONE, PW_INVIS, PW_SHIELD } from '../web/engine/settings.js';
+import { FLAG, AREA, AREA_TEAMS, TANK_SNIPER, TANK_MORTAR, TANK_COUNT, K_NORMAL, K_SNIPE, C, SLOTS, MAPS, CUSTOM, VIEW_W, VIEW_H, viewCenter, PW_NONE, PW_INVIS, PW_SHIELD } from '../web/engine/settings.js';
 
 const fx = JSON.parse(fs.readFileSync(new URL('fixtures.json', import.meta.url)));
 const lcg = (s) => () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
@@ -144,15 +145,15 @@ test('shots and bounces are found by comparing states', () => {
   assert(bounces > 20 && Math.abs(n.bounce - bounces) <= bounces * 0.03 + 1, `${n.bounce} of ${bounces} bounces`);
 });
 test('controls: on the screen, joined to the joystick, never on top of each other; moving, sizes, left hand', () => {
-  for (const [w, h, l, r] of [[640, 320, 14, 626], [800, 360, 44, 786], [1280, 800, 14, 1266]]) for (const k of [0.8, 1, 1.25]) for (const swap of [false, true]) {
-    const lay = { swap, k, place: {} }, area = { l, r, w, h }, p = place(lay, area), at = [w, h, k, swap].join(), gone = (q) => q.x + q.box[0] < l - 6.1 || q.x + q.box[2] > r + 6.1 || q.y + q.box[1] < 5.9 || q.y + q.box[3] > h - 5.9;
+  for (const [w, h, l, r] of [[640, 320, 14, 626], [800, 360, 44, 786], [1280, 800, 14, 1266]]) for (const k of [0.8, 1, 1.25]) for (const swap of [false, true]) for (const mortar of [false, true]) {
+    const PARTS = ALL_PARTS.filter(id => mortar || id !== 'mode'), lay = { swap, k, mortar, place: {} }, area = { l, r, w, h }, p = place(lay, area), at = [w, h, k, swap].join(), gone = (q) => q.x + q.box[0] < l - 6.1 || q.x + q.box[2] > r + 6.1 || q.y + q.box[1] < 5.9 || q.y + q.box[3] > h - 5.9;
     const joined = (q) => { for (const t of [q.turnL, q.turnR]) near(Math.hypot(t.x - q.stick.x, t.y - q.stick.y), (t.r0 + t.r1) / 2, 0.01, 'touches the joystick ' + at); assert(q.turnL.x < q.stick.x && q.turnR.x > q.stick.x && q.turnL.y < q.stick.y && q.turnR.y < q.stick.y, 'above ' + at); };
     assert(!PARTS.some(id => gone(p[id])), 'outside ' + at); assert.strictEqual(overlapping(p).size, 0, at); joined(p); assert(!bandPath(p.turnL, 14).includes('NaN'));
     assert(swap ? p.stick.x > w / 2 && p.fire.x < w / 2 : p.stick.x < w / 2 && p.fire.x > w / 2);
     for (const f of [{ x: 5, y: h - 5 }, { x: w * 0.3, y: h * 0.6 }, { x: w - 5, y: h * 0.3 }]) { const q = place(lay, area, f); joined(q); assert(!gone(q.stick) && !gone(q.turnL) && !gone(q.turnR)); }
     // moved: everything is where it was put; the turn buttons go with the joystick, the swap button with the fire button
     lay.place = moved(lay, area, 'stick', w * 0.45, h * 0.6); let q = place(lay, area); near(q.stick.x, w * 0.45, 1, at); near(q.stick.y, h * 0.6, 1, at); joined(q);
-    lay.place = moved(lay, area, 'fire', w * 0.45 + 30, h * 0.6); const f = place(lay, area); near(f.fire.x, w * 0.45 + 30, 1, at); near(f.swap.x - f.fire.x, 0, 0.01, at); assert(overlapping(f).has('fire') && overlapping(f).has('stick'));
+    lay.place = moved(lay, area, 'fire', w * 0.45 + 30, h * 0.6); const f = place(lay, area); near(f.fire.x, w * 0.45 + 30, 1, at); near(f[mortar ? 'mode' : 'swap'].x - f.fire.x, 0, 0.01, at); assert(overlapping(f).has('fire') && overlapping(f).has('stick'));
     lay.place = moved(lay, area, 'turnL', w * 0.75, h * 0.3); q = place(lay, area); near(q.turnL.x, w * 0.75, 2, at); near(q.turnL.y, h * 0.3, 2, at); near(q.turnR.x, f.turnR.x, 0.01, at);
     const t = q.turnR, d = (t.r0 + t.r1) / 2 + 8; lay.place = moved(lay, area, 'turnR', q.stick.x + d, q.stick.y); q = place(lay, area); near(q.turnR.x - q.stick.x, d - 8, 0.1, 'snaps'); // close to it: touches it again
     lay.place = resized(lay, 'turnR', 1.5); lay.place = resized(lay, 'fire', 9); assert(sizeOf(lay, 'turnR') === 1.5 && sizeOf(lay, 'turnL') === 1 && sizeOf(lay, 'fire') === 2); near(place(lay, area).turnR.x - q.stick.x, d - 8 + 8 * k, 0.5, 'bigger, still joined');
@@ -300,20 +301,23 @@ test('tutorial: every lesson can be done, in this order', () => {
   assert.strictEqual(id(), 'sniper'); assert(g.isSniper(0)); let pierced = 0; // the target is behind two walls
   pass(20, () => { if (g.n !== 8 || g.doneIn) return; pierced = Math.max(pierced, g.events.filter(e => e.kind === 'pierce').length); point(g.tanks[1]); if (!me().aim && me().cooldown <= 0) g.fire(0); });
   assert.strictEqual(pierced, 2); assert(!g.isSniper(0));
+  assert.strictEqual(id(), 'mortar'); assert(g.isMortar(0)); g.toggleMode(0); // two targets behind walls: the circle goes to one after the other
+  pass(60, () => { if (g.n !== 9 || g.doneIn) return; const o = g.tanks.find((x, k) => k && x.alive); if (!o) return; const d = F.hyp(o.x - me().tx, o.y - me().ty); g.setInput(0, d > 4 ? { m: 0.5, d: Math.atan2(o.y - me().ty, o.x - me().tx) } : {}); if (d < 8) g.fire(0); });
+  g.setInput(0, {}); assert(!g.isMortar(0) && !me().want);
   run(g, 5); assert.strictEqual(g.items.length, 10); assert.strictEqual(id(), 'powers'); g.message(0, { t: 'skip' });
   assert(g.state().storm === 0); run(g, 0.1); assert(g.state().storm === 1);
-  pass(20, () => { if (g.n === 10 && g.tanks[1].alive && !g.bullets.length) { me().x = g.tanks[1].x - 60; me().y = g.tanks[1].y; point(g.tanks[1]); g.fire(0); } });
+  pass(20, () => { if (g.n === 11 && g.tanks[1].alive && !g.bullets.length) { me().x = g.tanks[1].x - 60; me().y = g.tanks[1].y; point(g.tanks[1]); g.fire(0); } });
   assert.strictEqual(id(), 'flag'); const f = () => g.state().flag.f[1];
-  pass(20, () => { if (g.n !== 11 || g.doneIn > 0) return; const [x, y] = f()[3] === 0 ? g.flags.bases[0] : f(); me().x = x; me().y = y; });
+  pass(20, () => { if (g.n !== 12 || g.doneIn > 0) return; const [x, y] = f()[3] === 0 ? g.flags.bases[0] : f(); me().x = x; me().y = y; });
   assert(!g.state().flag); assert.strictEqual(id(), 'area'); // two inside: no points; the target has to go first
   [me().x, me().y] = g.cellCenter([5, 3]); run(g, 1.5); assert(g.state().area.on === 2 && g.score[0] === 0);
   g.hitTank(1, 0); pass(10); assert(!g.state().area);
   assert.strictEqual(id(), 'shift'); const closed = g.mazeId, seen = new Set(); // the wall in between is closed until the maze changes
-  pass(20, () => { seen.add(g.state().shift); g.drawn(0, g.mazeId); if (g.n !== 13) return; if (g.mazeId === closed) { drive(); assert(me().x < 6 * C.cell_size); } else { [me().x, me().y] = g.mark() || [0, 0]; } });
+  pass(20, () => { seen.add(g.state().shift); g.drawn(0, g.mazeId); if (g.n !== 14) return; if (g.mazeId === closed) { drive(); assert(me().x < 6 * C.cell_size); } else { [me().x, me().y] = g.mark() || [0, 0]; } });
   assert.deepStrictEqual([...seen], [0, 3, 2, 1]); assert.strictEqual(g.state().shift, 0);
   g.hitTank(0, 1); assert(g.state().tut.hit); run(g, 2); assert(me().alive && g.state().tut.retry && id() === 'duel'); // hit: once more
   g.hitTank(1, 0); run(g, 3); assert(g.state().tut.end);
-  assert.deepStrictEqual(done, ['move', 'back', 'turn', 'fire', 'bounce', 'laser', 'swap', 'blast', 'sniper', 'storm', 'flag', 'area', 'shift']);
+  assert.deepStrictEqual(done, ['move', 'back', 'turn', 'fire', 'bounce', 'laser', 'swap', 'blast', 'sniper', 'mortar', 'storm', 'flag', 'area', 'shift']);
 });
 test('changing maze: freezes, waits for every phone, nothing ends up in a wall, bases and yards stay', () => {
   const free = (g, o, r) => !F.circleHitsWall(g.W, o.x, o.y, r - 0.01), open = (g) => F.bfs(g.M, 0, 0).every(v => v >= 0);
@@ -404,15 +408,15 @@ test('sniper bullet: through two walls, bounces once, off the outer walls always
 });
 test('types of tanks: who chooses, what the match allows, sight', () => {
   const g = new Game({ random: lcg(2) }), a = g.join('A', 1), b = g.join('B', 9);
-  assert.deepStrictEqual(g.roster().players.map(p => p.ty), [1, 1]); g.message(b, { t: 'tank', v: 0 }); assert(!g.isSniper(b));
+  assert.deepStrictEqual(g.roster().players.map(p => p.ty), [1, TANK_COUNT - 1]); g.message(b, { t: 'tank', v: 0 }); assert(!g.isSniper(b));
   g.message(a, { t: 'addbot', v: 1, k: 1 }); assert(g.isSniper(2)); g.message(b, { t: 'tank', s: 2, v: 0 }); assert(g.isSniper(2), 'guests do not change bots');
   g.message(a, { t: 'tank', s: 2, v: 0 }); assert(!g.isSniper(2)); g.message(a, { t: 'tank', s: b, v: 1 }); assert(!g.isSniper(b), 'nobody changes the tank of another player');
   const all = () => [0, 1, 2].map(i => g.isSniper(i)); assert.deepStrictEqual(all(), [true, false, false]);
   g.message(a, { t: 'settings', v: { tanks: 2 } }); assert.deepStrictEqual(all(), [true, true, true]); g.message(a, { t: 'settings', v: { tanks: 1 } }); assert.deepStrictEqual(all(), [false, false, false]);
   g.message(a, { t: 'settings', v: { tanks: 0, map: 3 } }); g.message(a, { t: 'start' }); g.message(a, { t: 'tank', v: 0 }); assert(g.isSniper(a), 'fixed during a match');
   const t = { x: 800, y: 500 }, dx = VIEW_W * 0.6; assert(!g.inView(t, 800 + dx, 500)); assert(g.inView(t, 800 + dx, 500, C.sniper_view));
-  const cup = new Cup({ random: lcg(3) }); cup.join('A', 1); cup.message(0, { t: 'settings', v: { mode: 2, fillTank: 2 } }); cup.message(0, { t: 'start' }); run(cup, 10);
-  assert.strictEqual(cup.slots.filter(s => s && s.bot >= 0 && s.type === 1).length, 1); const m = cup.matchOf(0); assert(m.isSniper(0)); m.phase = 'playing'; cup.fire(0); m.step(DT); assert(m.tanks[0].aim > 0);
+  const cup = new Cup({ random: lcg(3) }); cup.join('A', 1); cup.message(0, { t: 'settings', v: { mode: 2, fillTank: TANK_COUNT } }); cup.message(0, { t: 'start' }); run(cup, 10);
+  assert.deepStrictEqual(cup.slots.filter(s => s && s.bot >= 0).map(s => s.type).sort(), [0, 1, 2]); const m = cup.matchOf(0); assert(m.isSniper(0)); m.phase = 'playing'; cup.fire(0); m.step(DT); assert(m.tanks[0].aim > 0);
 });
 for (const mode of [0, FLAG, AREA_TEAMS]) test('sniper bots in kind of game ' + mode, () => {
   const g = new Game({ random: lcg(21 + mode) }); g.opt = { ...g.opt, mode, map: 1, pick: 1, time: 60, target: 0, gift: 2, giftTime: 15, shift: 1, shiftTime: 25, flagTime: 1000, areaTime: 1000, areaGoal: 1000, flagGoal: 20 };
@@ -420,6 +424,72 @@ for (const mode of [0, FLAG, AREA_TEAMS]) test('sniper bots in kind of game ' + 
   g.startMatch(); let shots = 0, most = 0, sum = 0; const last = new Set(), hits = [0, 0]; const old = g.scoreHit.bind(g); g.scoreHit = (i, o) => { if (i !== o) hits[g.typeOf(o)]++; old(i, o); };
   for (let n = 0; n < 60 * 75; n++) { const t0 = performance.now(); g.step(DT); const d = performance.now() - t0; sum += d; most = Math.max(most, d); for (const b of g.bullets) if (b.kind === K_SNIPE && !last.has(b.id)) { last.add(b.id); shots++; } }
   console.log(`   kind ${mode}: ${shots} sniper shots, hits of normal/sniper tanks ${hits.join('/')}, ${(sum / 4500).toFixed(2)} ms a step, at most ${most.toFixed(1)}`); assert(shots > 15 && hits[1] >= 2);
+});
+/** A mortar in the middle of the left side of an open field (24 x 13 cells); the others at these cells. */
+function field(cells = [], opt = {}) {
+  const g = room(24, 13, [[1, 6], ...cells]); Object.assign(g.opt, opt); g.slots[0].type = TANK_MORTAR; g.tanks[0].a = 0; g.nextItem = 1e9; return g;
+}
+const setUp = (g) => { g.toggleMode(0); assert(run(g, 5, () => ready(g.tanks[0])), 'never ready'); };
+const aimAt = (g, x, y) => { g.tanks[0].tx = x; g.tanks[0].ty = y; };
+/** Fires at a place without spread; returns when the shell has exploded. */
+const shell = (g, x, y) => { const keep = C.mortar_circle; C.mortar_circle = 0; g.tanks[0].cooldown = 0; aimAt(g, x, y); g.fire(0); g.step(DT); C.mortar_circle = keep; assert.strictEqual(g.shells.length, 1); assert(run(g, 6, () => !g.shells.length)); };
+test('mortar tank outside of its mode: slow inaccurate shots, small view, the power-ups as usual', () => {
+  const g = field([[20, 1]]), t = g.tanks[0]; g.fire(0); g.step(DT); assert.strictEqual(g.bullets.length, 1); assert.strictEqual(g.bullets[0].kind, K_NORMAL); near(F.hyp(g.bullets[0].vx, g.bullets[0].vy), C.mortar_bullet, 0.1, 'speed');
+  let n = 0; while (g.bullets.length < 2 && n++ < 300) { g.fire(0); g.step(DT); } near(n * DT, C.mortar_rate, 0.04, 'between two shots');
+  const off = []; for (let k = 0; k < 200; k++) { g.bullets = []; t.cooldown = 0; g.fire(0); g.step(DT); off.push(Math.atan2(g.bullets[0].vy, g.bullets[0].vx)); }
+  assert(Math.max(...off) > C.mortar_spread * 0.85 && Math.min(...off) < -C.mortar_spread * 0.85 && off.every(a => Math.abs(a) <= C.mortar_spread + 1e-9));
+  assert(!g.inView(t, t.x + VIEW_W * 0.45, t.y, C.mortar_view) || t.x < VIEW_W / 2); g.bullets = []; t.weapon = 2; t.ammo = 20; t.cooldown = 0; g.setInput(0, { f: true }); g.fire(0); run(g, 0.5); assert(g.bullets.length > 2, 'gatling'); g.setInput(0, {});
+});
+test('mortar mode: sets up, stands still, the circle stays in the sector, folds up; can be hit', () => {
+  const g = field([[20, 1]]), t = g.tanks[0], x0 = t.x, a0 = t.a; g.setInput(0, { m: 1, d: 1.2 }); g.toggleMode(0); let n = 0; while (!ready(t) && n < 400) { g.fire(0); g.step(DT); n++; }
+  near(n * DT, C.mortar_setup, 0.03, 'sets up'); assert(!g.bullets.length && t.x === x0 && t.a === a0); assert.strictEqual(g.state().tanks[0].length, 15);
+  const [near0, far] = reach();
+  for (const d of [0, 0.7, 1.6, 2.4, 3.1, -0.7, -1.6, -2.4]) { g.setInput(0, { m: 1, d }); run(g, 3, () => { const r = F.hyp(t.tx - t.x, t.ty - t.y), a = Math.abs(Math.atan2(t.ty - t.y, t.tx - t.x)); if (r < near0 - 0.01 || r > far + 0.01 || a > C.mortar_angle / 2 + 0.001 || t.tx < 0 || t.ty < 0 || t.tx > 960 || t.ty > 520) throw Error(`circle at ${t.tx}, ${t.ty}`); return false; }); }
+  g.setInput(0, { m: 1, d: 0 }); run(g, 4); near(t.tx, t.x + far, 3, 'furthest'); g.setInput(0, { m: 1, d: Math.PI }); run(g, 4); near(F.hyp(t.tx - t.x, t.ty - t.y), near0, 1, 'nearest'); const y0 = t.ty; run(g, 1); near(t.ty, y0, 0.5, 'stays there');
+  // like the arrow keys: right and up; the speed
+  g.setInput(0, { r: 1 }); const x1 = t.tx; run(g, 0.5); near(t.tx - x1, C.mortar_move * 0.5, 3, 'speed'); const y1 = t.ty; g.setInput(0, { m: 1 }); run(g, 0.3); assert(t.ty < y1 - 40); assert(t.x === x0 && t.a === a0);
+  // another tank cannot push it; it can be hit
+  g.tanks[1].x = t.x + 15; g.tanks[1].y = t.y; g.step(DT); assert(t.x === x0 && g.tanks[1].x >= x0 + 2 * C.tank_r - 0.01);
+  g.setInput(0, {}); g.toggleMode(0); n = 0; while (fixed(t) && n < 300) { g.step(DT); n++; } near(n * DT, C.mortar_pack, 0.03, 'folds up'); g.setInput(0, { m: 1, d: 0 }); g.tanks[1].x = 700; run(g, 0.5); assert(t.x > x0 + 20);
+  g.setInput(0, {}); setUp(g); g.hitTank(0, 1); assert(!t.alive); g.toggleMode(0); assert(g.phase !== 'playing' || !t.want);
+  // changing one's mind half way; a direction in which there is no map; other tanks have no such mode
+  const h = field([[20, 1]]), u = h.tanks[0]; h.toggleMode(0); run(h, C.mortar_setup / 2); h.toggleMode(0); run(h, C.mortar_pack / 2 + 0.05); assert(!fixed(u)); u.a = Math.PI; h.toggleMode(0); assert(!fixed(u) && h.events.some(e => e.kind === 'nospot')); h.toggleMode(1); assert(!fixed(h.tanks[1]));
+});
+test('mortar shells: land in the circle, time, reload, blast, walls, shield, friendly fire', () => {
+  const g = field([[20, 1]]), t = g.tanks[0]; setUp(g); aimAt(g, 400, 260); const land = [];
+  for (let k = 0; k < 150; k++) { t.cooldown = 0; g.fire(0); g.step(DT); const s = g.shells[g.shells.length - 1]; land.push(F.hyp(s.x - 400, s.y - 260)); if (k % 30 === 0) g.shells = []; } assert(Math.max(...land) <= C.mortar_circle / 2 + 0.1 && Math.max(...land) > C.mortar_circle * 0.4 && Math.min(...land) < C.mortar_circle * 0.15);
+  near(flight(reach()[0]), C.mortar_fly_min, 1e-9, 'near'); near(flight(reach()[1]), C.mortar_fly_max, 1e-9, 'far'); g.shells = []; t.cooldown = 0; g.fire(0); g.step(DT); let n = 0, m = 1; const first = g.shells[0]; assert.strictEqual(g.state().shells[0].length, 7);
+  while (m < 2 && n++ < 400) { const ids = g.shells.map(s => s.id); g.fire(0); g.step(DT); if (g.shells.some(s => !ids.includes(s.id))) m++; } near(n * DT, C.mortar_reload, 0.04, 'reload'); assert(first.time > C.mortar_fly_min && first.time < C.mortar_fly_max);
+  const two = field([[10, 6], [10, 6], [16, 2]], { target: 0 }); two.tanks[1].y -= 14; two.tanks[2].y += 14; setUp(two); shell(two, two.tanks[1].x, two.tanks[1].y + 14); assert(!two.tanks[1].alive && !two.tanks[2].alive && two.tanks[3].alive); assert.strictEqual(two.score[0], 2);
+  const w = field([[10, 6], [16, 2]]); w.M.east[6 * 24 + 9] = 1; w.setMaze(w.M); setUp(w); const o = w.tanks[1]; o.x = 10 * 40 + 12.5; shell(w, 10 * 40 - 12, o.y); assert(o.alive, 'a wall is between'); shell(w, 10 * 40 + 16, o.y); assert(!o.alive);
+  const s = field([[10, 6], [16, 2]]); s.tanks[1].passive = PW_SHIELD; s.tanks[1].ptime = 99; setUp(s); shell(s, s.tanks[1].x, s.tanks[1].y); assert(s.tanks[1].alive); shell(s, s.tanks[1].x, s.tanks[1].y); assert(!s.tanks[1].alive);
+  const self = field([[16, 2], [16, 10]]); setUp(self); shell(self, 400, 260); assert(self.tanks[0].alive); self.shells.push({ x0: 0, y0: 0, x: self.tanks[0].x + 15, y: self.tanks[0].y, age: 0, time: 0.1, owner: 0, id: 1e6 }); run(self, 0.3); assert(!self.tanks[0].alive, 'also the shooter');
+  for (const ff of [false, true]) { const f = field([[10, 6], [16, 2]], { mode: 1, ff }); f.slots[0].team = f.slots[1].team = 0; f.slots[2].team = 1; setUp(f); shell(f, f.tanks[1].x, f.tanks[1].y); assert.strictEqual(f.tanks[1].alive, !ff, 'friendly fire ' + ff); }
+  // firing ends invisibility, setting up does not; who leaves takes the shells along; a new round has none
+  const i = field([[16, 2], [16, 10]]); i.tanks[0].passive = PW_INVIS; i.tanks[0].ptime = 99; setUp(i); assert.strictEqual(i.tanks[0].passive, PW_INVIS); i.fire(0); i.step(DT); assert(!i.tanks[0].passive && i.shells.length === 1); i.leave(0); assert(!i.shells.length);
+  const r = field([[16, 2]]); setUp(r); r.fire(0); r.step(DT); r.newRound(); assert(!r.shells.length && !fixed(r.tanks[0]));
+});
+test('mortar mode: the camera shows the whole sector, on every map and in every direction', () => {
+  for (const [W, H] of [[560, 360], [1440, 880], [3360, 2160]]) for (let k = 0; k < 24; k++) for (const [px, py] of [[0.05, 0.1], [0.5, 0.5], [0.95, 0.8]]) {
+    const t = { x: W * px, y: H * py, a: k * Math.PI / 12 }, v = modeView(t, W, H, VIEW_W, VIEW_H), w = VIEW_W * v.k / 2, h = VIEW_H * v.k / 2, p = firstTarget(t, W, H);
+    for (let n = 0; n <= 20; n++) { const a = t.a + (n / 20 - 0.5) * C.mortar_angle, x = Math.min(W, Math.max(0, t.x + Math.cos(a) * reach()[1])), y = Math.min(H, Math.max(0, t.y + Math.sin(a) * reach()[1])); assert(Math.abs(x - v.cx) <= w && Math.abs(y - v.cy) <= h); }
+    assert(Math.abs(t.x - v.cx) <= w && Math.abs(t.y - v.cy) <= h && v.k < 3.6, 'size ' + v.k);
+    if (p) { [t.tx, t.ty] = p; for (let n = 0; n < 60; n++) { moveTarget(t, Math.cos(n) * 40, Math.sin(n * 1.7) * 40, W, H); assert(t.tx >= 0 && t.ty >= 0 && t.tx <= W && t.ty <= H); } }
+  }
+});
+test('mortar and changing maze: a tank that is set up, its circle and flying shells', () => {
+  const g = new Game({ random: lcg(12) }); g.opt = { ...g.opt, map: 1, shift: 1, shiftTime: 10, target: 0, time: 0 }; g.join('A', TANK_MORTAR); g.addSlot('', 0); g.startMatch(); g.phase = 'playing'; g.bots = g.bots || [];
+  let shifts = 0, last = g.mazeId, shots = 0;
+  for (let n = 0; n < 60 * 45; n++) { const t = g.tanks[0]; for (const o of g.tanks) if (o.alive) { o.passive = PW_SHIELD; o.ptime = 99; } if (t.alive && !fixed(t)) { g.toggleMode(0); if (!fixed(t)) t.a += 1; } g.fire(0); g.step(DT); g.drawn(0, g.mazeId); shots += g.shells.length; if (g.mazeId !== last) { last = g.mazeId; shifts++; for (const o of g.tanks) if (o.alive) assert(!F.circleHitsWall(g.W, o.x, o.y, C.tank_r - 0.05)); } }
+  assert(shifts >= 2 && shots > 0, `${shifts} changes, ${shots}`);
+});
+for (const mode of [0, FLAG, AREA_TEAMS]) test('mortar bots in kind of game ' + mode, () => {
+  const g = new Game({ random: lcg(31 + mode) }); g.opt = { ...g.opt, mode, map: 1, pick: 1, time: 60, target: 0, flagTime: 1000, areaTime: 1000, areaGoal: 1000, flagGoal: 20 };
+  for (let k = 0; k < 9; k++) g.addSlot('', 1 + k % 3, k % 3);
+  g.startMatch(); let most = 0, sum = 0; const ids = new Set(), hits = [0, 0, 0], by = { shell: 0 }, self = [0]; const old = g.scoreHit.bind(g), blast = g.blast.bind(g); let inBlast = false;
+  g.blast = (...a) => { inBlast = true; blast(...a); inBlast = false; }; g.scoreHit = (i, o) => { if (i === o) self[0]++; else { hits[g.typeOf(o)]++; if (inBlast) by.shell++; } old(i, o); };
+  for (let n = 0; n < 60 * 75; n++) { const t0 = performance.now(); g.step(DT); const d = performance.now() - t0; sum += d; most = Math.max(most, d); for (const s of g.shells) ids.add(s.id); }
+  console.log(`   kind ${mode}: ${ids.size} shells, ${by.shell} hits by them, hits of normal/sniper/mortar tanks ${hits.join('/')}, own ${self[0]}, ${(sum / 4500).toFixed(2)} ms a step, at most ${most.toFixed(1)}`); assert(ids.size >= 8);
 });
 test('timed power-ups: after the time without one, by chance, and none on the ground', () => {
   const start = (v) => { const g = new Cup({ random: lcg(4) }); g.join('A'); g.join('B'); g.message(0, { t: 'settings', v: { mode: 0, map: 0, time: 0, ...v } }); g.message(0, { t: 'start' }); run(g, 5, () => g.phase === 'playing'); return g; };

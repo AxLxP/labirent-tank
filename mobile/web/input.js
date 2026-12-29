@@ -5,8 +5,9 @@
 // A keyboard works too (WASD/arrows + Space).
 import { place } from './controls.js';
 
-// stick: { x, y (from where the push is measured), dx, dy (-1..1) }; at: where the thumb brought it, null: its own place; turn: -1, 0, 1
-export const touch = { stick: null, at: null, fire: false, turn: 0 };
+// stick: { x, y (from where the push is measured), dx, dy (-1..1) }; at: where the thumb brought it, null: its own place; turn: -1, 0, 1;
+// fine: the joystick moves the target circle of a mortar, always slower the less it is pushed
+export const touch = { stick: null, at: null, fire: false, turn: 0, fine: false };
 let onChange = () => {}, onFire = () => {}, layout = { swap: false, k: 1, tank: false, back: true, full: true };
 let stickId = null, turnSince = 0;
 const keys = new Set();
@@ -40,7 +41,7 @@ export function fromStick(dx, dy, lay) {
 export function current() {
   const s = touch.stick, has = (k) => keys.has(k) ? 1 : 0;
   const go = touch.turn ? { m: 0, r: r2(touch.turn * turnSpeed((performance.now() - turnSince) / 1000)) }
-    : s ? fromStick(s.dx, s.dy, layout) : { m: has('u') - has('d'), r: has('r') - has('l') };
+    : s ? fromStick(s.dx, s.dy, touch.fine ? { ...layout, full: false } : layout) : { m: has('u') - has('d'), r: has('r') - has('l') };
   return { t: 'in', ...go, f: touch.fire || keys.has('f') };
 }
 

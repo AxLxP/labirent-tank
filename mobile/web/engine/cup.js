@@ -107,6 +107,7 @@ export class Cup extends Game {
   }
   setInput(i, m) { const g = this.cup ? this.matchOf(i) : null; if (g) g.setInput(i, m); else if (!this.cup) super.setInput(i, m); }
   fire(i) { const g = this.cup ? this.matchOf(i) : null; if (g) g.fire(i); else if (!this.cup) super.fire(i); }
+  toggleMode(i) { const g = this.cup ? this.matchOf(i) : null; if (g) g.toggleMode(i); else if (!this.cup) super.toggleMode(i); }
   swap(i, kind) { const g = this.cup ? this.matchOf(i) : null; if (g) g.swap(i, kind); else if (!this.cup) super.swap(i, kind); }
   drawn(i, id) { const g = this.cup ? this.matchOf(i) : null; if (g) g.drawn(i, id); else if (!this.cup) super.drawn(i, id); }
   matchOf(i) { return this.cup.live.find(m => m.has(i) && !m.gone); }

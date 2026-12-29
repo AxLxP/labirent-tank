@@ -27,7 +27,7 @@ export class Practice extends Game {
     else if (m.t === 'look' && this.inMatch) { // other theme, same maze
       this.opt.weather = !!m.weather;
       const type = Math.min(TANK_COUNT - 1, Math.max(0, m.tank | 0));
-      if (type !== this.slots[i].type) { this.slots[i].type = type; this.tanks[i].aim = 0; this.sendRoster(); }
+      if (type !== this.slots[i].type) { this.slots[i].type = type; Object.assign(this.tanks[i], { aim: 0, want: false, dug: 0 }); this.sendRoster(); }
       if (m.theme !== this.theme) { this.opt.theme = this.theme = m.theme; this.mazeId++; this.broadcast(this.mazeMsg()); }
     } else if (!this.inMatch) super.message(i, m);
   }

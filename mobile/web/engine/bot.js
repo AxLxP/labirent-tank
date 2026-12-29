@@ -7,6 +7,8 @@ import {
   C, TICK_RATE, input, VIEW_W, VIEW_H, isWeapon, GATLING_R, BOMB_R, MISSILE_R, MINE_R,
   PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SPEED, PW_INVIS, PW_BLAST, K_MISSILE, K_BLAST, K_SNIPE, SNIPE_LIFE, viewOf,
 } from './settings.js';
+import { steer } from './steer.js';
+import { fixed, ready, reach, intoSector, flight } from './mortar.js';
 import * as F from './physics.js';
 
 const { hyp } = F;
@@ -41,6 +43,7 @@ export class Bot {
     this.path = []; this.pathFor = null; this.pathAge = 0;
     // shooting
     this.planT = 0; this.aiming = false; this.aimAng = 0; this.aimUntil = 0; this.solSince = -1; this.nextFire = 0;
+    this.digT = this.t + 1 + 2 * this.level; this.digAng = null; this.idleT = 0; this.track = new Map(); // mortar tank: when to set up again and in which direction; since when nobody is in reach
     this.bombMin = Infinity; this.lastShot = null; this.off = null; this.away = null; // sniper tank: error of the next shot; where it drives while it loads
     // dodging and getting unstuck
     this.dodgeT = 0; this.dodgeIn = null;
@@ -49,7 +52,7 @@ export class Bot {
 
   /** The maze has changed: forgets every way, place and shot that was chosen for the old one. */
   newWalls() {
-    this.path = []; this.pathFor = null; this.wander = this.lane = this.post = this.lastShot = this.dodgeIn = this.away = null;
+    this.path = []; this.pathFor = null; this.wander = this.lane = this.post = this.lastShot = this.dodgeIn = this.away = this.digAng = null;
     this.aiming = false; this.solSince = -1; this.planT = this.dodgeT = this.stuckT = this.unstickT = 0;
   }
 
@@ -59,12 +62,13 @@ export class Bot {
     if (g.phase !== 'playing' && g.phase !== 'roundover') return;
     const me = g.tanks[this.id];
     if (!me.alive) return;
-    this.sniper = g.isSniper(this.id); this.view = viewOf(g.typeOf(this.id));
+    this.sniper = g.isSniper(this.id); this.mortar = g.isMortar(this.id); this.view = ready(me) ? 2.5 : viewOf(g.typeOf(this.id));
     if (g.vision) this.look(g, me);
     this.pickTarget(g, me);
     const pl = this.target >= 0 ? g.tanks[this.target] : NO_TARGET;
     this.perceive(g, me, pl, dt);
     if (me.aim > 0) { g.inputs[this.id] = this.keepAim(g, me, pl); return; } // it stands: nothing else to do
+    if (fixed(me)) { g.inputs[this.id] = this.inMode(g, me, dt); return; }
     let [inp, fire] = this.decide(g, me, pl, dt);
     [inp, fire] = this.safety(g, me, inp, fire, dt);
     g.inputs[this.id] = this.unstick(me, inp, dt);
@@ -137,15 +141,16 @@ export class Bot {
         if (me.weapon === PW_MINE || g.barrelClear(me, 4)) return [input(), true];
       }
     }
+    if (this.mortar && me.weapon === PW_NONE && !this.onTheWay(g, me)) { const r = this.digIn(g, me, pl); if (r) return r; }
     if (this.job && this.job.urgent && this.visible && me.weapon === PW_NONE && dist(me, pl) > 1.2 * C.cell_size) { // on the way with the flag: fires while driving
       this.aiming = false; this.solSince = -1;
       const ok = !this.sniper && me.cooldown <= 0 && this.t >= this.nextFire && g.countNormal(this.id) < C.max_bullets - 1
-        && F.simShot(g.W, this.shotArgs(g, me, pl, { speed: C.bullet_speed, r: C.bullet_r, life: C.bullet_life, tol: 0 }), me.x, me.y, me.a) >= 0;
+        && F.simShot(g.W, this.shotArgs(g, me, pl, { speed: this.mortar ? C.mortar_bullet : C.bullet_speed, r: C.bullet_r, life: C.bullet_life, tol: 0 }), me.x, me.y, me.a) >= 0;
       if (ok) this.nextFire = this.t + C.fire_cooldown + this.lvl.gap + this.lvl.react;
       return [this.move(g, me, pl, dt), ok];
     }
     if (this.visible && me.weapon === PW_NONE) {
-      const r = this.sniper ? this.snipe(g, me, pl, dt) : this.shoot(g, me, pl, { speed: C.bullet_speed, r: C.bullet_r, life: C.bullet_life, tol: 0 }, false);
+      const r = this.sniper ? this.snipe(g, me, pl, dt) : this.shoot(g, me, pl, { speed: this.mortar ? C.mortar_bullet : C.bullet_speed, r: C.bullet_r, life: C.bullet_life, tol: 0 }, false);
       if (r) return r;
     } else { this.aiming = false; this.solSince = -1; }
     return [this.move(g, me, pl, dt), false];
@@ -255,6 +260,83 @@ export class Bot {
     });
     this.awayT = this.t + 0.8;
     return this.away;
+  }
+
+  // ---- mortar tank: sets itself up where it looks at somebody far enough away, or on the chance that somebody comes
+  /** It has to get somewhere and the mortar does not help with that: with a flag, or the place is too close or too far away. */
+  onTheWay(g, me) {
+    if (g.flags && g.flags.list.some(f => f.by === this.id)) return true;
+    const [near, far] = reach(), d = this.job && this.job.urgent ? dist(me, this.job) : near * 2;
+    return d < near * 1.2 || d > far * 0.9;
+  }
+  /** Returns [input, fire] while it turns to the direction in which it sets itself up, or null: it does not want to now. */
+  digIn(g, me, pl) {
+    const [near, far] = reach(), d = this.visible ? dist(me, pl) : 0;
+    if (this.visible) { // too close, or a normal shot is easier
+      if (d < near * 1.15 || d > far * 1.1) { this.digAng = null; return null; }
+      this.digAng = Math.atan2(pl.y - me.y, pl.x - me.x);
+    } else if (this.digAng === null) {
+      if (this.t < this.digT) return null;
+      const { job } = this, to = [job, this.last, { x: g.M.cols * C.cell_size / 2, y: g.M.rows * C.cell_size / 2 }].find(p => p && dist(me, p) > near) || { x: me.x + this.rng.random() - 0.5, y: me.y + this.rng.random() - 0.5 };
+      this.digAng = Math.atan2(to.y - me.y, to.x - me.x);
+    }
+    if (Math.abs(F.normAngle(this.digAng - me.a)) > 0.05) return [this.turnExact(me, this.digAng), false];
+    this.digAng = null; this.idleT = 0; this.track.clear();
+    this.digT = this.t + 5; // also when there was no place for it
+    g.toggleMode(this.id);
+    return fixed(me) ? [input(), false] : null;
+  }
+  /** Set up: moves the circle to where somebody will be when the shell comes down, and fires. */
+  inMode(g, me, dt) {
+    if (!ready(me)) { if (me.want && this.nextFire < this.t + this.lvl.react) this.nextFire = this.t + this.lvl.react; return input(); }
+    const [near] = reach(), old = this.track; this.track = new Map();
+    let best = null, bd = Infinity, close = false;
+    g.tanks.forEach((o, k) => {
+      if (!o.alive || !g.isEnemy(this.id, k) || !this.sees(g, me, o)) return;
+      const p = old.get(k) || { x: o.x, y: o.y, vx: 0, vy: 0 }, q = { x: o.x, y: o.y, vx: p.vx * 0.9 + (o.x - p.x) / dt * 0.1, vy: p.vy * 0.9 + (o.y - p.y) / dt * 0.1 };
+      this.track.set(k, q);
+      const d = dist(me, o);
+      if (d < near && g.lineClear(me.x, me.y, o.x, o.y, 2)) close = true;
+      const lead = Math.min(flight(d), this.lvl.lead), x = o.x + q.vx * lead, y = o.y + q.vy * lead, [sx, sy] = intoSector(me, x, y);
+      if (hyp(sx - x, sy - y) > 8) return; // out of reach
+      const v = hyp(x - me.tx, y - me.ty) + hyp(q.vx, q.vy) * 2; // rather somebody near the circle who stands still
+      if (v < bd) { bd = v; best = [x, y]; }
+    });
+    this.idleT = best ? 0 : this.idleT + dt;
+    if (close || this.idleT > 3) { // nothing to do here, or somebody is at it
+      g.toggleMode(this.id);
+      this.digT = this.t + 5 + this.rng.random() * 5;
+      return input();
+    }
+    if (!best) return input();
+    const dx = best[0] - me.tx, dy = best[1] - me.ty, d = hyp(dx, dy);
+    if (d < 6 + this.lvl.tol && me.cooldown <= 0 && this.t >= this.nextFire && !this.friendsAt(g, best)) { g.fireQ[this.id] = true; this.nextFire = this.t + C.mortar_reload + this.lvl.gap + this.lvl.react; }
+    return input(Math.min(1, d / (C.mortar_move * dt)), 0, false, Math.atan2(dy, dx));
+  }
+  /** Would the shell also hit itself or a teammate? */
+  friendsAt(g, [x, y]) {
+    const r = C.mortar_blast + C.tank_hit_r + C.mortar_circle / 2;
+    return g.tanks.some((o, k) => o.alive && (k === this.id || !g.isEnemy(this.id, k)) && g.canDamage(this.id, k) && g.slots[k] && hyp(o.x - x, o.y - y) < r);
+  }
+  /** Runs from the place where a shell comes down. Returns the input for that, or null: no danger. */
+  flee(g, me, inp) {
+    const r = C.mortar_blast + C.tank_hit_r + 5, most = (g.moveOf(this.id).speed) * (me.passive === PW_SPEED ? C.speed_mul : 1);
+    const near = g.shells.filter(s => s.age >= this.lvl.dodge && g.canDamage(s.owner, this.id) && hyp(s.x - me.x, s.y - me.y) < r + most * (s.time - s.age));
+    if (!near.length) return null;
+    const mul = me.passive === PW_SPEED ? C.speed_mul : 1, P = g.moveOf(this.id), h = 1 / 30;
+    const end = (c) => { // how far away from the explosions it is then
+      const o = { x: me.x, y: me.y, a: me.a, rev: me.rev };
+      let t = 0, min = Infinity;
+      for (const s of [...near].sort((a, b) => (a.time - a.age) - (b.time - b.age))) {
+        for (; t < s.time - s.age; t += h) { const [m, turn] = c.d === null ? [c.m, c.t] : steer(o, c, mul, h); F.simMove(g.W, P, o, m, turn, mul, h); }
+        min = Math.min(min, hyp(s.x - o.x, s.y - o.y));
+      }
+      return min;
+    };
+    let bd = end(inp), best = null;
+    if (bd >= r) return null;
+    for (const c of [input(), ...Array.from({ length: 8 }, (_, k) => input(1, 0, false, k * Math.PI / 4, true))]) { const v = Math.min(end(c), r + 4); if (v > bd + 0.5) { bd = v; best = c; } }
+    return best;
   }
 
   /** Did it already fire from the same spot at the same angle at a target that has not moved? */
@@ -437,6 +519,7 @@ export class Bot {
   /** If the planned move would run into a bullet/laser/mine, picks the safest maneuver instead. */
   safety(g, me, inp, fire, dt) {
     if (this.dodgeT > 0) { this.dodgeT -= dt; return [this.dodgeIn, false]; }
+    if (g.shells.length) { const run = this.flee(g, me, inp); if (run) { this.dodgeT = 0.1; this.dodgeIn = run; this.aiming = false; return [run, false]; } }
     const bullets = this.threats(g, me);
     let laserT = 0; // the enemy laser that will fire soonest (if it noticed the aiming)
     g.tanks.forEach((o, k) => {

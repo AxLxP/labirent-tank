@@ -36,6 +36,10 @@ export function synth(rate) {
     // sniper tank: a dry crack with a long dark tail; a wall that a bullet goes through
     snipe: make(0.75, 1, one(noise(520), sweep(480, 70, 0.1), (t, n, s) => warm(crack() * 0.6 * fade(t, 0.025) + s * fade(t, 0.08) + n * 0.7 * fade(t, 0.2), 2.6))),
     pierce: make(0.16, 0.7, one(noise(700), sweep(340, 180, 0.06), (t, n, s) => warm(n * fade(t, 0.035) + s * 0.5 * fade(t, 0.03), 1.8))),
+    // mortar tank: a short full thump; the shell coming down; feet and barrel that move
+    mortar: make(0.42, 1, one(noise(480), sweep(400, 120, 0.09), (t, n, s) => warm(crack() * 0.35 * fade(t, 0.018) + s * fade(t, 0.07) + n * 0.9 * fade(t, 0.09), 2.4))),
+    fall: make(0.55, 0.55, one(noise(700), sweep(820, 380, 0.5), (t, n, s) => (s * 0.8 + n * 0.35) * Math.min(1, t / 0.3))),
+    dig: make(0.5, 0.65, one(noise(650), sweep(230, 300, 0.4), (t, n, s) => warm(s * 0.5 + n * 0.6, 1.8) * (0.6 + 0.4 * Math.sign(Math.sin(TAU * 13 * t))) * fade(t, 0.3))),
     // a short crack, a heavy thump and a long uneven rumble
     boom: make(1.5, 1, one(null, sweep(190, 38, 0.45), (t, n, s) => warm(crack() * 0.7 * fade(t, 0.04) + s * 1.1 * fade(t, 0.22)
       + rumble() * fade(t, 0.38) * (0.8 + 0.2 * Math.sin(TAU * 11 * t)), 2.4))),

@@ -36,6 +36,12 @@ export const C = {
   // sniper tank: shares of the normal tank's speed, view and turning speed (while it aims); seconds it aims and loads; its bullet
   sniper_speed: 0.85, sniper_view: 1.3, sniper_turn: 0.15, sniper_aim: 1.25, sniper_reload: 1,
   sniper_bullet: 450, sniper_bullet_r: 1.8, sniper_pierce: 2, sniper_bounces: 1,
+  // mortar tank outside of its mode: view and speed as shares of the normal tank's; its shots: seconds between two, how far off at most, speed
+  mortar_view: 0.75, mortar_speed: 1, mortar_rate: 1.5, mortar_spread: 12 * DEG, mortar_bullet: 110,
+  // in its mode: seconds to set up and to fold up; angle, nearest and furthest cell of the sector; diameter and speed of the target circle;
+  // seconds between two shells and that they fly (nearest, furthest target); reach of the explosion; how much larger the view is at least
+  mortar_setup: 2, mortar_pack: 1, mortar_angle: 75 * DEG, mortar_min: 3, mortar_max: 12, mortar_circle: 30, mortar_move: 220,
+  mortar_reload: 2.5, mortar_fly_min: 1.2, mortar_fly_max: 2, mortar_blast: 20, mortar_sight: 1.5,
   shift_wait: 0.25,                          // changing maze: everybody stands still for so long after every phone has drawn it (s)
   flag_back: 3, flag_safe: 2, flag_lie: 15,  // capture the flag: back after a hit, protected then, a flag on the ground goes home (s)
 };
@@ -47,9 +53,9 @@ export const input = (m = 0, t = 0, f = false, d = null, back = false) => ({ m, 
 
 // ---- phone version only ----
 // Types of tanks. Every player chooses his own (slot.type), unless the match has one for all (opt.tanks: 0 free, otherwise type + 1).
-export const TANK_NORMAL = 0, TANK_SNIPER = 1, TANK_COUNT = 2;
+export const TANK_NORMAL = 0, TANK_SNIPER = 1, TANK_MORTAR = 2, TANK_COUNT = 3;
 export const tankType = (opt, own) => opt.tanks ? opt.tanks - 1 : own || 0;
-export const viewOf = (type) => type === TANK_SNIPER ? C.sniper_view : 1; // how much more than a normal tank it sees
+export const viewOf = (type) => type === TANK_SNIPER ? C.sniper_view : type === TANK_MORTAR ? C.mortar_view : 1; // how much more than a normal tank it sees; mortar mode: modeView in mortar.js
 export const K_SNIPE = 6, SNIPE_LIFE = 4;     // projectile of the sniper tank, seconds it flies at most
 export const SNIPER_TIP = 28 / 15;            // end of its barrel (tank radiuses); only for drawing: the bullet starts inside the tank
 export const MAPS = [[14, 9], [20, 13], [28, 18], [42, 27], [60, 38], [84, 54]]; // small ... mega (columns, rows)

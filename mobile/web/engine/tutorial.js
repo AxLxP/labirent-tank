@@ -1,6 +1,6 @@
 // The tutorial: short tasks in the real game, one after another. Runs in host.js like a single player match; the texts
 // are in i18n.js (tut), the page shows them (hud in app.js). A new feature that players must know belongs in LESSONS.
-import { C, SLOTS, THEME_RANDOM, PW_AIM, PW_LASER, PW_MINE, PW_BLAST, PW_NONE, PW_COUNT, TANK_SNIPER, isWeapon } from './settings.js';
+import { C, SLOTS, THEME_RANDOM, PW_AIM, PW_LASER, PW_MINE, PW_BLAST, PW_NONE, PW_COUNT, TANK_SNIPER, TANK_MORTAR, isWeapon } from './settings.js';
 import { hyp, normAngle } from './physics.js';
 import { Flags } from './flags.js';
 import { Area } from './area.js';
@@ -29,6 +29,7 @@ export const LESSONS = [
   { id: 'swap', theme: 3, size: [10, 5], walls: cage(7, 3), at: [1, 2], face: 0, targets: [[7, 3]], items: [[PW_LASER, 3, 2]], have: PW_MINE },
   { id: 'blast', theme: 0, size: [10, 5], walls: [], at: [1, 2], face: 40, targets: [[7, 1.65], [7, 2.35]], have: PW_BLAST },
   { id: 'sniper', theme: 2, size: [12, 5], walls: [...row(4, 0, 4), ...row(7, 0, 4)], at: [1, 3], face: 0, targets: [[10, 1]], tank: TANK_SNIPER },
+  { id: 'mortar', theme: 3, size: [15, 7], walls: [...row(4, 1, 5), ...row(8, 1, 5)], at: [1, 3], face: 0, targets: [[6, 5], [10, 4]], tank: TANK_MORTAR },
   { id: 'powers', theme: 1, size: [13, 7], walls: [...row(3, 2, 4), ...row(8, 2, 4)], at: [6, 5], face: -90, targets: [[1, 3], [6, 1], [11, 3]], free: true,
     items: Array.from({ length: PW_COUNT - 1 }, (_, i) => [i + 1, 2 + i, [6, 1, 5, 1, 3, 1, 5, 1, 6, 1][i]]) },
   { id: 'storm', theme: 2, size: [14, 9], walls: [...row(4, 0, 5), ...row(8, 3, 8)], at: [1, 1], face: 90, targets: [[12, 6]], storm: true },
