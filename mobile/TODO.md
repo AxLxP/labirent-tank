@@ -62,25 +62,27 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
   type, each with its own strengths and weaknesses. All numbers below have to be adjustable in the game rules.
   - **Normal tank:** as today
   - [x] **Sniper tank** (0.23), with everything all types need (choice, menu, setup, room, rules); the decisions are in AGENTS.md; the owner tried it: aiming time and handling are good
-  - **Mortar tank**
-    - drives as fast as the normal tank
-    - the fire button fixes the tank to its place and raises the barrel; then the player touches a place inside a round area and it fires
-      there; a button leaves the mortar mode
-    - long range; the camera rises until the whole area it can reach is on the screen
-    - it cannot hit a zone close around itself
-    - waits longer between shots than the normal tank
-    - not exact: the shell lands somewhere inside a circle around the touched place
-    - the shell is seen flying from the tank to its target, slowly enough that the others notice it coming from above and can get away
-  - Difficulties (assistant's notes):
-    - the shell flies over the walls, so it needs its own flight, shadow and landing (the explosion can use `blast`), and bots that aim and dodge it
-  - Questions to the owner:
-    - mortar: does the fire button only open the mode, and every touch fires; can it still fire normal bullets; can it be hit while it is fixed
-      (suggested: yes); how large are range, dead zone, scatter circle and explosion; does it hit its owner and teammates
-    - mortar: does it see opponents in the whole area it can reach, or only the maze there; do the others see where the shell will land
-      (suggested: a shadow that grows)
-    - how do power-ups work with the types, for example a mortar with explosive bullets (the sniper uses weapons like the normal tank)
-    - what does it look like
-    - other types later
+  - [ ] **Mortar tank**: wishes of the owner; the numbers marked with (s) are the assistant's suggestions. The plan waits for the owner's yes.
+    - drives as fast as the normal tank. Its great weaknesses are outside of the mortar mode: a very small view (s: 0.75 of the normal one) and
+      slow, inaccurate normal shots (s: every 1.5 s, up to 12 degrees off, slower bullet)
+    - a button above the fire button starts and ends the mortar mode; as long as it lasts, every press of fire is a shot
+    - going into the mode takes 2 s: extra feet come out on all four sides, like those of a crane, and the barrel rises a little in the
+      direction it points to. It cannot drive or turn then and can be hit (s: folding up again takes 1 s)
+    - the target is a circle moved with the joystick, not a touch; it starts in the direction the tank had. The shell comes down at a random
+      place inside it. Size: 1.5 tanks (s: diameter, 30)
+    - reach: a sector of 75 degrees in front of the tank, large, starting some way in front of it, like the mortar of Clash of Clans
+      (s: from 3 to 12 cells)
+    - the view grows and shows the whole sector with everybody in it (s: except invisible tanks); to be balanced by the weaknesses
+    - the shell goes up and comes down again; the others see where it lands early enough to get away: a shadow that changes its size
+      (s: 1.2 to 2 s of flight, 2.5 s between two shots)
+    - damage like the explosive bullet: everybody in the circle, the shooter too, teammates only with friendly fire; walls stop it
+    - weapons from power-ups for now as with the sniper tank (s: fired outside of the mode, inside it fire is always a shell)
+    - look: short thick barrel that rises while it is fixed
+    - to solve: the swap button is above the fire button today; bots have to use the mode and to run away from shells
+  - [ ] **Types and power-ups together** (owner's idea, later; he will say more): special tanks do not use some power-ups, or use them in their own
+    way, for example explosive bullets make the mortar fire explosive shells
+  - Balancing all types is done together with the owner's own default values (section 4)
+  - other types later
 
 ## 6. To test: exceptions
 Things that work in the normal case; to be tried in the unusual ones, and changed only where something is wrong or unclear.
