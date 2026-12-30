@@ -24,6 +24,8 @@ export class Area extends Endless {
   newWalls() { this.ways.fill(null); }
   /** Way to yard k from every cell. */
   way(k) { return this.ways[k] || (this.ways[k] = bfs(this.g.M, ...this.yards[k])); }
+  /** The first area: the yard with the most equal ways for both teams. a, b: from the ways to a yard to the length for a team. */
+  middle(a, b) { const off = this.yards.map((_, k) => Math.abs(a(this.way(k)) - b(this.way(k)))); this.at = off.indexOf(Math.min(...off)); }
   center(k) { return this.g.cellCenter(this.yards[k]); }
   inside(k, x, y) { const [cx, cy] = this.center(k), h = 1.5 * C.cell_size; return Math.abs(x - cx) < h && Math.abs(y - cy) < h; }
 

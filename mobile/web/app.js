@@ -1,5 +1,5 @@
 // The app on every phone: menus, connection to the game (host.js), and the game screen (camera, HUD, spectating).
-import { FLAG, AREA, AREA_TEAMS, isArea, hasTeams, THEME_RANDOM, SLOTS, MANY, C, MAPS, CUSTOM, mapCells, VIEW_W, VIEW_H, viewCenter, K_SNIPE, viewOf, tankType, TANK_COUNT, TANK_SNIPER, TANK_MORTAR, PW_INVIS } from './engine/settings.js';
+import { FLAG, AREA, AREA_TEAMS, isArea, hasTeams, THEME_RANDOM, SLOTS, MANY, C, MAPS, CUSTOM, mapCells, VIEW_W, VIEW_H, viewCenter, aimView, START_BORDER, K_SNIPE, viewOf, tankType, TANK_COUNT, TANK_SNIPER, TANK_MORTAR, PW_INVIS } from './engine/settings.js';
 import { modeView } from './engine/mortar.js';
 import { RULES, ruleOf, applyRules, cleanRules } from './engine/rules.js';
 import { generate, buildWalls, Rng } from './engine/maze.js';
@@ -78,7 +78,7 @@ function mapPicker(act, opt, enabled = true) {
 
 // ---------------------------------------------------------------- menu and settings
 let myTank = Math.min(TANK_COUNT - 1, prefs.get('tank', 0)); // the type that the player of this phone has chosen
-const savedSingle = { tanks: 0, snipers: 0, mortars: 0, cols: 36, rows: 22, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, gift: 0, giftTime: 10, giftChance: 50, groundItems: true, shift: 0, shiftTime: 30, team: 3, ff: false, mode: 0, size: 8, wins: 3, bots: 1, level: 1, map: 0, target: 5, time: 90, theme: THEME_RANDOM, weather: false, ...prefs.get('single', {}) };
+const savedSingle = { start: START_BORDER, tanks: 0, snipers: 0, mortars: 0, cols: 36, rows: 22, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, gift: 0, giftTime: 10, giftChance: 50, groundItems: true, shift: 0, shiftTime: 30, team: 3, ff: false, mode: 0, size: 8, wins: 3, bots: 1, level: 1, map: 0, target: 5, time: 90, theme: THEME_RANDOM, weather: false, ...prefs.get('single', {}) };
 const savedRoom = { theme: THEME_RANDOM, ...prefs.get('roomOpt', {}) };
 const saved = { rules: cleanRules(prefs.get('rules', {})) }; // the rules of this phone
 applyRules(saved.rules);
@@ -329,6 +329,9 @@ const giftRows = (act, o, enabled) => stepper(T('gift'), act('gift'), named(T('g
   (o.gift === 2 ? stepper(T('giftChance'), act('giftChance'), [10, 25, 50, 75, 90].map(n => [n, T('percent', n)]), o.giftChance, enabled) : '') +
   stepper(T('groundItems'), act('groundItems'), [[false, T('off')], [true, T('on')]], o.groundItems, enabled) + (o.gift ? `<div class="note">${T('giftNote', o.gift, o.giftTime, o.giftChance)}</div>` : '');
 
+/** Where the teams start; not in capture the flag, which has its bases. */
+const startRow = (act, o, enabled) => (hasTeams(o.mode) || o.mode === CUP2) && o.mode !== FLAG ? stepper(T('teamStart'), act('start'), named(T('starts')), o.start, enabled) + `<div class="note">${T('startNotes')[o.start]}</div>` : '';
+
 /** The maze changes during the match. */
 const shiftRows = (act, o, enabled) => stepper(T('shift'), act('shift'), named(T('shifts')), o.shift, enabled) +
   (o.shift ? stepper(T('shiftTime')[o.shift - 1], act('shiftTime'), [10, 15, 20, 30, 45, 60, 90, 120].map(n => [n, T('secs', n)]), o.shiftTime, enabled) + `<div class="note">${T('shiftNote')}</div>` : '');
@@ -359,7 +362,7 @@ function drawSingle() {
   const count = botCount(o), types = tankRows(act, o) + (o.tanks ? '' : stepper(T('tankYours'), 'sMyTank', named(T('tanks')), myTank) +
     stepper(T('sniperBots'), 'sSnipers', Array.from({ length: count + 1 }, (_, i) => [i, `${i} / ${count}`]), Math.min(count, o.snipers)) +
     stepper(T('mortarBots'), 'sMortars', Array.from({ length: count + 1 }, (_, i) => [i, `${i} / ${count}`]), Math.min(count - Math.min(count, o.snipers), o.mortars)));
-  const level = stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) + types, ff = stepper(T('ff'), 'sFf', [[false, T('off')], [true, T('on')]], o.ff);
+  const level = stepper(T('levelLabel'), 'sLevel', named(T('levels')), o.level) + types + startRow(act, o), ff = stepper(T('ff'), 'sFf', [[false, T('off')], [true, T('on')]], o.ff);
   const size = twoTeams ? stepper(T('teamSize'), 'sTeam', Array.from({ length: SLOTS / 2 }, (_, i) => [i + 1, `${i + 1}v${i + 1}`]), o.team) + manyWarning(o.team * 2, o) : bots;
   const own = endless(o.mode) ? size + level + endlessRows(act, o) + (twoTeams ? ff : '') + extras + endlessNote(o.mode)
     : isCup(o.mode) ? stepper(T('entrants'), 'sSize', [4, 8, 16, 32].map(n => [n, String(n)]), o.size) + manyWarning(o.size) + level + stepper(T('winsLabel'), 'sWins', WINS(), o.wins) + cupNote(o.wins) + extras
@@ -367,14 +370,14 @@ function drawSingle() {
   $('singleBody').innerHTML = `<div class="cols"><div>` + kind + own + `</div><div class="wide">` + mapPicker(act, o) + rulesButton() + '</div></div>';
   drawPreview($('singleBody').querySelector('.maps'), o);
 }
-for (const [act, key] of [['sTanks', 'tanks'], ['sSnipers', 'snipers'], ['sMortars', 'mortars'], ['sMode', 'mode'], ['sTeam', 'team'], ['sFlagGoal', 'flagGoal'], ['sFlagTime', 'flagTime'], ['sFlagHome', 'flagHome'], ['sAreaGoal', 'areaGoal'], ['sAreaTime', 'areaTime'], ['sAreaMove', 'areaMove'], ['sAreaArrow', 'areaArrow'], ['sFf', 'ff'], ['sSize', 'size'], ['sWins', 'wins'], ['sBots', 'bots'], ['sLevel', 'level'], ['sTarget', 'target'], ['sMap', 'map'], ['sCols', 'cols'], ['sRows', 'rows'], ['sTime', 'time'], ['sTheme', 'theme'], ['sWeather', 'weather'], ['sGift', 'gift'], ['sGiftTime', 'giftTime'], ['sGiftChance', 'giftChance'], ['sGroundItems', 'groundItems'], ['sShift', 'shift'], ['sShiftTime', 'shiftTime']]) {
+for (const [act, key] of [['sStart', 'start'], ['sTanks', 'tanks'], ['sSnipers', 'snipers'], ['sMortars', 'mortars'], ['sMode', 'mode'], ['sTeam', 'team'], ['sFlagGoal', 'flagGoal'], ['sFlagTime', 'flagTime'], ['sFlagHome', 'flagHome'], ['sAreaGoal', 'areaGoal'], ['sAreaTime', 'areaTime'], ['sAreaMove', 'areaMove'], ['sAreaArrow', 'areaArrow'], ['sFf', 'ff'], ['sSize', 'size'], ['sWins', 'wins'], ['sBots', 'bots'], ['sLevel', 'level'], ['sTarget', 'target'], ['sMap', 'map'], ['sCols', 'cols'], ['sRows', 'rows'], ['sTime', 'time'], ['sTheme', 'theme'], ['sWeather', 'weather'], ['sGift', 'gift'], ['sGiftTime', 'giftTime'], ['sGiftChance', 'giftChance'], ['sGroundItems', 'groundItems'], ['sShift', 'shift'], ['sShiftTime', 'shiftTime']]) {
   handlers[act] = (v) => {
     const o = savedSingle, n = o[key] = JSON.parse(v); if (key === 'snipers') o.mortars = Math.min(o.mortars, botCount(o) - n); else if (key === 'mortars') o.snipers = Math.min(o.snipers, botCount(o) - n); // both together not more than there are bots
     prefs.set('single', savedSingle); drawSingle(); };
 }
 handlers.startSingle = () => {
   const o = savedSingle;
-  startWorker({ bots: Array.from({ length: botCount(o) }, (_, i) => [o.level, i < o.snipers ? TANK_SNIPER : i < o.snipers + o.mortars ? TANK_MORTAR : 0]), opt: { mode: o.mode, tanks: o.tanks, wins: o.wins, level: o.level, ff: hasTeams(o.mode) && o.ff, flagGoal: o.flagGoal, flagTime: o.flagTime, flagHome: o.flagHome, areaGoal: o.areaGoal, areaTime: o.areaTime, areaMove: o.areaMove, areaArrow: o.areaArrow, time: o.time, target: o.target, map: o.map, cols: o.cols, rows: o.rows, rules: saved.rules, theme: o.theme, weather: o.weather, gift: o.gift, giftTime: o.giftTime, giftChance: o.giftChance, groundItems: o.groundItems, shift: o.shift, shiftTime: o.shiftTime } }, 'single');
+  startWorker({ bots: Array.from({ length: botCount(o) }, (_, i) => [o.level, i < o.snipers ? TANK_SNIPER : i < o.snipers + o.mortars ? TANK_MORTAR : 0]), opt: { mode: o.mode, start: o.start, tanks: o.tanks, wins: o.wins, level: o.level, ff: hasTeams(o.mode) && o.ff, flagGoal: o.flagGoal, flagTime: o.flagTime, flagHome: o.flagHome, areaGoal: o.areaGoal, areaTime: o.areaTime, areaMove: o.areaMove, areaArrow: o.areaArrow, time: o.time, target: o.target, map: o.map, cols: o.cols, rows: o.rows, rules: saved.rules, theme: o.theme, weather: o.weather, gift: o.gift, giftTime: o.giftTime, giftChance: o.giftChance, groundItems: o.groundItems, shift: o.shift, shiftTime: o.shiftTime } }, 'single');
 };
 
 // ---------------------------------------------------------------- rooms: open, find, connect
@@ -503,13 +506,13 @@ function drawRoom() {
   listed = slots;
   const st = (label, key, options) => stepper(T(label), 'opt_' + key, options, opt[key], host);
   $('roomOpts').innerHTML = st('kind', 'mode', named(T('kinds'))) + mapPicker((k) => 'opt_' + k, opt, host) + tankRows((k) => 'opt_' + k, opt, host) + themeStepper('opt_theme', opt.theme, host) + weatherStepper('opt_weather', opt.weather, host) + giftRows((k) => 'opt_' + k, opt, host) + shiftRows((k) => 'opt_' + k, opt, host) +
-    (teams ? st('split', 'pick', [[0, T('splitPick')], [1, T('splitAuto')]]) : '') + (teams || pairs ? st('ff', 'ff', [[false, T('off')], [true, T('on')]]) : '') +
+    (teams ? st('split', 'pick', [[0, T('splitPick')], [1, T('splitAuto')]]) : '') + startRow((k) => 'opt_' + k, opt, host) + (teams || pairs ? st('ff', 'ff', [[false, T('off')], [true, T('on')]]) : '') +
     (endless(opt.mode) ? endlessRows((k) => 'opt_' + k, opt, host) + endlessNote(opt.mode) : cupOn ? st('winsLabel', 'wins', WINS()) + st('fillLevel', 'level', named(T('levels'))) + (opt.tanks ? '' : st('fillTank', 'fillTank', named([...T('tanks'), T('mixed')]))) + cupNote(opt.wins) : st('time', 'time', TIME_OPTIONS()) +
     st('target', 'target', TARGETS.map(n => [n, targetText(n, teams || players.length === 2)])));
   $('roomOpts').insertAdjacentHTML('beforeend', host ? rulesButton() : rulesList(opt.rules));
   drawPreview($('roomOpts').querySelector('.maps'), opt);
 }
-for (const key of ['map', 'cols', 'rows', 'theme', 'weather', 'mode', 'pick', 'ff', 'time', 'target', 'wins', 'level', 'flagGoal', 'flagTime', 'flagHome', 'areaGoal', 'areaTime', 'areaMove', 'areaArrow', 'gift', 'giftTime', 'giftChance', 'groundItems', 'shift', 'shiftTime', 'tanks', 'fillTank']) {
+for (const key of ['map', 'cols', 'rows', 'theme', 'weather', 'mode', 'pick', 'ff', 'time', 'target', 'wins', 'level', 'flagGoal', 'flagTime', 'flagHome', 'areaGoal', 'areaTime', 'areaMove', 'areaArrow', 'gift', 'giftTime', 'giftChance', 'groundItems', 'shift', 'shiftTime', 'tanks', 'start', 'fillTank']) {
   handlers['opt_' + key] = (v) => {
     const value = { [key]: JSON.parse(v) };
     prefs.set('roomOpt', Object.assign(savedRoom, value));
@@ -759,7 +762,7 @@ function step(d) {
 }
 handlers.prev = () => step(-1); handlers.next = () => step(1);
 
-let raised = 0, high = null; // mortar mode: how far the camera has risen (0..1), and to where
+let raised = 0, high = null, aimed = 0; // mortar mode, or a sniper that aims: how far the camera has risen (0..1), and to where; direction of the aim
 /** Middle of the close view. The camera glides when it changes to another tank. */
 function camera(st, id, dt, dead) {
   const [W, H] = R.mapSize(), k0 = viewOf(typeOf(myId)), [vw, vh] = viewSize(k0), t = st.tanks[id] || [W / 2, H / 2];
@@ -774,7 +777,12 @@ function camera(st, id, dt, dead) {
   // mortar mode: the camera rises until everything that the mortar reaches is on the screen
   const own = id === myId && t[3] && t[11] > 0, [w1, h1] = viewSize(1);
   if (own) { high = modeView({ x: t[0], y: t[1], a: t[2] }, W, H, w1, h1); if (st.tut) high.cy -= 0.1 * h1 * high.k; } // below the box with the task
-  raised += ((own ? t[11] : 0) - raised) * Math.min(1, dt * 8);
+  // sniper tank: while it aims the view grows and moves in the direction of the barrel
+  if (id === myId && t[3] && t[9] > 0) aimed = t[2];
+  if (typeOf(myId) === TANK_SNIPER) {
+    if (id === myId && t[3] && raised + t[9] > 0) { high = aimView(t[0], t[1], aimed, W, H, w1, h1); if (st.tut) high.cy -= 0.17 * h1 * high.k; }
+    raised = Math.max(0, Math.min(1, raised + (id === myId && t[3] && t[9] > 0 ? dt / Math.max(C.sniper_zoom, 0.01) : -dt / Math.max(C.sniper_zoom_back, 0.01))));
+  } else raised += ((own ? t[11] : 0) - raised) * Math.min(1, dt * 8);
   if (raised < 0.004 || !high) { raised = own ? raised : 0; return { cx: focus.c[0], cy: focus.c[1], w: vw, h: vh, w0: vw }; }
   const e = raised * raised * (3 - 2 * raised), mid = (a, b) => a + (b - a) * e;
   return { cx: mid(focus.c[0], high.cx), cy: mid(focus.c[1], high.cy), w: mid(vw, w1 * high.k), h: mid(vh, h1 * high.k), w0: vw };

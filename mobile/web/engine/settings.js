@@ -36,6 +36,8 @@ export const C = {
   // sniper tank: shares of the normal tank's speed, view and turning speed (while it aims); seconds it aims and loads; its bullet
   sniper_speed: 0.85, sniper_view: 1.3, sniper_turn: 0.15, sniper_aim: 1.25, sniper_reload: 1,
   sniper_bullet: 450, sniper_bullet_r: 1.8, sniper_pierce: 2, sniper_bounces: 1,
+  // while it aims: how large the view is, how far it moves in the direction of the barrel (share of the view), seconds to get there and back
+  sniper_aim_view: 1.6, sniper_ahead: 0.2, sniper_zoom: 0.4, sniper_zoom_back: 0.5,
   // mortar tank outside of its mode: view and speed as shares of the normal tank's; its shots: seconds between two, how far off at most, speed
   mortar_view: 0.75, mortar_speed: 1, mortar_rate: 1.5, mortar_spread: 12 * DEG, mortar_bullet: 110,
   // in its mode: seconds to set up and to fold up; angle, nearest and furthest cell of the sector; diameter and speed of the target circle;
@@ -74,3 +76,11 @@ export function viewCenter(x, y, W, H, vw = VIEW_W, vh = VIEW_H, k = 1) {
   const axis = (v, len, view, m) => len + 2 * m <= view ? len / 2 : Math.min(len + m - view / 2, Math.max(view / 2 - m, v));
   return [axis(x, W, vw, 160 * k), axis(y, H, vh, 25 * k)];
 }
+/** What a sniper tank at (x, y) that aims in direction a sees: { cx, cy, k }, k times the view vw x vh of a normal tank. */
+export function aimView(x, y, a, W, H, vw, vh) {
+  const k = Math.max(C.sniper_view, C.sniper_aim_view), w = vw * k, h = vh * k;
+  const [cx, cy] = viewCenter(x + Math.cos(a) * C.sniper_ahead * w, y + Math.sin(a) * C.sniper_ahead * h, W, H, w, h, k);
+  return { cx, cy, k };
+}
+// Where the teams start (opt.start): mixed, every team in one group, every team along the left or right border of the map.
+export const START_MIXED = 0, START_GROUP = 1, START_BORDER = 2;

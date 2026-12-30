@@ -323,6 +323,10 @@ A separate, self-contained version for phones; the Python version does not chang
   weapons from power-ups work as with the normal tank. The bullet (`K_SNIPE` 6) moves with `stepPierce`: goes through `sniper_pierce` inner walls, always bounces off the
   outer ones, after a bounce goes through nothing; it starts inside the tank. The state's tanks have two more fields: aiming (s) and loading (s, sniper only); fx kind
   `pierce`. Its view is larger (`viewOf`: camera, preview, `inView`, bots). Bots: `snipe`, `keepAim`, `retreat` in `bot.js`. Only the shooter's phone draws the path.
+  While it aims the view is `aimView` (`settings.js`; camera in `app.js` with `raised`/`high` like the mortar, `inView` for bots). Walls and tanks share `b.pierce`: a tank that is hit uses up one,
+  the tank hit with the last one stops the bullet (`moveBullet`).
+- **Start of the teams:** option `start` (`START_MIXED` 0, `START_GROUP` 1, `START_BORDER` 2, the default) in the team game, the 2v2 tournament and holding an area with teams (there only at the
+  start of the match; `Area.middle` then picks a first area with equal ways). `spawnTeams` in `game.js`; `sideSwap` changes every round. The parity test uses 0.
 - **Mortar tank:** `engine/mortar.js` (geometry: sector, target circle, flight, `modeView` = what the camera shows; used by game, bots and page) and `toggleMode`/`updateMode`/
   `updateShells` in `game.js`. Message `mode` (the button) sets it up or folds it up: tank fields `want`, `dug` (0..1), `tx`, `ty`; `fixed(t)`: no driving or turning, the input moves the
   circle; `ready(t)`: fires. `game.shells` is separate from the bullets (they hit nothing on the way) and ends in `blast()` with `mortar_blast`. A mortar's entry in the state's tanks has four more
@@ -409,6 +413,10 @@ A separate, self-contained version for phones; the Python version does not chang
   owner's 2 s more than the normal tank) and drives a little more slowly. Opponents see only a small light at the barrel. Weapons from power-ups work as usual, without aiming.
   After the shot the shooter's own screen jumps back and trembles clearly (`recoil` in `render.js`, switch "screen shake"). The shot is a dry crack with a dark tail; a deeper, longer one with an echo sounded like an empty drum to the owner and was taken back. Everything
   can be changed in the rules. Look: longer, thinner barrel, a little wider at its end.
+- Sniper, added later: while it aims the view grows to 1.6 times the normal one in 0.4 s and moves a bit forward, back in 0.5 s after the shot. Its bullet goes through tanks too, two walls or
+  tanks together: a bullet that met no wall hits two tanks one behind the other, the second one stops it. A shield stops it, teammates without friendly fire cost nothing, nothing after a bounce.
+- Teams start together, not mixed: an option, by default along the left and the right border so that mortars get no advantage on small maps; the tanks fill the column at the border first, then
+  the one behind it, like a matrix; the teams change sides every round. Also in the 2v2 tournament; in holding an area only at the start, not when a hit tank comes back.
 - Mortar tank: weak outside of its mode (view 25% smaller, one slow and inaccurate shot in 1.5 s), drives as fast as the normal tank. A button above the fire button sets it up in 2 s: feet on
   four sides like a crane, the barrel rises; it can neither drive nor turn but can be hit; the same button folds it up (1 s), as long as the mode lasts every press of fire is a shell.
   Reach: a sector of 75 degrees in front, 3 to 12 cells (not close, like the mortar of Clash of Clans); the camera rises until all of it is visible and everybody in that view is seen except

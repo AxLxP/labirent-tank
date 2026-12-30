@@ -18,7 +18,7 @@ import { ready, fixed, reach, moveTarget, firstTarget, modeView, flight } from '
 import { PARTS as ALL_PARTS, place, moved, resized, sizeOf, overlapping, bandPath } from '../web/controls.js';
 import { generate, generateMirrored, Rng } from '../web/engine/maze.js';
 import * as F from '../web/engine/physics.js';
-import { FLAG, AREA, AREA_TEAMS, TANK_SNIPER, TANK_MORTAR, TANK_COUNT, K_NORMAL, K_SNIPE, C, SLOTS, MAPS, CUSTOM, VIEW_W, VIEW_H, viewCenter, PW_NONE, PW_INVIS, PW_SHIELD } from '../web/engine/settings.js';
+import { aimView, FLAG, AREA, AREA_TEAMS, TANK_SNIPER, TANK_MORTAR, TANK_COUNT, K_NORMAL, K_SNIPE, C, SLOTS, MAPS, CUSTOM, VIEW_W, VIEW_H, viewCenter, PW_NONE, PW_INVIS, PW_SHIELD } from '../web/engine/settings.js';
 
 const fx = JSON.parse(fs.readFileSync(new URL('fixtures.json', import.meta.url)));
 const lcg = (s) => () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
@@ -28,7 +28,7 @@ let count = 0;
 const only = process.argv[2] || '';
 function test(name, f) { if (!name.includes(only)) return; const t = performance.now(); f(); count++; console.log('ok', name, Math.round(performance.now() - t) + ' ms'); }
 
-function pcGame(seed) { const g = new Game(); g.vision = false; g.plansPerTick = Infinity; g.rng.random = lcg(seed); return g; }
+function pcGame(seed) { const g = new Game(); g.opt.start = 0; g.vision = false; g.plansPerTick = Infinity; g.rng.random = lcg(seed); return g; }
 /** A match with bots of these levels, already playing. */
 function match({ levels, map = 0, team = false, seed = 1, time = 0 }) {
   const g = new Game({ random: lcg(seed) });
@@ -212,7 +212,7 @@ test('lobby: rights, settings, bots, teams, start and leaving', () => {
   const a = g.join('  A<b>li  '), b = g.join('Veli');
   assert.strictEqual(g.slots[a].name, 'Abli'); assert.strictEqual(g.host, a);
   g.message(b, { t: 'settings', v: { map: 2 } }); assert.strictEqual(g.opt.map, 1);
-  g.message(a, { t: 'settings', v: { map: 2, time: 'x', target: 3 } }); assert.deepStrictEqual(g.opt, { mode: 0, pick: 0, ff: false, time: 0, target: 3, map: 2, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, gift: 0, giftTime: 10, giftChance: 50, groundItems: true, shift: 0, shiftTime: 30, tanks: 0, cols: 36, rows: 22, rules: {} });
+  g.message(a, { t: 'settings', v: { map: 2, time: 'x', target: 3 } }); assert.deepStrictEqual(g.opt, { mode: 0, pick: 0, ff: false, time: 0, target: 3, map: 2, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, start: 2, gift: 0, giftTime: 10, giftChance: 50, groundItems: true, shift: 0, shiftTime: 30, tanks: 0, cols: 36, rows: 22, rules: {} });
   assert.deepStrictEqual([g.M.cols, g.M.rows], MAPS[2]);
   for (let i = 0; i < SLOTS + 1; i++) g.message(a, { t: 'addbot', v: 1 });
   assert.strictEqual(g.count(), SLOTS); assert.strictEqual(new Set(g.slots.map(s => s.color)).size, SLOTS); assert.strictEqual(g.join('late'), -1);
@@ -405,6 +405,40 @@ test('sniper bullet: through two walls, bounces once, off the outer walls always
   const r = lcg(9), m = new Game({ random: lcg(8) });
   for (let k = 0; k < 400; k++) { const b = { x: 20 + r() * (m.M.cols * 40 - 40), y: 20 + r() * (m.M.rows * 40 - 40), a: r() * 7 }; b.vx = Math.cos(b.a) * 900; b.vy = Math.sin(b.a) * 900; b.pierce = 5; b.inside = F.circleHitsWall(m.W, b.x, b.y, 1.8);
     for (let n = 0; n < 720; n++) { F.stepPierce(m.W, b, 1.8, 1 / 180); assert(b.x > 0 && b.y > 0 && b.x < m.M.cols * 40 && b.y < m.M.rows * 40); } }
+});
+test('sniper bullet and tanks: walls and tanks share the two, a shield stops it, teammates cost nothing', () => {
+  const fire = ({ walls = [], prep = () => {}, opt = {}, cells = [[5, 6], [9, 6], [13, 6], [17, 1]] }) => {
+    const g = room(24, 13, [[1, 6], ...cells]); Object.assign(g.opt, opt); g.nextItem = 1e9; g.slots[0].type = TANK_SNIPER; g.tanks[0].a = 0;
+    for (const c of walls) g.M.east[6 * 24 + c] = 1; g.setMaze(g.M); prep(g); g.fire(0); run(g, 4, () => g.tanks[0].cooldown > 0 && !g.bullets.length);
+    return cells.map((_, k) => g.tanks[k + 1].alive ? 1 : 0).join('');
+  };
+  assert.strictEqual(fire({}), '0011', 'two tanks, not the third'); assert.strictEqual(fire({ walls: [2] }), '0111', 'a wall and a tank');
+  assert.strictEqual(fire({ walls: [6] }), '0011', 'a tank and a wall; the next tank stops it'); assert.strictEqual(fire({ walls: [2, 3] }), '0111', 'two walls: the first tank is still hit');
+  assert.strictEqual(fire({ prep: g => { g.tanks[1].passive = PW_SHIELD; g.tanks[1].ptime = 99; } }), '1111', 'shield');
+  const team = (g) => { g.slots.forEach((x, k) => { if (x) x.team = k < 2 ? 0 : 1; }); };
+  assert.strictEqual(fire({ opt: { mode: 1, ff: false }, prep: team }), '1001', 'through a teammate'); assert.strictEqual(fire({ opt: { mode: 1, ff: true }, prep: team }), '0011', 'friendly fire');
+  C.sniper_pierce = 3; assert.strictEqual(fire({}), '0001'); C.sniper_pierce = 0; assert.strictEqual(fire({}), '0111'); C.sniper_pierce = 2;
+  // the usual bullet ends at the first tank
+  assert.strictEqual(fire({ prep: g => { g.slots[0].type = 0; } }), '0111');
+});
+test('sniper view while aiming: larger, moved forward, the tank and the edge of the map as usual', () => {
+  const W = 3360, H = 2160; for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8, v = aimView(1600, 1000, a, W, H, VIEW_W, VIEW_H); near(v.k, C.sniper_aim_view, 1e-9, 'size'); near(v.cx - 1600, Math.cos(a) * C.sniper_ahead * VIEW_W * v.k, 1e-6, 'forward'); assert(Math.abs(1600 - v.cx) < VIEW_W * v.k * 0.3 && Math.abs(1000 - v.cy) < VIEW_H * v.k * 0.3); }
+  const g = new Game({ random: lcg(2) }); g.opt.map = 4; g.newMaze(); const t = { x: 1000, y: 700, a: 0, aim: 0 }, at = 1000 + VIEW_W * 0.9; assert(!g.inView(t, at, 700, C.sniper_view)); t.aim = 1; assert(g.inView(t, at, 700, C.sniper_view)); assert(!g.inView(t, 1000 - VIEW_W * 0.55, 700, C.sniper_view), 'less behind it');
+});
+test('teams start together: borders column by column, groups, sides change, tournament, area', () => {
+  const make = (n0, n1, opt, seed = 5) => { const g = new Game({ random: lcg(seed) }); g.opt = { ...g.opt, mode: 1, map: 0, time: 0, target: 0, ...opt }; for (let k = 0; k < n0 + n1; k++) { g.addSlot('', 0); } g.slots.forEach((x, k) => { if (x) x.team = k < n0 ? 0 : 1; }); g.startMatch(); return g; };
+  const cols = (g, t) => g.slots.flatMap((x, k) => x && x.team === t ? [g.cellOf(g.tanks[k].x, g.tanks[k].y)] : []), distinct = (g) => { const l = [...cols(g, 0), ...cols(g, 1)].map(String); assert.strictEqual(new Set(l).size, l.length, 'two in one cell'); };
+  for (const [n, want] of [[1, 1], [3, 1], [9, 1], [12, 2], [16, 2]]) { // 9 rows: the first column fills before the second one begins
+    const g = make(n, n, {}); distinct(g); const left = cols(g, g.sideSwap), right = cols(g, 1 - g.sideSwap);
+    for (const [l, at] of [[left, c => c], [right, c => 13 - c]]) { const d = l.map(p => at(p[0])); assert.strictEqual(Math.max(...d), want - 1); assert.strictEqual(d.filter(c => c === 0).length, Math.min(9, n)); }
+    if (n === 3) assert.deepStrictEqual(left.map(p => p[1]).sort(), [1, 4, 7], 'spread over the border');
+    const before = g.sideSwap; g.newRound(); assert.strictEqual(g.sideSwap, 1 - before); distinct(g); assert(cols(g, before).every(p => p[0] > 6), 'other side');
+  }
+  distinct(make(31, 1, {})); distinct(make(31, 1, { start: 1 }));
+  for (let seed = 1; seed < 12; seed++) { const g = make(4, 4, { start: 1, map: 2 }, seed); distinct(g); const c = [0, 1].map(t => { const l = cols(g, t), d = F.bfs(g.M, ...l[0]); return [Math.max(...l.map(p => d[p[1] * 28 + p[0]])), Math.min(...cols(g, 1 - t).map(p => d[p[1] * 28 + p[0]]))]; }); assert(c.every(([own, other]) => own < other), 'group ' + c); }
+  for (const start of [1, 2]) for (let seed = 1; seed < 9; seed++) { const g = make(5, 5, { mode: AREA_TEAMS, map: 1, start }, seed); distinct(g); g.slots.forEach((x, k) => { if (x) { assert(g.tanks[k].alive && !g.area.inside(g.area.at, g.tanks[k].x, g.tanks[k].y)); if (start === 2) assert(cols(g, x.team).every(p => (p[0] < 10) === (x.team === g.sideSwap))); } }); }
+  const cup = new Cup({ random: lcg(3) }); cup.join('A'); cup.message(0, { t: 'settings', v: { mode: 3, map: 1 } }); cup.message(0, { t: 'start' }); cup.message(0, { t: 'next' }); run(cup, 0.1); const m = cup.matchOf(0); for (const t of [0, 1]) { const x = cols(m, t).map(p => p[0]); assert(x.length === 2 && x.every(v => v < 3) || x.every(v => v > 16), 'cup ' + x); }
+  assert(make(4, 4, { start: 0 }).sideSwap === undefined);
 });
 test('types of tanks: who chooses, what the match allows, sight', () => {
   const g = new Game({ random: lcg(2) }), a = g.join('A', 1), b = g.join('B', 9);

@@ -1,7 +1,7 @@
 // The game itself: tanks, bullets, power-ups, rounds, lobby and scoring. Runs only on the host's phone (host.js).
 // Port of labirent_tank/game.py + party.py; the parts that differ on purpose are marked "phone version".
 import {
-  C, SLOTS, MAPS, CUSTOM, BIG, mapCells, FLAG, AREA_TEAMS, isArea, hasTeams, input, VIEW_W, VIEW_H, viewCenter, THEME_COUNT, THEME_RANDOM, STORM_VIEW, isWeapon, ITEM_R, GATLING_R, BOMB_R, SHARD_R, MISSILE_R, MINE_R,
+  C, SLOTS, MAPS, CUSTOM, BIG, mapCells, FLAG, AREA_TEAMS, isArea, hasTeams, input, VIEW_W, VIEW_H, viewCenter, aimView, START_MIXED, START_BORDER, THEME_COUNT, THEME_RANDOM, STORM_VIEW, isWeapon, ITEM_R, GATLING_R, BOMB_R, SHARD_R, MISSILE_R, MINE_R,
   PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM, PW_BLAST, PW_COUNT,
   K_NORMAL, K_GATLING, K_SHARD, K_BOMB, K_MISSILE, K_BLAST, K_SNIPE, SNIPE_LIFE, TANK_SNIPER, TANK_MORTAR, TANK_COUNT, tankType, viewOf,
 } from './settings.js';
@@ -47,7 +47,7 @@ export class Game {
     this.score = this.slots.map(() => 0);
     this.bots = this.slots.map(() => null);
     this.host = -1; this.joinSeq = 0;
-    this.opt = { mode: 0, pick: 0, ff: false, time: 90, target: 10, map: 1, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, gift: 0, giftTime: 10, giftChance: 50, groundItems: true, shift: 0, shiftTime: 30, tanks: 0, cols: 36, rows: 22, rules: {} };
+    this.opt = { mode: 0, pick: 0, ff: false, time: 90, target: 10, map: 1, theme: 0, weather: false, flagGoal: 3, flagTime: 300, flagHome: true, areaGoal: 100, areaTime: 300, areaMove: 60, areaArrow: true, start: START_BORDER, gift: 0, giftTime: 10, giftChance: 50, groundItems: true, shift: 0, shiftTime: 30, tanks: 0, cols: 36, rows: 22, rules: {} };
     this.flags = null;       // phone version: capture the flag (flags.js)
     this.area = null;        // phone version: holding an area (area.js)
     this.teamScore = [0, 0]; this.inMatch = false; this.matchOver = false; this.duel = false;
@@ -129,8 +129,8 @@ export class Game {
   inView(t, x, y, k = 1) {
     if (!this.vision) return true;
     if (this.storm > 0.5 && hyp(x - t.x, y - t.y) > STORM_VIEW) return false;
-    if (ready(t)) {
-      const v = modeView(t, this.M.cols * C.cell_size, this.M.rows * C.cell_size, VIEW_W, VIEW_H);
+    if (ready(t) || t.aim > 0) {
+      const W = this.M.cols * C.cell_size, H = this.M.rows * C.cell_size, v = t.aim > 0 ? aimView(t.x, t.y, t.a, W, H, VIEW_W, VIEW_H) : modeView(t, W, H, VIEW_W, VIEW_H);
       return Math.abs(x - v.cx) <= VIEW_W * v.k / 2 && Math.abs(y - v.cy) <= VIEW_H * v.k / 2;
     }
     const [cx, cy] = viewCenter(t.x, t.y, this.M.cols * C.cell_size, this.M.rows * C.cell_size, VIEW_W * k, VIEW_H * k, k);
@@ -142,6 +142,7 @@ export class Game {
     const idx = [];
     for (let i = 0; i < SLOTS; i++) { this.tanks[i] = newTank(); if (this.part[i]) idx.push(i); }
     if (!idx.length) return;
+    if (this.opt.start !== START_MIXED && hasTeams(this.opt.mode) && !this.flags) { this.spawnTeams(idx); return; }
     if (this.live) { for (const i of idx) this.live.spawn(i); return; }
     const { cols, rows } = this.M, min = new Int32Array(cols * rows).fill(1 << 30), spots = [];
     let c = this.rng.range(cols), pick = [c, this.rng.range(rows)];
@@ -162,6 +163,33 @@ export class Game {
     });
   }
   /** A new tank i in the middle of a cell, facing one of the open sides. */
+  /** Every team together (opt.start); the teams change sides every round. */
+  spawnTeams(idx) {
+    const { cols, rows } = this.M, taken = new Set(), free = (k) => !taken.has(k) && !(this.area && this.area.inside(this.area.at, ...this.cellCenter([k % cols, Math.floor(k / cols)])));
+    this.sideSwap = this.sideSwap === undefined ? this.rng.range(2) : 1 - this.sideSwap;
+    const put = (list, cells) => { this.rng.shuffle(list); list.forEach((i, n) => { const k = cells[n % cells.length]; taken.add(k); if (this.live) this.live.putAt(i, k); else this.placeTank(i, [k % cols, Math.floor(k / cols)]); }); };
+    const teams = [0, 1].map(t => idx.filter(i => this.slots[i].team === t));
+    if (this.opt.start === START_BORDER) {
+      const all = Array.from({ length: rows }, (_, r) => r * cols), mean = (d, c) => all.reduce((s, k) => s + d[k + c], 0) / rows;
+      if (this.area) this.area.middle(d => mean(d, 0), d => mean(d, cols - 1));
+      teams.forEach((list, t) => { // fills the column at the border, then the one behind it and so on; what does not fill a column is spread over it
+        const cells = [], right = t !== this.sideSwap;
+        for (let c = 0; c < cols && cells.length < list.length; c++) {
+          const all = Array.from({ length: rows }, (_, r) => r * cols + (right ? cols - 1 - c : c)).filter(free), n = Math.min(all.length, list.length - cells.length);
+          for (let q = 0; q < n; q++) cells.push(all[Math.floor((q + 0.5) * all.length / n)]);
+        }
+        put(list, cells);
+      });
+      return;
+    }
+    // one group each, around two cells far away from each other
+    const all = Array.from({ length: cols * rows }, (_, k) => k), pickOf = (l) => l[this.rng.range(l.length)], dist = (k) => F.bfs(this.M, k % cols, Math.floor(k / cols));
+    const edge = dist(pickOf(all)), far = (d, share) => { const most = d.reduce((a, b) => Math.max(a, b), 0); return pickOf(all.filter(k => d[k] >= most * share)); };
+    const a = dist(far(edge, 1)), b = dist(far(a, 0.9)), ways = this.sideSwap ? [b, a] : [a, b], first = (d) => d.indexOf(0);
+    if (this.area) this.area.middle(d => d[first(a)], d => d[first(b)]);
+    // every cell belongs to the group that is nearer, so that big teams do not mix
+    teams.forEach((list, t) => put(list, all.filter(free).map(k => [ways[t][k] + (ways[1 - t][k] < ways[t][k] ? 1e6 : 0), k]).sort((p, q) => p[0] - q[0] || p[1] - q[1]).slice(0, Math.max(1, list.length)).map(p => p[1])));
+  }
   placeTank(i, s) {
     const [x, y] = this.cellCenter(s), dirs = DIRS.filter(([dc, dr]) => this.open(s[0], s[1], dc, dr)).map(([dc, dr]) => Math.atan2(dr, dc));
     this.tanks[i] = newTank(x, y, dirs.length ? dirs[this.rng.range(dirs.length)] : 0, true);
@@ -505,7 +533,10 @@ export class Game {
         if (dx * dx + dy * dy >= rr || !this.canDamage(b.owner, i)) continue;
         if (b.kind === K_BOMB) { this.hitTank(i, b.owner); this.explodeBomb(b); return false; }
         if (b.kind === K_BLAST) { this.blastTank(b, i); return false; }
-        if (this.hitTank(i, b.owner)) return false;
+        if (this.hitTank(i, b.owner)) {
+          if (!snipe || t.alive || b.pierce < 2) return false; // a shield stops it
+          b.pierce--; // the sniper's bullet flies on: tanks count like walls
+        }
         break;
       }
     }
@@ -864,7 +895,7 @@ export class Game {
         cols: int(o.cols / 2, MAPS[0][0] / 2, MAPS[CUSTOM - 1][0] / 2) * 2, rows: int(o.rows, MAPS[0][1], MAPS[CUSTOM - 1][1]), rules: cleanRules(o.rules), // even: half of it is mirrored
         theme: int(o.theme, 0, THEME_RANDOM), weather: !!o.weather, flagGoal: int(o.flagGoal, 1, 20), flagTime: int(o.flagTime, 60, 1800), flagHome: !!o.flagHome,
         areaGoal: int(o.areaGoal, 1, 1000), areaTime: int(o.areaTime, 60, 1800), areaMove: int(o.areaMove, 0, 600), areaArrow: !!o.areaArrow,
-        gift: int(o.gift, 0, 2), giftTime: int(o.giftTime, 1, 300), giftChance: int(o.giftChance, 1, 100), groundItems: !!o.groundItems, shift: int(o.shift, 0, SHIFT_RANDOM), shiftTime: int(o.shiftTime, 5, 600), tanks: int(o.tanks, 0, TANK_COUNT) };
+        gift: int(o.gift, 0, 2), giftTime: int(o.giftTime, 1, 300), giftChance: int(o.giftChance, 1, 100), groundItems: !!o.groundItems, shift: int(o.shift, 0, SHIFT_RANDOM), shiftTime: int(o.shiftTime, 5, 600), start: int(o.start, 0, START_BORDER), tanks: int(o.tanks, 0, TANK_COUNT) };
       if (JSON.stringify([mapCells(this.opt), this.opt.rules]) !== before) { applyRules(this.opt.rules); this.newMaze(); this.broadcast(this.mazeMsg()); }
     } else if (m.t === 'addbot') this.addSlot('', int(m.v, 0, BOT_LEVELS.length - 1), m.k);
     else if (m.t === 'rmbot') { if (s && s.bot >= 0) this.leave(m.s); return; }
