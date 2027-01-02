@@ -69,10 +69,13 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
     - **Sniper tank, weapons** (owner): explosive bullets, frag bomb ("the bullet that scatters"), gatling and the like become part of its own way of
       shooting: it fires them as it fires its own bullet, through 2 walls and with 1 bounce
     - **Sniper tank, passives** (owner): stay as they are, used as usual; he is open to proposals for special ones
+    - **Decided by the owner:** explosive bullets, frag bomb and gatling go through walls and tanks exactly like the sniper's own bullet
+      (walls and tanks share the 2, so each of them can hit two tanks one behind the other); an explosive bullet explodes at every tank it hits
     - Questions and proposals (not decided):
-      - explosive: flies through the walls without exploding, explodes at the first tank or where its way ends; 3 shots instead of 5
-      - frag bomb: scatters at the first tank or where its way ends, or earlier when fire is pressed again; the pieces are as today
-      - gatling: aims once, then a burst of about 8 bullets while it still turns slowly; every bullet goes through 2 walls or tanks
+      - explosive: does not explode at the walls it goes through, but where its way ends; 3 shots instead of 5
+      - frag bomb: hits the first tank and flies on, scatters once: at the second tank or where its way ends, or earlier when fire is pressed again;
+        the pieces are as today
+      - gatling: aims once, then a burst of about 8 bullets while it still turns slowly
       - laser: aims like its own shot, with the large view; missile and mine: as today
       - aim line: nothing to do, it already shows the path through the walls while the sniper drives
       - new: "quick aim" (for a while it aims in half the time)
