@@ -74,7 +74,7 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
       - frag bomb: scatters at the first tank or where its way ends, or earlier when fire is pressed again; the pieces are as today
       - gatling: aims once, then a burst of about 8 bullets while it still turns slowly; every bullet goes through 2 walls or tanks
       - laser: aims like its own shot, with the large view; missile and mine: as today
-      - aim line: for the sniper always visible, also while it drives
+      - aim line: nothing to do, it already shows the path through the walls while the sniper drives
       - new: "quick aim" (for a while it aims in half the time)
     - **Mortar tank** (owner's example): explosive bullets make it fire explosive shells
   - Balancing all types is done together with the owner's own default values (section 4)
