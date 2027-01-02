@@ -1,5 +1,5 @@
 // The app on every phone: menus, connection to the game (host.js), and the game screen (camera, HUD, spectating).
-import { FLAG, AREA, AREA_TEAMS, isArea, hasTeams, THEME_RANDOM, SLOTS, MANY, C, MAPS, CUSTOM, mapCells, VIEW_W, VIEW_H, viewCenter, aimView, START_BORDER, K_SNIPE, viewOf, tankType, TANK_COUNT, TANK_SNIPER, TANK_MORTAR, PW_INVIS } from './engine/settings.js';
+import { FLAG, AREA, AREA_TEAMS, isArea, hasTeams, THEME_RANDOM, SLOTS, MANY, C, MAPS, CUSTOM, mapCells, VIEW_W, VIEW_H, viewCenter, aimView, START_BORDER, K_MISSILE, snipes, viewOf, tankType, TANK_COUNT, TANK_SNIPER, TANK_MORTAR, PW_INVIS } from './engine/settings.js';
 import { modeView } from './engine/mortar.js';
 import { RULES, ruleOf, applyRules, cleanRules } from './engine/rules.js';
 import { generate, buildWalls, Rng } from './engine/maze.js';
@@ -600,7 +600,7 @@ function onShown(a, b) {
   if (lastFx < 0) lastFx = b.fx.reduce((n, f) => Math.max(n, f[0]), 0);
   for (const f of b.fx) if (f[0] > lastFx) { lastFx = f[0]; effect(f); }
   if (a && a.maze === b.maze && !a.storm && b.storm) feedLine('<b>' + T('storms')[stormName(R.theme())] + '</b>');
-  if (a && a.maze === b.maze) for (const c of changes(a, b)) happened(c, b);
+  if (a && a.maze === b.maze) for (const c of changes(a, b, (i) => typeOf(i) === TANK_SNIPER)) happened(c, b);
 }
 const mix = (a, b, k) => a + (b - a) * k;
 function sample(now) {
@@ -645,10 +645,11 @@ function shakeAt(x, y, size) { if (focus) R.shake(size * (1 - Math.hypot(x - foc
 
 function happened({ what, x, y, owner, bullet, angle, phase }, st) {
   if (what === 'shot') {
-    soundAt(['shot', 'gatling', '', 'shot', 'missile', 'shot', 'snipe'][bullet], x, y, bullet === 1 ? 0.45 : 0.7);
+    const sniper = typeOf(owner) === TANK_SNIPER && bullet !== K_MISSILE;
+    soundAt(sniper && bullet !== 1 ? 'snipe' : ['shot', 'gatling', '', 'shot', 'missile', 'shot', 'snipe'][bullet], x, y, bullet === 1 ? 0.45 : 0.7);
     R.flash(x, y, angle, bullet === 1 ? 0.8 : 1.3);
-    if (owner === myId) vibrate(bullet === 1 ? 10 : bullet === K_SNIPE ? 45 : 18);
-    if (owner === myId && bullet === K_SNIPE) R.recoil(angle, 12);
+    if (owner === myId) vibrate(bullet === 1 ? 10 : sniper ? 45 : 18);
+    if (owner === myId && sniper) R.recoil(angle, bullet === 1 ? 4 : 12);
   } else if (what === 'bounce') { soundAt('bounce', x, y, 0.35); R.sparks(x, y, owner); }
   else if (what === 'laser') { soundAt('laser', x, y, 0.9); if (owner === myId) vibrate(40); }
   else if (what === 'shell') { soundAt('mortar', x, y, 0.9); R.burst(x, y, ['#8a8a8a', '#c9c4b8', '#5d5d5d'], 9, 45); if (owner === myId) { vibrate(35); R.shake(4); } }
@@ -940,7 +941,7 @@ function hud(st, dead) {
   if (shown.mode !== button) { shown.mode = button; $('mode').className = button; }
   if (dug > 0 && dug < 1) $('mode').style.setProperty('--p', Math.round(dug * 100) + '%');
   $('fire').classList.toggle('off', dug > 0 && !(me[12] && dug >= 1));
-  const load = !me[3] || (weapon && !me[9] && !dug) ? 0 : me[9] ? 1 - me[9] / C.sniper_aim : me[10] ? Math.max(0, 1 - me[10] / wait) : 0, ring = Math.round(load * 50) * 2 + (me[9] ? 'a' : '');
+  const load = !me[3] || (weapon && !me[9] && !dug && !(typeOf(myId) === TANK_SNIPER && snipes(weapon))) ? 0 : me[9] ? R.aimShare(me) : me[10] ? Math.max(0, 1 - me[10] / wait) : 0, ring = Math.round(load * 50) * 2 + (me[9] ? 'a' : '');
   if (shown.ring !== ring) { shown.ring = ring; $('fire').style.setProperty('--p', parseInt(ring) + '%'); $('fire').classList.toggle('aims', !!me[9]); $('fire').classList.toggle('loads', !me[9] && load > 0); }
   const swap = (st.swap || []).find(x => x[0] === myId);
   put('swap', swap && me[3] && !paused ? `&#8644;<img src="${R.iconUrl(swap[1])}" alt="">` : '');

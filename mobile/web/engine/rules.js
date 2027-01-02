@@ -9,7 +9,7 @@ export const RULES = {
   tank: [['tank_speed', 40, 250, 5], ['tank_back_ratio', 0.3, 1.5, 0.1], ['turn_speed', 60, 400, 5, DEG], ['tank_r', 6, 14, 0.25], ['fire_cooldown', 0.05, 2, 0.05],
     ['start_time', 0.2, 5, 0.2], ['round_over_time', 1, 10, 0.5]],
   bullet: [['bullet_speed', 50, 400, 10], ['bullet_life', 1, 30, 0.5], ['max_bounces', 0, 30, 1], ['max_bullets', 1, 20, 1], ['bullet_r', 1, 6, 0.2]],
-  sniper: [['sniper_speed', 0.3, 1.5, 0.05], ['sniper_view', 1, 2, 0.1], ['sniper_aim_view', 1, 3, 0.1], ['sniper_ahead', 0, 0.35, 0.05], ['sniper_zoom', 0, 2, 0.1], ['sniper_zoom_back', 0, 2, 0.1], ['sniper_aim', 0, 5, 0.25], ['sniper_turn', 0, 1, 0.05], ['sniper_reload', 0, 10, 0.25],
+  sniper: [['sniper_speed', 0.3, 1.5, 0.05], ['sniper_view', 1, 2, 0.1], ['sniper_aim_view', 1, 3, 0.1], ['sniper_ahead', 0, 0.35, 0.05], ['sniper_zoom', 0, 2, 0.1], ['sniper_zoom_back', 0, 2, 0.1], ['sniper_blast', 1, 20, 1], ['sniper_burst', 1, 40, 1], ['sniper_burst_rate', 0.05, 0.5, 0.05], ['sniper_aim', 0, 5, 0.25], ['sniper_turn', 0, 1, 0.05], ['sniper_reload', 0, 10, 0.25],
     ['sniper_bullet', 100, 900, 25], ['sniper_bullet_r', 1, 4, 0.2], ['sniper_pierce', 0, 10, 1], ['sniper_bounces', 0, 10, 1]],
   mortar: [['mortar_speed', 0.3, 1.5, 0.05], ['mortar_view', 0.5, 2, 0.05], ['mortar_rate', 0.1, 5, 0.1], ['mortar_spread', 0, 45, 1, DEG], ['mortar_bullet', 50, 400, 10],
     ['mortar_setup', 0, 10, 0.25], ['mortar_pack', 0, 10, 0.25], ['mortar_reload', 0, 15, 0.25], ['mortar_min', 0, 10, 0.5], ['mortar_max', 2, 30, 1], ['mortar_angle', 15, 180, 5, DEG], ['mortar_sight', 0.75, 3, 0.05],

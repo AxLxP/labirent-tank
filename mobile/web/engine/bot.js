@@ -5,7 +5,7 @@
 // seen for a while. When a player leaves the area it first goes to where it last saw them.
 import {
   C, TICK_RATE, input, VIEW_W, VIEW_H, isWeapon, GATLING_R, BOMB_R, MISSILE_R, MINE_R,
-  PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SPEED, PW_INVIS, PW_BLAST, K_MISSILE, K_BLAST, K_SNIPE, SNIPE_LIFE, viewOf,
+  PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SPEED, PW_INVIS, PW_BLAST, K_MISSILE, K_BLAST, SNIPE_LIFE, snipes, viewOf,
 } from './settings.js';
 import { steer } from './steer.js';
 import { fixed, ready, reach, intoSector, flight } from './mortar.js';
@@ -131,7 +131,8 @@ export class Bot {
   /** Returns [input, fire]. */
   decide(g, me, pl, dt) {
     this.job = g.live ? g.live.job(this, me) : null;
-    if (me.weapon !== PW_NONE) {
+    const own = me.weapon === PW_NONE || (this.sniper && snipes(me.weapon) && !(me.weapon === PW_FRAG && !me.ammo)); // also a power-up that a sniper tank fires in its own way
+    if (!own) {
       const r = this.useWeapon(g, me, pl, dt);
       if (r) return r;
       // waiting for ideal conditions, but the target is in sight and close: use it anyway
@@ -142,14 +143,14 @@ export class Bot {
       }
     }
     if (this.mortar && me.weapon === PW_NONE && !this.onTheWay(g, me)) { const r = this.digIn(g, me, pl); if (r) return r; }
-    if (this.job && this.job.urgent && this.visible && me.weapon === PW_NONE && dist(me, pl) > 1.2 * C.cell_size) { // on the way with the flag: fires while driving
+    if (this.job && this.job.urgent && this.visible && own && dist(me, pl) > 1.2 * C.cell_size) { // on the way with the flag: fires while driving
       this.aiming = false; this.solSince = -1;
       const ok = !this.sniper && me.cooldown <= 0 && this.t >= this.nextFire && g.countNormal(this.id) < C.max_bullets - 1
         && F.simShot(g.W, this.shotArgs(g, me, pl, { speed: this.mortar ? C.mortar_bullet : C.bullet_speed, r: C.bullet_r, life: C.bullet_life, tol: 0 }), me.x, me.y, me.a) >= 0;
       if (ok) this.nextFire = this.t + C.fire_cooldown + this.lvl.gap + this.lvl.react;
       return [this.move(g, me, pl, dt), ok];
     }
-    if (this.visible && me.weapon === PW_NONE) {
+    if (this.visible && own) {
       const r = this.sniper ? this.snipe(g, me, pl, dt) : this.shoot(g, me, pl, { speed: this.mortar ? C.mortar_bullet : C.bullet_speed, r: C.bullet_r, life: C.bullet_life, tol: 0 }, false);
       if (r) return r;
     } else { this.aiming = false; this.solSince = -1; }
@@ -215,12 +216,14 @@ export class Bot {
     const lead = Math.min(wait, this.lvl.lead), S = this.shotArgs(g, me, pl, { speed: C.sniper_bullet, r: C.sniper_bullet_r, life: SNIPE_LIFE, tol: 0 });
     S.barrel = C.tank_r - C.sniper_bullet_r; S.pierce = C.sniper_pierce; S.maxB = Math.min(this.lvl.maxBounce, C.sniper_bounces);
     S.tx += this.pvx * lead; S.ty += this.pvy * lead; S.lead -= lead;
+    if (me.weapon === PW_LASER) return dist(me, pl) < C.laser_max_len * 0.95 ? Math.atan2(S.ty - me.y, S.tx - me.x) : null; // no wall is in its way
     const fly = Math.min(S.lead, hyp(S.tx - me.x, S.ty - me.y) / S.speed), a = Math.atan2(S.ty + S.tvy * fly - me.y, S.tx + S.tvx * fly - me.x);
     return F.simShot(g.W, S, me.x, me.y, a) >= 0 ? a : F.planShot(g.W, S, me.x, me.y, me.a, step, kmax);
   }
   /** Turns exactly to an angle; rate: share of the turning speed that it has now. */
   turnExact(me, ang, rate = 1) { return input(0, F.clamp(F.normAngle(ang - me.a) / (turnStep() * (rate || 1)), -1, 1)); }
   snipe(g, me, pl, dt) {
+    if (me.weapon === PW_BLAST && dist(me, pl) < C.blast_tank_r + C.tank_hit_r + 10) return [{ ...this.turnToward(me, Math.atan2(pl.y - me.y, pl.x - me.x)), m: -1 }, false]; // the explosion would reach it
     if (me.cooldown > 0 || this.t < this.nextFire) {
       this.aiming = false; this.solSince = -1;
       const p = this.lvl.smart && !this.job && this.retreat(g, me, pl);
@@ -236,6 +239,7 @@ export class Bot {
     if (!this.aiming) { this.solSince = -1; return null; }
     if (this.solSince < 0) this.solSince = this.t;
     if (Math.abs(F.normAngle(this.aimAng - me.a)) > 0.02 || this.t - this.solSince < this.lvl.react) return [this.turnExact(me, this.aimAng), false];
+    this.bombMin = Infinity;
     this.nextFire = this.t + C.sniper_aim + C.sniper_reload + this.lvl.gap;
     return [input(), true];
   }
@@ -375,7 +379,7 @@ export class Bot {
       if (b) {
         const dP = at ? dist(b, at) : Infinity;
         // smart bots detonate once the bomb passes its closest point and moves away
-        const trigger = dP < 40 || (this.lvl.smart && this.bombMin < 90 && dP > this.bombMin + 10);
+        const trigger = (dP < 40 && !b.snipe) || (this.lvl.smart && this.bombMin < 90 && dP > this.bombMin + 10);
         if (dP < this.bombMin) this.bombMin = dP;
         if (trigger && dist(b, me) > 70) return [input(), true];
         return [this.move(g, me, pl, dt), false];
@@ -529,7 +533,7 @@ export class Bot {
     });
     if (!bullets.length && !laserT && !g.mines.some(m => dist(m, me) < C.tank_r + MINE_R + 20)) return [inp, fire];
     const T = {
-      bullets: bullets.map(b => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, r: b.r, missile: b.kind === K_MISSILE, blast: b.kind === K_BLAST ? C.blast_r : 0, snipe: b.kind === K_SNIPE, pierce: b.pierce, inside: b.inside })),
+      bullets: bullets.map(b => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, r: b.r, missile: b.kind === K_MISSILE, blast: b.kind === K_BLAST && !b.snipe ? C.blast_r : 0, snipe: b.snipe, pierce: b.pierce, inside: b.inside })),
       mines: this.knownMines(g), mineArm: C.mine_arm, hitR: C.tank_hit_r, mineR: MINE_R, tick: TICK_RATE,
       laserStep: laserT > 0 ? Math.trunc(laserT * TICK_RATE) : -1,
       laserHits: (x, y) => g.laserPath(this.laserFrom, { k: this.id, x, y }).hit === this.id,

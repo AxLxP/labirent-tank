@@ -18,7 +18,7 @@ import { ready, fixed, reach, moveTarget, firstTarget, modeView, flight } from '
 import { PARTS as ALL_PARTS, place, moved, resized, sizeOf, overlapping, bandPath } from '../web/controls.js';
 import { generate, generateMirrored, Rng } from '../web/engine/maze.js';
 import * as F from '../web/engine/physics.js';
-import { aimView, FLAG, AREA, AREA_TEAMS, TANK_SNIPER, TANK_MORTAR, TANK_COUNT, K_NORMAL, K_SNIPE, C, SLOTS, MAPS, CUSTOM, VIEW_W, VIEW_H, viewCenter, PW_NONE, PW_INVIS, PW_SHIELD } from '../web/engine/settings.js';
+import { aimView, FLAG, AREA, AREA_TEAMS, TANK_SNIPER, TANK_MORTAR, TANK_COUNT, K_NORMAL, K_SNIPE, C, SLOTS, MAPS, CUSTOM, VIEW_W, VIEW_H, viewCenter, PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_MINE, PW_BLAST, PW_INVIS, PW_SHIELD } from '../web/engine/settings.js';
 
 const fx = JSON.parse(fs.readFileSync(new URL('fixtures.json', import.meta.url)));
 const lcg = (s) => () => { s = (s * 1664525 + 1013904223) % 4294967296; return s / 4294967296; };
@@ -381,10 +381,10 @@ test('sniper tank: stands and aims, turns slowly, fires by itself, loads', () =>
   near(n * DT, C.sniper_aim, 0.03, 'aims'); near(F.normAngle(t.a - a0), C.turn_speed * C.sniper_turn * C.sniper_aim, 0.03, 'turned');
   g.setInput(0, {}); assert.strictEqual(g.bullets.length, 1); const b = g.bullets[0]; assert.strictEqual(b.kind, K_SNIPE); near(F.hyp(b.vx, b.vy), C.sniper_bullet, 0.01, 'speed'); assert(b.r < C.bullet_r);
   g.fire(0); g.step(DT); assert(!t.aim, 'loads'); run(g, C.sniper_reload); g.fire(0); g.step(DT); assert(t.aim > 0, 'loaded');
-  // slower than the normal tank; the power-ups work as with the normal one, without aiming
+  // slower than the normal tank; missile and mine work as with the normal one, without aiming
   const far = (type) => { const q = range12([]); q.slots[0].type = type; q.tanks[1].alive = false; q.setInput(0, { m: 1, r: 0 }); const x = q.tanks[0].x; run(q, 1); return q.tanks[0].x - x; };
   near(far(TANK_SNIPER) / far(0), C.sniper_speed, 0.001, 'drives');
-  const p = range12([]); p.applyPower(p.tanks[0], 2); p.setInput(0, { m: 0, r: 0, f: true }); run(p, 0.2); assert(p.bullets.length >= 2 && !p.tanks[0].aim); void x0;
+  const p = range12([]); p.applyPower(p.tanks[0], 4); p.fire(0); run(p, 0.1); assert(p.bullets.length === 1 && !p.bullets[0].snipe && !p.tanks[0].aim); p.applyPower(p.tanks[0], 5); p.fire(0); run(p, 0.1); assert(p.mines.length === 1 && !p.tanks[0].aim); void x0;
   const v = range12([]); v.tanks[0].passive = PW_INVIS; v.tanks[0].ptime = 5; v.fire(0); v.step(DT); assert.strictEqual(v.tanks[0].passive, PW_NONE);
 });
 test('sniper bullet: through two walls, bounces once, off the outer walls always', () => {
@@ -421,6 +421,39 @@ test('sniper bullet and tanks: walls and tanks share the two, a shield stops it,
   // the usual bullet ends at the first tank
   assert.strictEqual(fire({ prep: g => { g.slots[0].type = 0; } }), '0111');
 });
+test('sniper with power-ups: aims, fires them through walls and tanks like its own bullet', () => {
+  const make = (kind, { walls = [], cells = [[5, 6], [9, 6], [13, 6], [17, 1]], prep = () => {} } = {}) => {
+    const g = room(24, 13, [[1, 6], ...cells]); g.nextItem = 1e9; g.slots[0].type = TANK_SNIPER; g.tanks[0].a = 0;
+    for (const c of walls) g.M.east[6 * 24 + c] = 1; g.setMaze(g.M); g.applyPower(g.tanks[0], kind); prep(g); return g;
+  };
+  const log = (g, t, until) => { const seen = new Map(); run(g, t, () => { for (const e of g.events) seen.set(e.id, e); return until && until(); }); return [...seen.values()]; };
+  const left = (g) => [1, 2, 3, 4].map(k => g.tanks[k].alive ? 1 : 0).join('');
+  // explosive bullets: three, each one aimed; explodes at both tanks, not at walls; at the end of its way otherwise
+  let g = make(PW_BLAST); assert.strictEqual(g.tanks[0].ammo, 3); g.fire(0); run(g, 0.5); assert(g.tanks[0].aim > 0 && !g.bullets.length); let ev = log(g, 2);
+  assert.strictEqual(left(g), '0011'); assert.strictEqual(ev.filter(e => e.kind === 'blast').length, 2); assert.strictEqual(g.tanks[0].ammo, 2); assert(g.tanks[0].alive && g.tanks[0].weapon === PW_BLAST);
+  g = make(PW_BLAST, { walls: [2, 3] }); g.fire(0); ev = log(g, 4); assert.strictEqual(left(g), '0111'); assert.strictEqual(ev.filter(e => e.kind === 'pierce').length, 2, 'two walls, the next tank is still hit'); assert.strictEqual(ev.filter(e => e.kind === 'blast').length, 1);
+  g = make(PW_BLAST, { cells: [[15, 1], [17, 1], [19, 1], [21, 1]], prep: q => { q.tanks[0].a = 1.2; } }); g.fire(0); ev = log(g, 5.5); assert.strictEqual(ev.filter(e => e.kind === 'blast').length, 1, 'at the end'); assert(g.tanks[0].weapon === PW_BLAST);
+  for (let k = 0; k < 2; k++) { g.fire(0); run(g, 3); } assert.strictEqual(g.tanks[0].weapon, PW_NONE, 'used up');
+  g = make(PW_BLAST, { prep: q => { q.tanks[1].passive = PW_SHIELD; q.tanks[1].ptime = 99; } }); g.fire(0); run(g, 3); assert.strictEqual(left(g), '1111', 'shield');
+  // frag bomb: hits the first tank, scatters once at the second one; or when fire is pressed, never inside of a wall
+  g = make(PW_FRAG); g.fire(0); ev = log(g, 1.25 + 0.95, () => !g.tanks[2].alive); assert.strictEqual(left(g).slice(0, 2), '00'); assert.strictEqual(ev.filter(e => e.kind === 'boom').length, 1); assert.strictEqual(g.bullets.length + g.pending.length, C.shard_count); g.step(DT); assert.strictEqual(g.tanks[0].weapon, PW_NONE);
+  for (let n = 0; n < 12; n++) { g = make(PW_FRAG, { walls: [4], cells: [[9, 1], [9, 11], [13, 1], [17, 1]] }); g.fire(0); run(g, 3, () => g.bullets.length && g.bullets[0].x > 170 + n * 5); assert(g.bullets[0].snipe); g.fire(0); g.step(DT); assert.strictEqual(g.bullets.filter(b => b.kind === 2).length, C.shard_count); for (const b of g.bullets) if (b.kind === 2) assert(!F.circleHitsWall(g.W, b.x, b.y, 1.7), 'in a wall'); }
+  // gatling: aims once, eight in a row, all of them fly like its own bullet; stands still and turns slowly meanwhile
+  g = make(PW_GATLING, { cells: [[5, 6], [9, 6], [13, 6], [17, 6]] }); g.fire(0); const ids = new Set(); let first = 0, last = 0; g.step(DT); const x0 = g.tanks[0].x; g.setInput(0, { m: 1, r: 0 });
+  for (let k = 1; k < 200; k++) { g.step(DT); for (const b of g.bullets) if (!ids.has(b.id)) { ids.add(b.id); assert(b.snipe && b.kind === 1); if (!first) first = k; last = k; } if (!g.tanks[0].aim) break; assert.strictEqual(g.tanks[0].x, x0); }
+  assert.strictEqual(ids.size, 8); near(first * DT, C.sniper_aim, 0.05, 'first'); near((last - first) * DT, 7 * C.sniper_burst_rate, 0.05, 'burst'); assert.strictEqual(g.tanks[0].weapon, PW_NONE); assert(g.tanks[0].cooldown > 0); run(g, 1); assert.strictEqual(left(g), '0000');
+  // laser: only its owner sees the path until shortly before; then it fires
+  g = make(PW_LASER); g.fire(0); g.step(DT); assert(g.state().aims[0][2] === 1 && g.tanks[0].charge === 0); run(g, C.sniper_aim - 0.3); assert(g.state().aims[0].length === 2 && g.tanks[0].charge > 0); run(g, 0.5); assert(g.beams.length === 1 || !g.tanks[1].alive); assert.strictEqual(left(g), '0111'); assert.strictEqual(g.tanks[0].weapon, PW_NONE);
+  // the normal tank fires them as before; no swapping while it aims
+  g = make(PW_BLAST, { prep: q => { q.slots[0].type = 0; q.applyPower(q.tanks[0], PW_BLAST); } }); assert.strictEqual(g.tanks[0].ammo, 5); g.fire(0); g.step(DT); assert(g.bullets.length === 1 && !g.bullets[0].snipe);
+  g = make(PW_LASER); g.items.push({ x: g.tanks[0].x + 15, y: g.tanks[0].y, kind: PW_MINE, life: 9 }); assert(g.swapFor(0)); g.fire(0); g.step(DT); assert(!g.swapFor(0));
+});
+test('sniper bots use the power-ups in their own way', () => {
+  const used = {}; for (const kind of [PW_LASER, PW_GATLING, PW_FRAG, PW_BLAST]) for (let seed = 1; seed < 7; seed++) {
+    const g = match({ levels: [3, 1], map: 0, seed }); g.nextItem = 1e9; g.slots[0].type = TANK_SNIPER; g.tanks[0].weapon = 0; g.applyPower(g.tanks[0], kind); const n = g.tanks[0].ammo;
+    run(g, 20, () => g.phase !== 'playing'); if (g.tanks[0].weapon !== kind || g.tanks[0].ammo < n) used[kind] = (used[kind] || 0) + 1; }
+  console.log('   used in 6 matches: ' + JSON.stringify(used)); for (const kind of [PW_LASER, PW_GATLING, PW_FRAG, PW_BLAST]) assert(used[kind] >= 3, 'kind ' + kind);
+});
 test('sniper view while aiming: larger, moved forward, the tank and the edge of the map as usual', () => {
   const W = 3360, H = 2160; for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8, v = aimView(1600, 1000, a, W, H, VIEW_W, VIEW_H); near(v.k, C.sniper_aim_view, 1e-9, 'size'); near(v.cx - 1600, Math.cos(a) * C.sniper_ahead * VIEW_W * v.k, 1e-6, 'forward'); assert(Math.abs(1600 - v.cx) < VIEW_W * v.k * 0.3 && Math.abs(1000 - v.cy) < VIEW_H * v.k * 0.3); }
   const g = new Game({ random: lcg(2) }); g.opt.map = 4; g.newMaze(); const t = { x: 1000, y: 700, a: 0, aim: 0 }, at = 1000 + VIEW_W * 0.9; assert(!g.inView(t, at, 700, C.sniper_view)); t.aim = 1; assert(g.inView(t, at, 700, C.sniper_view)); assert(!g.inView(t, 1000 - VIEW_W * 0.55, 700, C.sniper_view), 'less behind it');
@@ -456,7 +489,7 @@ for (const mode of [0, FLAG, AREA_TEAMS]) test('sniper bots in kind of game ' + 
   const g = new Game({ random: lcg(21 + mode) }); g.opt = { ...g.opt, mode, map: 1, pick: 1, time: 60, target: 0, gift: 2, giftTime: 15, shift: 1, shiftTime: 25, flagTime: 1000, areaTime: 1000, areaGoal: 1000, flagGoal: 20 };
   for (let k = 0; k < 8; k++) g.addSlot('', k >> 1, k % 2);
   g.startMatch(); let shots = 0, most = 0, sum = 0; const last = new Set(), hits = [0, 0]; const old = g.scoreHit.bind(g); g.scoreHit = (i, o) => { if (i !== o) hits[g.typeOf(o)]++; old(i, o); };
-  for (let n = 0; n < 60 * 75; n++) { const t0 = performance.now(); g.step(DT); const d = performance.now() - t0; sum += d; most = Math.max(most, d); for (const b of g.bullets) if (b.kind === K_SNIPE && !last.has(b.id)) { last.add(b.id); shots++; } }
+  for (let n = 0; n < 60 * 75; n++) { const t0 = performance.now(); g.step(DT); const d = performance.now() - t0; sum += d; most = Math.max(most, d); for (const b of g.bullets) if (b.snipe && !last.has(b.id)) { last.add(b.id); shots++; } }
   console.log(`   kind ${mode}: ${shots} sniper shots, hits of normal/sniper tanks ${hits.join('/')}, ${(sum / 4500).toFixed(2)} ms a step, at most ${most.toFixed(1)}`); assert(shots > 15 && hits[1] >= 2);
 });
 /** A mortar in the middle of the left side of an open field (24 x 13 cells); the others at these cells. */

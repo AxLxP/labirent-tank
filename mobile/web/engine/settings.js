@@ -10,6 +10,8 @@ export const MANY = 8; // with more than this the page warns, but it never forbi
 
 export const PW_NONE = 0, PW_LASER = 1, PW_GATLING = 2, PW_FRAG = 3, PW_HOMING = 4, PW_MINE = 5,
   PW_SHIELD = 6, PW_SPEED = 7, PW_INVIS = 8, PW_AIM = 9, PW_BLAST = 10, PW_COUNT = 11; // PW_BLAST (explosive bullets) and K_BLAST: phone version only
+/** The weapons that a sniper tank fires in its own way: it aims, and the shot goes through walls and tanks. Missile and mine: as with every tank. */
+export const snipes = (p) => p !== PW_HOMING && p !== PW_MINE;
 export const isWeapon = (p) => (p >= PW_LASER && p <= PW_MINE) || p === PW_BLAST;
 export const K_NORMAL = 0, K_GATLING = 1, K_SHARD = 2, K_BOMB = 3, K_MISSILE = 4, K_BLAST = 5;
 export const ITEM_R = 9, GATLING_R = 2, BOMB_R = 5, SHARD_R = 1.8, MISSILE_R = 3.5, MINE_R = 5;
@@ -38,6 +40,7 @@ export const C = {
   sniper_bullet: 450, sniper_bullet_r: 1.8, sniper_pierce: 2, sniper_bounces: 1,
   // while it aims: how large the view is, how far it moves in the direction of the barrel (share of the view), seconds to get there and back
   sniper_aim_view: 1.6, sniper_ahead: 0.2, sniper_zoom: 0.4, sniper_zoom_back: 0.5,
+  sniper_blast: 3, sniper_burst: 8, sniper_burst_rate: 0.1, // with power-ups: explosive bullets; gatling: bullets after aiming once, seconds between them
   // mortar tank outside of its mode: view and speed as shares of the normal tank's; its shots: seconds between two, how far off at most, speed
   mortar_view: 0.75, mortar_speed: 1, mortar_rate: 1.5, mortar_spread: 12 * DEG, mortar_bullet: 110,
   // in its mode: seconds to set up and to fold up; angle, nearest and furthest cell of the sector; diameter and speed of the target circle;

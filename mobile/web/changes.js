@@ -1,15 +1,15 @@
 // What happened between two game states, for sounds and effects. Found on every phone by comparing the states,
 // so nothing extra is sent over the network.
-import { K_SHARD, K_MISSILE, K_SNIPE, SNIPER_TIP, C } from './engine/settings.js';
+import { K_SHARD, K_MISSILE, SNIPER_TIP, C } from './engine/settings.js';
 
 /** List of { what, x, y, ... }: shot (owner, bullet, angle), bounce (owner), laser (owner), mine (owner), shell (owner: a mortar
  *  fired it), fall (it comes down in a moment), mode (owner; on: a mortar begins to set up or to fold up), phase (phase). */
-export function changes(a, b) {
+export function changes(a, b, sniper = () => false) { // sniper(i): is tank i one
   const out = [], old = new Map(a.bullets.map(p => [p[6], p]));
   for (const [x, y, owner, kind, angle, , id] of b.bullets) {
     const p = old.get(id);
     if (!p) {
-      const t = b.tanks[owner], tip = kind === K_SNIPE ? SNIPER_TIP * C.tank_r : C.barrel;
+      const t = b.tanks[owner], tip = kind !== K_MISSILE && sniper(owner) ? SNIPER_TIP * C.tank_r : C.barrel;
       if (kind !== K_SHARD) out.push({ what: 'shot', x: t[0] + Math.cos(t[2]) * tip, y: t[1] + Math.sin(t[2]) * tip, owner, bullet: kind, angle: t[2] });
     } else if (kind !== K_MISSILE && p[4] !== angle) out.push({ what: 'bounce', x, y, owner });
   }

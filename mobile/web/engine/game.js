@@ -3,7 +3,7 @@
 import {
   C, SLOTS, MAPS, CUSTOM, BIG, mapCells, FLAG, AREA_TEAMS, isArea, hasTeams, input, VIEW_W, VIEW_H, viewCenter, aimView, START_MIXED, START_BORDER, THEME_COUNT, THEME_RANDOM, STORM_VIEW, isWeapon, ITEM_R, GATLING_R, BOMB_R, SHARD_R, MISSILE_R, MINE_R,
   PW_NONE, PW_LASER, PW_GATLING, PW_FRAG, PW_HOMING, PW_MINE, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM, PW_BLAST, PW_COUNT,
-  K_NORMAL, K_GATLING, K_SHARD, K_BOMB, K_MISSILE, K_BLAST, K_SNIPE, SNIPE_LIFE, TANK_SNIPER, TANK_MORTAR, TANK_COUNT, tankType, viewOf,
+  K_NORMAL, K_GATLING, K_SHARD, K_BOMB, K_MISSILE, K_BLAST, K_SNIPE, SNIPE_LIFE, TANK_SNIPER, TANK_MORTAR, TANK_COUNT, snipes, tankType, viewOf,
 } from './settings.js';
 import * as F from './physics.js';
 import { generate, generateMirrored, buildWalls, Rng, ALGO_COUNT } from './maze.js';
@@ -25,7 +25,7 @@ const FFA_PALETTE = ['#e6194b', '#4363d8', '#2fa84f', '#f58231', '#911eb4', '#1b
   '#00ff00', '#00004b', '#ffc30f', '#d21e87', '#ff1e00', '#2d1e00', '#96960f', '#c3ff96', '#00ff87', '#ff9696', '#4ba5ff', '#961e00', '#4bc300', '#69005a', '#b400ff', '#1e9678'];
 
 export const newTank = (x = 0, y = 0, a = 0, alive = false) => ({
-  x, y, a, alive, cooldown: 0, weapon: PW_NONE, ammo: 0, wtime: 0, wstarted: false, charge: 0, passive: PW_NONE, ptime: 0, aim: 0, rev: false, want: false, dug: 0, tx: 0, ty: 0, // aim: sniper tank, seconds until it fires (0: does not aim); rev: see steer.js; want, dug, tx, ty: see mortar.js
+  x, y, a, alive, cooldown: 0, weapon: PW_NONE, ammo: 0, wtime: 0, wstarted: false, charge: 0, passive: PW_NONE, ptime: 0, aim: 0, shot: PW_NONE, left: 0, rev: false, want: false, dug: 0, tx: 0, ty: 0, // aim: sniper tank, seconds until its last shot (0: does not aim), shot: with which weapon, left: how many shots; rev: see steer.js; want, dug, tx, ty: see mortar.js
 });
 const cleanName = (s) => [...String(s || '')].filter(ch => ch >= ' ' && ch !== '\x7f' && !'<>&"\'`'.includes(ch)).join('').trim().slice(0, 14).trim();
 const int = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.trunc(+v) || 0));
@@ -321,7 +321,7 @@ export class Game {
 
   bullet(x, y, vx, vy, life, r, owner, kind) {
     const b = {
-      x, y, vx, vy, life, r, age: 0, owner, kind, bounces: 0, dead: false, id: ++this.bulletId, armed: false,
+      x, y, vx, vy, life, r, age: 0, owner, kind, bounces: 0, dead: false, snipe: false, id: ++this.bulletId, armed: false,
       locked: false, target: -1, lost: 0, wp: null, prev: null, seen: null, // missile: lock and search state
     };
     this.pending.push(b);
@@ -340,7 +340,7 @@ export class Game {
   handleFire(i, dt) {
     const t = this.tanks[i], pressed = this.fireQ[i];
     if (pressed && this.live) this.live.safe[i] = 0;
-    if (t.aim > 0 || (t.weapon === PW_NONE && this.isSniper(i))) { this.handleAim(i, pressed, dt); return; }
+    if (t.aim > 0 || (this.isSniper(i) && snipes(t.weapon) && !(t.weapon === PW_FRAG && !t.ammo))) { this.handleAim(i, pressed, dt); return; }
     if (t.weapon === PW_NONE && this.isMortar(i)) { // outside of its mode: slow and inaccurate
       if (pressed && t.cooldown <= 0 && this.countNormal(i) < C.max_bullets && this.barrelClear(t, C.bullet_r)) {
         this.spawnProj(i, K_NORMAL, t.a + (this.rng.random() * 2 - 1) * C.mortar_spread, C.mortar_bullet, C.bullet_r, C.bullet_life);
@@ -409,12 +409,22 @@ export class Game {
   handleAim(i, pressed, dt) {
     const t = this.tanks[i];
     if (t.aim > 0) t.aim = Math.max(0, t.aim - dt);
-    else if (pressed && t.cooldown <= 0) { t.aim = C.sniper_aim; this.breakInvis(i); }
-    else return;
-    if (t.aim > 0) return;
+    else if (pressed && t.cooldown <= 0) {
+      t.shot = t.weapon; t.left = t.shot === PW_GATLING ? t.ammo : 1; // the gatling fires all its bullets after aiming once
+      t.aim = C.sniper_aim + (t.left - 1) * C.sniper_burst_rate; this.breakInvis(i);
+    } else return;
+    if (t.shot === PW_LASER) t.charge = t.aim <= C.laser_charge ? t.aim : 0; // the others get the usual warning
+    while (t.left > 0 && t.aim <= (t.left - 1) * C.sniper_burst_rate + 1e-9) { t.left--; this.snipeShot(i, t.shot); }
+    if (!t.left) t.cooldown = C.sniper_reload;
+  }
+  /** One shot of a sniper tank; weapon: the power-up that it uses for it. */
+  snipeShot(i, weapon) {
+    const t = this.tanks[i];
+    if (t.weapon === weapon && weapon && --t.ammo <= 0 && weapon !== PW_FRAG) this.clearWeapon(t); // frag bomb: until it has burst
+    if (weapon === PW_LASER) { this.fireLaser(i); return; }
+    const kind = { [PW_GATLING]: K_GATLING, [PW_FRAG]: K_BOMB, [PW_BLAST]: K_BLAST }[weapon] || K_SNIPE;
     const c = Math.cos(t.a), s = Math.sin(t.a), d = C.tank_r - C.sniper_bullet_r; // inside the tank: also a wall at the barrel is only one to go through
-    Object.assign(this.bullet(t.x + c * d, t.y + s * d, c * C.sniper_bullet, s * C.sniper_bullet, SNIPE_LIFE, C.sniper_bullet_r, i, K_SNIPE), { pierce: C.sniper_pierce, inside: false });
-    t.cooldown = C.sniper_reload;
+    Object.assign(this.bullet(t.x + c * d, t.y + s * d, c * C.sniper_bullet, s * C.sniper_bullet, SNIPE_LIFE, C.sniper_bullet_r, i, kind), { snipe: true, pierce: C.sniper_pierce, inside: false });
   }
 
   // ---------------------------------------------------------------- mortar tank (mortar.js)
@@ -460,10 +470,16 @@ export class Game {
   }
   findBomb(owner) { return this.bullets.find(b => b.kind === K_BOMB && b.owner === owner && !b.dead); }
 
+  /** The sniper's bombs fly through walls: when one bursts inside of a wall, it does so on the side where it came in. */
+  outOfWall(b) {
+    const v = hyp(b.vx, b.vy);
+    for (let n = 0; n < 60 && F.circleHitsWall(this.W, b.x, b.y, Math.max(b.r, SHARD_R)); n++) { b.x -= b.vx / v; b.y -= b.vy / v; }
+  }
   /** Detonates the bomb, scattering shards in every direction. */
   explodeBomb(b) {
     if (b.dead) return;
     b.dead = true;
+    if (b.snipe) this.outOfWall(b);
     this.addEvent('boom', b.x, b.y, b.owner, 0);
     const off = this.rng.random() * 2 * Math.PI, n = C.shard_count;
     for (let k = 0; k < n; k++) {
@@ -502,7 +518,7 @@ export class Game {
       if (b.dead) continue;
       b.life -= dt; b.age += dt;
       if (b.kind === K_MISSILE) { if (this.updateMissile(b, dt)) alive.push(b); continue; }
-      if (b.life <= 0) { if (b.kind === K_BOMB) this.explodeBomb(b); else if (b.kind === K_BLAST) this.blast(b.x, b.y, C.blast_r, b.owner); continue; }
+      if (b.life <= 0) { if (b.kind === K_BOMB) this.explodeBomb(b); else if (b.kind === K_BLAST) { if (b.snipe) this.outOfWall(b); this.blast(b.x, b.y, C.blast_r, b.owner); } continue; }
       if (this.moveBullet(b, dt / 3) && !b.dead) alive.push(b);
     }
     this.bullets = alive.concat(this.pending);
@@ -512,11 +528,11 @@ export class Game {
 
   /** Three sub-steps of a bouncing bullet. False: it is gone. */
   moveBullet(b, sdt) {
-    const snipe = b.kind === K_SNIPE, most = snipe ? C.sniper_bounces : C.max_bounces;
+    const { snipe } = b, most = snipe ? C.sniper_bounces : C.max_bounces;
     for (let n = 0; n < 3; n++) {
       const walls = b.pierce, bounced = snipe ? F.stepPierce(this.W, b, b.r, sdt) : F.stepBounce(this.W, b, b.r, sdt);
       if (snipe && !bounced && b.pierce < walls) this.addEvent('pierce', b.x, b.y, b.owner, 0);
-      if (bounced && (++b.bounces > most || b.kind === K_BLAST)) {
+      if (bounced && (++b.bounces > most || (b.kind === K_BLAST && !snipe))) {
         if (b.kind === K_BOMB) this.explodeBomb(b); else if (b.kind === K_BLAST) this.blast(b.x, b.y, C.blast_r, b.owner);
         return false;
       }
@@ -531,12 +547,12 @@ export class Game {
         if (!t.alive || (i === b.owner && !b.armed)) continue;
         const dx = b.x - t.x, dy = b.y - t.y;
         if (dx * dx + dy * dy >= rr || !this.canDamage(b.owner, i)) continue;
-        if (b.kind === K_BOMB) { this.hitTank(i, b.owner); this.explodeBomb(b); return false; }
-        if (b.kind === K_BLAST) { this.blastTank(b, i); return false; }
-        if (this.hitTank(i, b.owner)) {
-          if (!snipe || t.alive || b.pierce < 2) return false; // a shield stops it
-          b.pierce--; // the sniper's bullet flies on: tanks count like walls
+        if (b.kind === K_BLAST) this.blastTank(b, i); else this.hitTank(i, b.owner);
+        if (!snipe || t.alive || b.pierce < 2) { // a shield stops it
+          if (b.kind === K_BOMB) this.explodeBomb(b);
+          return false;
         }
+        b.pierce--; // what a sniper tank fires flies on: tanks count like walls
         break;
       }
     }
@@ -736,7 +752,7 @@ export class Game {
    *  Only of another kind in a slot (weapon / passive) that is taken: everything else is picked up by itself. */
   swapFor(i, reach = C.cell_size / 2, kind = 0) {
     const t = this.tanks[i], d = (it) => hyp(it.x - t.x, it.y - t.y);
-    if (!t.alive || this.phase !== 'playing' || !(t.weapon || t.passive)) return undefined;
+    if (!t.alive || t.aim > 0 || this.phase !== 'playing' || !(t.weapon || t.passive)) return undefined;
     const can = (it) => {
       const own = isWeapon(it.kind) ? t.weapon : t.passive;
       return own && own !== it.kind && (!kind || it.kind === kind) && d(it) < reach && !(it.kind === PW_INVIS && this.flags && this.flags.carries(i)) && this.lineClear(t.x, t.y, it.x, it.y, 1);
@@ -756,7 +772,8 @@ export class Game {
   applyPower(t, kind) {
     if (isWeapon(kind)) {
       t.weapon = kind;
-      t.ammo = kind === PW_GATLING ? C.gatling_ammo : kind === PW_MINE ? C.mine_count : kind === PW_BLAST ? C.blast_count : 1;
+      const sniper = this.isSniper(this.tanks.indexOf(t));
+      t.ammo = sniper && kind === PW_GATLING ? C.sniper_burst : sniper && kind === PW_BLAST ? C.sniper_blast : kind === PW_GATLING ? C.gatling_ammo : kind === PW_MINE ? C.mine_count : kind === PW_BLAST ? C.blast_count : 1;
     } else {
       t.passive = kind;
       t.ptime = this.passiveTime(kind);
@@ -954,7 +971,7 @@ export class Game {
       items: this.items.map(it => [r1(it.x), r1(it.y), it.kind, it.life < 3 ? 1 : 0]),
       swap: this.slots.map((s, i) => { const it = s && s.bot < 0 && this.swapFor(i); return it ? [i, it.kind] : null; }).filter(Boolean),
       beams: this.beams.map(b => [b.owner, r2(b.t / C.laser_show), b.pts.map(r1)]),
-      aims: this.tanks.map((t, i) => t.alive && t.charge > 0 ? [i, this.laserPath(i).pts.map(r1)] : null).filter(Boolean),
+      aims: this.tanks.map((t, i) => t.alive && (t.charge > 0 || (t.aim > 0 && t.shot === PW_LASER)) ? [i, this.laserPath(i).pts.map(r1), ...(t.charge > 0 ? [] : [1])] : null).filter(Boolean),
       rt: limit ? Math.max(0, r1(live ? live.clock : this.opt.time - this.roundTime)) : -1, flag: this.flags ? this.flags.state() : undefined, area: this.area ? this.area.state() : undefined,
       rw: this.roundWinner, wt: this.winnerTeam, draw: this.draw, mo: this.matchOver, ts: this.teamScore.slice(), storm: r2(this.storm), shift: this.shift ? this.shift.countdown() : 0,
       fx: this.events.map(e => [e.id, e.kind, r1(e.x), r1(e.y), e.a, e.b]),

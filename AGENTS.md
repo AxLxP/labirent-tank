@@ -320,7 +320,8 @@ A separate, self-contained version for phones; the Python version does not chang
   Chosen in the menu (`lt_tank`, sent with `hello`/`open`), at the setup and in the room (message `tank {v, s?}`, lobby only), so it is fixed during a match.
   Tournament bots that fill up: option `fillTank` (`TANK_COUNT`: mixed). **A new type gets an entry in `tanks`/`tankInfo`/`tankOpts` in `i18n.js`** and a lesson.
 - **Sniper tank:** `handleAim` in `game.js`: a press starts `t.aim` seconds without driving and with slow turning, then it fires by itself and loads (`t.cooldown`);
-  weapons from power-ups work as with the normal tank. The bullet (`K_SNIPE` 6) moves with `stepPierce`: goes through `sniper_pierce` inner walls, always bounces off the
+  missile and mine work as with the normal tank; the other weapons (`snipes(kind)`) are fired by `handleAim` too: `t.shot` weapon, `t.left` shots (gatling: a burst at the end of `t.aim`),
+  `snipeShot` makes a projectile of the usual kind with `snipe: true`, which is what `moveBullet` and the bots look at, not the kind. State `aims` has a third field 1 while only the shooter may see the laser's path. The bullet (`K_SNIPE` 6) moves with `stepPierce`: goes through `sniper_pierce` inner walls, always bounces off the
   outer ones, after a bounce goes through nothing; it starts inside the tank. The state's tanks have two more fields: aiming (s) and loading (s, sniper only); fx kind
   `pierce`. Its view is larger (`viewOf`: camera, preview, `inView`, bots). Bots: `snipe`, `keepAim`, `retreat` in `bot.js`. Only the shooter's phone draws the path.
   While it aims the view is `aimView` (`settings.js`; camera in `app.js` with `raised`/`high` like the mortar, `inView` for bots). Walls and tanks share `b.pierce`: a tank that is hit uses up one,
@@ -410,11 +411,14 @@ A separate, self-contained version for phones; the Python version does not chang
   same one, with an explanation below. Single player: how many of the bots are snipers; room: the type of every bot, like its level.
 - Sniper tank: sees 30% more; pressing fire stops it, the path of the bullet shows only while it aims (1.25 s, tried by the owner: good), it can turn very slowly (15%)
   meanwhile, then it fires by itself. Small, very fast bullet through the first 2 walls, then 1 bounce, gone at the next wall. Shoots less often (aiming 1.25 s + loading 1 s = the
-  owner's 2 s more than the normal tank) and drives a little more slowly. Opponents see only a small light at the barrel. Weapons from power-ups work as usual, without aiming.
+  owner's 2 s more than the normal tank) and drives a little more slowly. Opponents see only a small light at the barrel. Weapons from power-ups: see below.
   After the shot the shooter's own screen jumps back and trembles clearly (`recoil` in `render.js`, switch "screen shake"). The shot is a dry crack with a dark tail; a deeper, longer one with an echo sounded like an empty drum to the owner and was taken back. Everything
   can be changed in the rules. Look: longer, thinner barrel, a little wider at its end.
 - Sniper, added later: while it aims the view grows to 1.6 times the normal one in 0.4 s and moves a bit forward, back in 0.5 s after the shot. Its bullet goes through tanks too, two walls or
   tanks together: a bullet that met no wall hits two tanks one behind the other, the second one stops it. A shield stops it, teammates without friendly fire cost nothing, nothing after a bounce.
+- Sniper and power-ups: it fires explosive bullets, frag bomb and gatling as its own bullet: aims, large view, fast, through walls and tanks (two together), 1 bounce. Explosive: explodes at every tank
+  it hits and where its way ends, not at the walls it goes through; 3 instead of 5, each one aimed. Frag bomb: scatters only once, at the tank that stops it, at the end of its way or earlier when fire is
+  pressed; the pieces are as usual. Gatling: aims once, then a burst of 8 while it turns slowly. Laser: aims first. Missile, mine and passives as with every tank; no special passive for the sniper.
 - Teams start together, not mixed: an option, by default along the left and the right border so that mortars get no advantage on small maps; the tanks fill the column at the border first, then
   the one behind it, like a matrix; the teams change sides every round. Also in the 2v2 tournament; in holding an area only at the start, not when a hit tank comes back.
 - Mortar tank: weak outside of its mode (view 25% smaller, one slow and inaccurate shot in 1.5 s), drives as fast as the normal tank. A button above the fire button sets it up in 2 s: feet on

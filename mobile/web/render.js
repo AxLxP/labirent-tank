@@ -1,7 +1,7 @@
 // Drawing: the map with everything on it, and the overview map. Tank, bullet and icon shapes are
 // the same as in the PC client (labirent_tank/static/index.html).
 import { reach } from './engine/mortar.js';
-import { C, K_GATLING, K_SHARD, K_BOMB, K_MISSILE, K_BLAST, K_SNIPE, SNIPE_LIFE, SNIPER_TIP, TANK_SNIPER, TANK_MORTAR, PW_BLAST, PW_LASER, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM } from './engine/settings.js';
+import { C, K_GATLING, K_SHARD, K_BOMB, K_MISSILE, K_BLAST, K_SNIPE, SNIPE_LIFE, SNIPER_TIP, TANK_SNIPER, TANK_MORTAR, PW_BLAST, PW_GATLING, PW_LASER, snipes, PW_SHIELD, PW_SPEED, PW_INVIS, PW_AIM } from './engine/settings.js';
 import { buildWorld, stepBounce, stepPierce, barrelClear } from './engine/physics.js';
 import { THEMES, Ground, craterSprite, softSprite, VARIANTS, CRATER_R } from './ground.js';
 import { drawStorm } from './storm.js';
@@ -176,6 +176,8 @@ export function drawTankBody(c, color, dark, charge, shadow = true, rim = '', ty
   }
 }
 
+/** How far a sniper tank is with aiming (0..1, 1: it fires); t: a tank of the state. */
+export const aimShare = (t) => Math.max(0, Math.min(1, 1 - (t[9] - (t[4] === PW_GATLING ? (C.sniper_burst - 1) * C.sniper_burst_rate : 0)) / Math.max(C.sniper_aim, 0.01)));
 /** Everybody sees that a sniper tank aims, but not where to: a small light at the end of the barrel, brighter towards the shot. */
 function glint(k, time) {
   const r = (5 + 6 * k) * (1 + 0.2 * Math.sin(time * 22)), a0 = ctx.globalAlpha;
@@ -215,7 +217,7 @@ function drawTank(t, i, time, starting) {
   ctx.save();
   ctx.translate(x, y); ctx.rotate(a); ctx.scale(ts, ts);
   drawTankBody(ctx, colorOf(i), darkOf(i), t[8], false, THEMES[kind()].rim, typeOf(i), t[11] || 0);
-  if (t[9] > 0) glint(1 - t[9] / C.sniper_aim, time);
+  if (t[9] > 0) glint(aimShare(t), time);
   ctx.restore();
   if (passive === PW_SHIELD && !(ptime < 2 && Math.sin(time * 18) < 0)) {
     ctx.fillStyle = 'rgba(93,173,226,0.18)'; ctx.strokeStyle = 'rgba(93,173,226,0.9)'; ctx.lineWidth = 1.6;
@@ -453,8 +455,8 @@ function snipePath(x, y, a) {
 }
 function drawAimLine(st) {
   const t = st.tanks[myId];
-  if (!t || !t[3] || (t[6] !== PW_AIM && !t[9])) return;
-  const snipe = t[9] > 0 || (typeOf(myId) === TANK_SNIPER && !t[4]);
+  if (!t || !t[3] || (t[6] !== PW_AIM && !t[9]) || st.aims.some(l => l[0] === myId)) return; // the laser shows its own path
+  const snipe = t[9] > 0 || (typeOf(myId) === TANK_SNIPER && snipes(t[4]));
   const fade = t[9] > 0 ? 1 : Math.max(0, Math.min(1, t[7] / C.aim_time)), pts = snipe ? snipePath(t[0], t[1], t[2]) : aimPath(t[0], t[1], t[2], t[4] === PW_BLAST ? 0 : C.max_bounces);
   if (!pts) return;
   ctx.save();
@@ -474,12 +476,14 @@ function dotBullet(x, y, r, owner) {
 
 function drawBullet(b, time) {
   const [x, y, owner, kind, ang, target] = b;
+  if (kind === K_SNIPE || (typeOf(owner) === TANK_SNIPER && kind !== K_SHARD && kind !== K_MISSILE)) { // fast: a bright streak behind it
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = C.sniper_bullet_r * 1.1; ctx.lineCap = 'round'; ctx.globalAlpha = 0.75;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - Math.cos(ang) * 14, y - Math.sin(ang) * 14); ctx.stroke(); ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+  }
   switch (kind) {
     case K_GATLING:
       dotBullet(x, y, 2, owner); break;
-    case K_SNIPE: // small, with a bright streak behind it
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = C.sniper_bullet_r * 1.1; ctx.lineCap = 'round'; ctx.globalAlpha = 0.75;
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - Math.cos(ang) * 14, y - Math.sin(ang) * 14); ctx.stroke(); ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+    case K_SNIPE:
       dotBullet(x, y, C.sniper_bullet_r, owner); break;
     case K_SHARD:
       dotBullet(x, y, 1.8, owner); break;
@@ -646,7 +650,8 @@ export function drawScene(c, r, cx, cy, s, st, time, sight = null) {
     drawBlasts(); drawFlashes(); drawShells(st.shells);
     ctx.save();
     ctx.setLineDash([4, 4]); ctx.lineWidth = 1; ctx.globalAlpha = 0.65;
-    for (const [own, pts] of st.aims) {
+    for (const [own, pts, early] of st.aims) {
+      if (early && own !== myId) continue; // a sniper with the laser: the others are warned as late as with every tank
       if (st.tanks[own][6] === PW_INVIS && !friend(own)) continue;
       ctx.strokeStyle = colorOf(own); polyline(pts); ctx.stroke();
     }

@@ -157,7 +157,7 @@ ul.note { margin: 0; padding-left: 18px; opacity: .8; } ul.note li { margin-bott
 #swap:empty { display: none; } #swap img { width: calc(34px * var(--k)); pointer-events: none; }
 #fire.down { background: rgba(230,80,60,.9); }
 #fire img { width: 52%; display: block; margin: auto; pointer-events: none; }
-#fire span { position: absolute; right: 2px; bottom: 2px; min-width: 24px; border-radius: 12px; background: #14171c; font-size: 14px; font-weight: 700; padding: 2px 6px; }
+#fire span { position: absolute; z-index: 1; right: 2px; bottom: 2px; min-width: 24px; border-radius: 12px; background: #14171c; font-size: 14px; font-weight: 700; padding: 2px 6px; }
 #fire span:empty { display: none; }
 #passive { display: flex; align-items: center; gap: 6px; background: rgba(12,14,18,.65); border-radius: 20px; padding: 4px 12px 4px 4px; font-weight: 700; }
 #passive img { width: 30px; }
