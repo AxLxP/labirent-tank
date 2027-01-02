@@ -65,8 +65,18 @@ The owner does not want real-time light and shadows. The tanks stay as they are:
   - [x] **Sniper tank** (0.23), with everything all types need (choice, menu, setup, room, rules); the decisions are in AGENTS.md; the owner tried it: aiming time and handling are good
     - [x] Larger view while aiming, bullet goes through tanks (0.28); not yet tried on the owner's phone
   - [x] **Mortar tank** (0.27). What it does and the owner's decisions: `AGENTS.md`; all numbers are rules (`mortar_*`).
-  - [ ] **Types and power-ups together** (owner's idea, later; he will say more): special tanks do not use some power-ups, or use them in their own
-    way, for example explosive bullets make the mortar fire explosive shells
+  - [ ] **Types and power-ups together** (the owner is writing his list; nothing is built before everything is agreed)
+    - **Sniper tank, weapons** (owner): explosive bullets, frag bomb ("the bullet that scatters"), gatling and the like become part of its own way of
+      shooting: it fires them as it fires its own bullet, through 2 walls and with 1 bounce
+    - **Sniper tank, passives** (owner): stay as they are, used as usual; he is open to proposals for special ones
+    - Questions and proposals (not decided):
+      - explosive: flies through the walls without exploding, explodes at the first tank or where its way ends; 3 shots instead of 5
+      - frag bomb: scatters at the first tank or where its way ends, or earlier when fire is pressed again; the pieces are as today
+      - gatling: aims once, then a burst of about 8 bullets while it still turns slowly; every bullet goes through 2 walls or tanks
+      - laser: aims like its own shot, with the large view; missile and mine: as today
+      - aim line: for the sniper always visible, also while it drives
+      - new: "quick aim" (for a while it aims in half the time)
+    - **Mortar tank** (owner's example): explosive bullets make it fire explosive shells
   - Balancing all types is done together with the owner's own default values (section 4)
   - other types later
 
